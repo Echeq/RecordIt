@@ -54,6 +54,18 @@ npm run server
 The proxy serves health, translation, and study-pack endpoints. Its own tests
 run with `npm run server:test`.
 
+### Run options
+
+- **UI-only demo in Expo Go**: `EXPO_PUBLIC_MOCK_MODE=true npx expo start`
+  replays recorded fixtures, so no native recording or ASR is needed.
+- **Android development build**: `npx expo run:android` builds and installs a
+  native client on a connected device or emulator.
+- **iOS from Linux (EAS cloud build)**:
+  `npx eas-cli build --profile development --platform ios` builds in the cloud
+  and returns an installable client. EAS requires an Expo account and Apple
+  credentials (an Apple Developer account plus an app-specific password or a
+  provisioning profile).
+
 After changing any native config (for example the `expo-audio` plugin), rebuild
 the development client with `npx expo prebuild` and `npx expo run:ios` /
 `npx expo run:android` (or an EAS build). A Metro reload does not apply native

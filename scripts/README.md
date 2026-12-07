@@ -20,6 +20,10 @@ Linux with bash, `curl`, and either `lsof` or `ss`.
 The same entry points are available through npm: `npm run dev:up`,
 `npm run dev:down`, `npm run dev:restart`, and `npm run dev:status`.
 
+`./scripts/dev.sh up --mock` also works for the UI-only Expo Go demo: it forces
+`EXPO_PUBLIC_MOCK_MODE=true` and `STUB_MODE=true`, so fixtures replay without
+native recording, ASR, or network.
+
 ## Examples
 
 ```sh

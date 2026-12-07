@@ -97,7 +97,7 @@ function createTranscriptFeed(
 }
 
 const EXPO_GO_MESSAGE =
-  "Expo Go is not supported. Install the development build (npx expo prebuild --clean && npx expo run:ios/android).";
+  "Expo Go is not supported for native recording/ASR. Use EXPO_PUBLIC_MOCK_MODE=true for a UI-only demo in Expo Go, or install the development build (npx expo run:android, or npx eas-cli build --profile development --platform ios).";
 
 /**
  * Rejects Expo Go before any native module is built.
