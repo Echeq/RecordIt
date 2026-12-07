@@ -6,13 +6,14 @@ import {
   pairLabel,
   pairSource,
   pairTarget,
+  pairsForAudience,
   type LanguagePair,
 } from "@/features/recordit/pairs";
 
-const PAIRS: readonly LanguagePair[] = ["zh-es", "zh-en", "en-zh"];
+const PAIRS: readonly LanguagePair[] = ["en-zh", "zh-en", "zh-es"];
 
 describe("PAIR_OPTIONS", () => {
-  it("lists exactly the three supported pairs in order", () => {
+  it("lists exactly the three supported pairs in display order", () => {
     expect(PAIR_OPTIONS).toHaveLength(3);
     expect(PAIR_OPTIONS.map((option) => option.id)).toEqual([...PAIRS]);
   });
@@ -24,7 +25,25 @@ describe("PAIR_OPTIONS", () => {
       expect(option.description.length).toBeGreaterThan(0);
       expect(option.source.length).toBeGreaterThan(0);
       expect(option.target.length).toBeGreaterThan(0);
+      expect(option.audience === "chinese" || option.audience === "foreign").toBe(
+        true,
+      );
     });
+  });
+});
+
+describe("pairsForAudience", () => {
+  it("offers English → Chinese to Chinese students only", () => {
+    expect(pairsForAudience("chinese").map((option) => option.id)).toEqual([
+      "en-zh",
+    ]);
+  });
+
+  it("offers Chinese → English then Chinese → Spanish to foreign students", () => {
+    expect(pairsForAudience("foreign").map((option) => option.id)).toEqual([
+      "zh-en",
+      "zh-es",
+    ]);
   });
 });
 

@@ -4,13 +4,15 @@ import { useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
-  PAIR_OPTIONS,
+  pairsForAudience,
   type LanguagePair,
+  type PairAudience,
 } from "@/features/recordit/pairs";
 import {
   LargeTitle,
   PrimaryButton,
   Screen,
+  SectionHeader,
   colors,
   layout,
   radii,
@@ -19,7 +21,17 @@ import {
   typography,
 } from "@/ui";
 
-const DEFAULT_PAIR: LanguagePair = "zh-es";
+const DEFAULT_PAIR: LanguagePair = "en-zh";
+
+interface PairSection {
+  readonly audience: PairAudience;
+  readonly title: string;
+}
+
+const SECTIONS: readonly PairSection[] = [
+  { audience: "chinese", title: "For Chinese Students" },
+  { audience: "foreign", title: "For Foreign Students" },
+];
 
 /** Pair selection before a RecordIt session starts. */
 export default function RecordNowScreen() {
@@ -58,49 +70,59 @@ export default function RecordNowScreen() {
           </Pressable>
           <LargeTitle
             style={styles.title}
-            subtitle="Choose the classroom language and the translation lane."
+            subtitle="Chinese students translate English lectures into Chinese. Foreign students translate Chinese lectures into English or Spanish."
             title="Record now"
           />
         </View>
 
-        <View accessibilityRole="radiogroup" style={styles.options}>
-          {PAIR_OPTIONS.map((option) => {
-            const selected = option.id === pair;
-            return (
-              <Pressable
-                key={option.id}
-                accessibilityLabel={option.label}
-                accessibilityRole="radio"
-                accessibilityState={{ selected, checked: selected }}
-                onPress={() => setPair(option.id)}
-                style={({ pressed }) => [
-                  styles.option,
-                  selected && styles.optionSelected,
-                  pressed && styles.pressed,
-                ]}
-                testID={`pair-${option.id}`}
-              >
-                <View style={styles.optionText}>
-                  <Text style={styles.optionLabel}>{option.label}</Text>
-                  <Text style={styles.optionBody}>{option.description}</Text>
-                </View>
-                <View
-                  style={[
-                    styles.radio,
-                    selected && styles.radioSelected,
-                  ]}
-                >
-                  {selected ? (
-                    <Ionicons
-                      color={colors.onCoral}
-                      name="checkmark"
-                      size={15}
-                    />
-                  ) : null}
-                </View>
-              </Pressable>
-            );
-          })}
+        <View accessibilityRole="radiogroup" style={styles.sections}>
+          {SECTIONS.map((section) => (
+            <View
+              key={section.audience}
+              style={styles.section}
+              testID={`section-${section.audience}`}
+            >
+              <SectionHeader title={section.title} />
+              <View style={styles.options}>
+                {pairsForAudience(section.audience).map((option) => {
+                  const selected = option.id === pair;
+                  return (
+                    <Pressable
+                      key={option.id}
+                      accessibilityLabel={option.label}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected, checked: selected }}
+                      onPress={() => setPair(option.id)}
+                      style={({ pressed }) => [
+                        styles.option,
+                        selected && styles.optionSelected,
+                        pressed && styles.pressed,
+                      ]}
+                      testID={`pair-${option.id}`}
+                    >
+                      <View style={styles.optionText}>
+                        <Text style={styles.optionLabel}>{option.label}</Text>
+                        <Text style={styles.optionBody}>
+                          {option.description}
+                        </Text>
+                      </View>
+                      <View
+                        style={[styles.radio, selected && styles.radioSelected]}
+                      >
+                        {selected ? (
+                          <Ionicons
+                            color={colors.onCoral}
+                            name="checkmark"
+                            size={15}
+                          />
+                        ) : null}
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ))}
         </View>
 
         <View style={styles.start}>
@@ -111,7 +133,8 @@ export default function RecordNowScreen() {
             testID="record-start"
           />
           <Text style={styles.note}>
-            On-device speech recognition. Translation follows the selected lane.
+            Speech recognition stays on-device. Translation follows the selected
+            lane and your Settings mode.
           </Text>
         </View>
       </Screen>
@@ -146,9 +169,14 @@ const styles = StyleSheet.create({
   title: {
     flex: 1,
   },
+  sections: {
+    marginTop: spacing.sm,
+  },
+  section: {
+    marginTop: spacing.sm,
+  },
   options: {
     gap: spacing.md,
-    marginTop: spacing.md,
   },
   option: {
     ...shadow,

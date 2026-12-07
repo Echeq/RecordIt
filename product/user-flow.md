@@ -53,14 +53,19 @@ pushed screens above it:
 
 Pushed screens:
 
-- **RecordIt hub** (`/recordit`) — Record now, Saved, and a small Demo &
-  diagnostics link. It is the only entry point to the demo.
-- **Record now** (`/recordit/record`) — choose Chinese → Spanish,
-  Chinese → English, or English → Chinese, then start the live session. The
-  default pair is Chinese → Spanish.
+- **RecordIt hub** (`/recordit`) — Record now, Saved, Settings, and a small
+  Demo & diagnostics link. It is the only entry point to the demo.
+- **Record now** (`/recordit/record`) — two pair sections, for Chinese
+  students (English → Chinese) and foreign students (Chinese → English,
+  Chinese → Spanish), then start the live session. The default pair is
+  English → Chinese.
 - **Saved** (`/recordit/saved`) — the latest completed study pack with its
   session id, date and provenance, or an empty state that returns to pair
   selection.
+- **Settings** (`/recordit/settings`) — choose the processing mode:
+  on-device (phone power, default) or cloud AI through the companion proxy.
+  The screen also notes that speech recognition stays on-device in this MVP and
+  that a failed recording needs the development client rebuilt.
 - **Consent + Live** — consent gate followed by recorder controls, the Chinese
   transcript, one translated lane, and degraded banners.
 - **Study pack** — summary, glossary, dates, flashcards, quiz, off-topic items,

@@ -17,6 +17,12 @@ export interface DegradedBannerProps {
   readonly onAction?: (reason: DegradedReason) => void;
   /** Invoked by the "Dismiss" action on a recovered banner. */
   readonly onDismiss?: () => void;
+  /**
+   * The real failure message behind a generic banner. Rendered as a small
+   * caption for `recorder_error` and `asr_unavailable` so the cause stays
+   * visible and copyable.
+   */
+  readonly detail?: string;
 }
 
 interface Copy {
@@ -68,14 +74,21 @@ export function DegradedBanner({
   reason,
   onAction,
   onDismiss,
+  detail,
 }: DegradedBannerProps): JSX.Element {
   const copy = COPY[reason];
   const isRecovered = reason === "recovered";
+  const showDetail =
+    detail !== undefined &&
+    detail.trim() !== "" &&
+    (reason === "recorder_error" || reason === "asr_unavailable");
 
   return (
     <View
       accessibilityRole="alert"
-      accessibilityLabel={`${copy.title}. ${copy.body}`}
+      accessibilityLabel={`${copy.title}. ${copy.body}${
+        showDetail ? `. ${detail}` : ""
+      }`}
       testID="degraded-banner"
       style={styles.banner}
     >
@@ -84,6 +97,11 @@ export function DegradedBanner({
         <View style={styles.textBlock}>
           <Text style={styles.title}>{copy.title}</Text>
           <Text style={styles.body}>{copy.body}</Text>
+          {showDetail ? (
+            <Text selectable testID="degraded-detail" style={styles.detail}>
+              {detail}
+            </Text>
+          ) : null}
         </View>
       </View>
       <Pressable
@@ -133,6 +151,13 @@ const styles = StyleSheet.create({
   body: {
     ...typography.caption,
     color: colors.textSecondary,
+  },
+  detail: {
+    ...typography.caption,
+    color: colors.textPrimary,
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 2,
   },
   action: {
     alignSelf: "flex-start",

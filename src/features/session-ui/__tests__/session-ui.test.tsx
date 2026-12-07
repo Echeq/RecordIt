@@ -187,4 +187,25 @@ describe("DegradedBanner", () => {
       await view.unmount();
     }
   });
+
+  it("renders the real detail for a recorder error", async () => {
+    const detail =
+      "Could not start the WAV recorder at file:///tmp/session.wav: native code 42";
+    const view = await render(
+      <DegradedBanner reason="recorder_error" detail={detail} onAction={noop} />,
+    );
+
+    expect(view.getByTestId("degraded-banner")).toBeTruthy();
+    expect(view.getByTestId("degraded-detail")).toBeTruthy();
+    expect(view.getByText(detail)).toBeTruthy();
+    expect(view.getByTestId("degraded-action")).toBeTruthy();
+  });
+
+  it("does not render a detail caption for reasons without one", async () => {
+    const view = await render(
+      <DegradedBanner reason="offline" detail="should stay hidden" onAction={noop} />,
+    );
+
+    expect(view.queryByTestId("degraded-detail")).toBeNull();
+  });
 });

@@ -9,6 +9,7 @@ import type { AsrLanguage, RawSegment } from "@/features/asr";
 import type { PcmChunk } from "@/features/recorder";
 import type { LanguagePair } from "@/features/recordit/pairs";
 import { pairSource, pairTarget } from "@/features/recordit/pairs";
+import { loadSettings } from "@/features/recordit/settings";
 import type { TargetLang, TranslationMode } from "@/features/translation";
 
 import { createMockLiveDeps } from "./mock-deps";
@@ -95,9 +96,38 @@ function createTranscriptFeed(
   };
 }
 
+const EXPO_GO_MESSAGE =
+  "Expo Go is not supported. Install the development build (npx expo prebuild --clean && npx expo run:ios/android).";
+
+/**
+ * Rejects Expo Go before any native module is built.
+ *
+ * Expo Go ships a fixed set of native modules and has no expo-audio
+ * `AudioStream`, so failing here produces an actionable message instead of a
+ * generic recording-file error later.
+ */
+async function assertNotExpoGo(): Promise<void> {
+  const imported = await import("expo-constants");
+  const constants = imported.default;
+  // expo-constants SDK 58 reports `executionEnvironment === "storeClient"` for
+  // BOTH Expo Go and a development build built with expo-dev-client, so it
+  // cannot tell them apart. `expoGoConfig` is only populated inside Expo Go,
+  // and `appOwnership` is "expo" only there; using either (not storeClient)
+  // rejects Expo Go without rejecting a development build.
+  const isExpoGo =
+    constants.expoGoConfig != null ||
+    constants.appOwnership === imported.AppOwnership.Expo;
+  if (isExpoGo) {
+    throw new Error(EXPO_GO_MESSAGE);
+  }
+}
+
 async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
+  await assertNotExpoGo();
+
   const source = sourceCode(pair);
   const target = targetCode(pair);
+  const settings = await loadSettings();
 
   const [
     recorderFeature,
@@ -123,13 +153,21 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     fileSystem.Paths.document,
     "recordings",
   );
+  const recordingsDirectoryError = (): Error =>
+    new Error(
+      `Could not create the recordings directory at ${recordingsDirectory.uri}`,
+    );
+
   try {
     if (!recordingsDirectory.exists) {
+      // `Directory.create` is synchronous in expo-file-system SDK 58.
       recordingsDirectory.create({ intermediates: true, idempotent: true });
     }
   } catch {
-    // A read-only or unavailable document directory should surface when the
-    // recorder tries to open its file, not while the screen is booting.
+    throw recordingsDirectoryError();
+  }
+  if (!recordingsDirectory.exists) {
+    throw recordingsDirectoryError();
   }
 
   const selection = asrFeature.selectAsrForDevice(false);
@@ -184,7 +222,9 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     }
   });
 
-  const modeRef: { current: TranslationMode } = { current: "auto" };
+  const mode: TranslationMode =
+    settings.processingMode === "cloud" ? "cloud" : "on_device_only";
+  const modeRef: { current: TranslationMode } = { current: mode };
   const baseUrl =
     process.env.EXPO_PUBLIC_API_BASE_URL ?? "http://localhost:8787";
 

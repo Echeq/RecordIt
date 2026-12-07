@@ -222,12 +222,18 @@ export default function LiveSessionScreen() {
           {session.degraded !== undefined ? (
             <DegradedBanner
               reason={session.degraded}
+              detail={session.error}
               onAction={handleDegradedAction}
             />
           ) : null}
 
           {session.error !== undefined ? (
-            <Text style={styles.inlineError}>{session.error}</Text>
+            <View style={styles.errorDetails} testID="session-error-details">
+              <Text style={styles.errorDetailsLabel}>Details</Text>
+              <Text selectable style={styles.inlineError}>
+                {session.error}
+              </Text>
+            </View>
           ) : null}
 
           {!active && session.status !== "stopped" ? (
@@ -378,7 +384,25 @@ const styles = StyleSheet.create({
   },
   inlineError: {
     ...typography.caption,
+    color: colors.textPrimary,
+  },
+  errorDetails: {
+    backgroundColor: colors.peachSurface,
+    borderColor: colors.peach,
+    borderLeftWidth: 3,
+    borderRadius: radii.card,
+    gap: 2,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  errorDetailsLabel: {
+    ...typography.caption,
     color: colors.peach,
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+    lineHeight: 14,
+    textTransform: "uppercase",
   },
   lane: {
     flex: 1,

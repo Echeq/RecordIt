@@ -20,11 +20,21 @@ describe("Record now pair cards", () => {
     mockPush.mockClear();
   });
 
-  it("starts on zh-es and moves the selected state", async () => {
+  it("renders the Chinese and foreign student sections", async () => {
+    const view = await render(<RecordNowScreen />);
+
+    expect(view.getByText("For Chinese Students")).toBeTruthy();
+    expect(view.getByText("For Foreign Students")).toBeTruthy();
+    expect(view.queryByTestId("pair-en-zh")).toBeTruthy();
+    expect(view.queryByTestId("pair-zh-en")).toBeTruthy();
+    expect(view.queryByTestId("pair-zh-es")).toBeTruthy();
+  });
+
+  it("starts on en-zh and moves the selected state", async () => {
     const view = await render(<RecordNowScreen />);
 
     expect(
-      view.getByTestId("pair-zh-es").props.accessibilityState.selected,
+      view.getByTestId("pair-en-zh").props.accessibilityState.selected,
     ).toBe(true);
     expect(
       view.getByTestId("pair-zh-en").props.accessibilityState.selected,
@@ -36,14 +46,25 @@ describe("Record now pair cards", () => {
       view.getByTestId("pair-zh-en").props.accessibilityState.selected,
     ).toBe(true);
     expect(
-      view.getByTestId("pair-zh-es").props.accessibilityState.selected,
+      view.getByTestId("pair-en-zh").props.accessibilityState.selected,
     ).toBe(false);
   });
 
   it("starts the live session with the selected pair", async () => {
     const view = await render(<RecordNowScreen />);
 
-    await fireEvent.press(view.getByTestId("pair-en-zh"));
+    await fireEvent.press(view.getByTestId("pair-zh-es"));
+    await fireEvent.press(view.getByTestId("record-start"));
+
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: "/live",
+      params: { pair: "zh-es" },
+    });
+  });
+
+  it("starts with the default English → Chinese pair without a tap", async () => {
+    const view = await render(<RecordNowScreen />);
+
     await fireEvent.press(view.getByTestId("record-start"));
 
     expect(mockPush).toHaveBeenCalledWith({

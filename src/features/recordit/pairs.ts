@@ -3,9 +3,16 @@
  *
  * A pair names the classroom language (source) and the lane the app translates
  * into (target). The ids stay stable so routes can carry a pair as one param.
+ *
+ * The `audience` groups the pair for the UI: Chinese students translate
+ * English lectures into Chinese, while foreign students translate Chinese
+ * lectures into English or Spanish.
  */
 
 export type LanguagePair = "zh-es" | "zh-en" | "en-zh";
+
+/** Which student audience a pair is offered to. */
+export type PairAudience = "chinese" | "foreign";
 
 export interface PairOption {
   readonly id: LanguagePair;
@@ -13,15 +20,17 @@ export interface PairOption {
   readonly source: string;
   readonly target: string;
   readonly description: string;
+  readonly audience: PairAudience;
 }
 
 export const PAIR_OPTIONS: readonly PairOption[] = [
   {
-    id: "zh-es",
-    label: "Chinese → Spanish",
-    source: "Chinese",
-    target: "Spanish",
-    description: "Mandarin lecture audio, Spanish study notes.",
+    id: "en-zh",
+    label: "English → Chinese",
+    source: "English",
+    target: "Chinese",
+    description: "English lecture audio, Chinese study notes.",
+    audience: "chinese",
   },
   {
     id: "zh-en",
@@ -29,13 +38,15 @@ export const PAIR_OPTIONS: readonly PairOption[] = [
     source: "Chinese",
     target: "English",
     description: "Mandarin lecture audio, English study notes.",
+    audience: "foreign",
   },
   {
-    id: "en-zh",
-    label: "English → Chinese",
-    source: "English",
-    target: "Chinese",
-    description: "English lecture audio, Chinese study notes.",
+    id: "zh-es",
+    label: "Chinese → Spanish",
+    source: "Chinese",
+    target: "Spanish",
+    description: "Mandarin lecture audio, Spanish study notes.",
+    audience: "foreign",
   },
 ];
 
@@ -45,6 +56,13 @@ function findPair(pair: LanguagePair): PairOption {
     throw new Error(`Unknown language pair: ${pair}`);
   }
   return option;
+}
+
+/** Pairs offered to one audience, in display order. */
+export function pairsForAudience(
+  audience: PairAudience,
+): readonly PairOption[] {
+  return PAIR_OPTIONS.filter((option) => option.audience === audience);
 }
 
 /** Classroom / source language for a pair. */

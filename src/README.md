@@ -7,7 +7,7 @@ moves through it, how to run it, and how to verify the live path on hardware.
 
 | Path | Owns |
 | --- | --- |
-| `src/app/` | Expo Router routes. `index.tsx` is the Schedule tab (`/`), `notes.tsx` is the blank Notes feed (`/notes`), `tools.tsx` is the Tools catalog (`/tools`), `me.tsx` is the Me tab (`/me`), `recordit/index.tsx` is the RecordIt hub, `recordit/record.tsx` selects a language pair, `recordit/saved.tsx` lists the latest study pack, `(session)/live.tsx` holds the consent gate and live session, `(session)/study.tsx` is the study pack, and `demo.tsx` is the fixture replay reachable from RecordIt. The two `_layout.tsx` files define the root and session stacks. |
+| `src/app/` | Expo Router routes. `index.tsx` is the Schedule tab (`/`), `notes.tsx` is the blank Notes feed (`/notes`), `tools.tsx` is the Tools catalog (`/tools`), `me.tsx` is the Me tab (`/me`), `recordit/index.tsx` is the RecordIt hub, `recordit/record.tsx` selects a language pair, `recordit/settings.tsx` chooses the processing mode, `recordit/saved.tsx` lists the latest study pack, `(session)/live.tsx` holds the consent gate and live session, `(session)/study.tsx` is the study pack, and `demo.tsx` is the fixture replay reachable from RecordIt. The two `_layout.tsx` files define the root and session stacks. |
 | `src/ui/` | Hustoday-style design system: light-theme tokens for color, spacing, radii, typography, and shadow, plus presentation-only components such as `Screen`, `Card`, `ListRow`, `PrimaryButton`, `SegmentedTabs`, `BottomTabBar`, and `Badge`. It holds no business logic, navigation, storage, or network calls. |
 | `src/domain/` | Persistence- and transport-agnostic models: session, segment, consent, translation, job, and study-pack types; typed errors; the `LecturePack JSON v1` schema and validator; repository interfaces; SQLite and in-memory implementations; and append-only migrations. |
 | `src/features/recorder/` | Recorder state machine, recorder service, crash journal and launch reconciliation, and the `expo-audio` adapter built on `AudioStream`: real int16 PCM plus a WAV file per part, with background recording, pause/resume part rotation, and `onRecordingFileChanged` keeping `Session.audioPath` current. |
@@ -17,7 +17,7 @@ moves through it, how to run it, and how to verify the live path on hardware.
 | `src/features/session-ui/` | Live-session view model and components: consent gate, recording indicator, dual lane, language toggle, and degraded banner. |
 | `src/features/study-pack-ui/` | Study-pack screen and cards, citation links, job state, pack registry, and the JSON export port. |
 | `src/features/demo/` | Fixture lecture, preflight checks, failure-state previews, and the deterministic replay pipeline. |
-| `src/features/recordit/` | Language pair options for RecordIt: Chinese → Spanish, Chinese → English, and English → Chinese, with lookup and narrowing helpers. |
+| `src/features/recordit/` | RecordIt classroom sections: language pair options (Chinese → Spanish, Chinese → English, English → Chinese) with audience grouping, lookup and narrowing helpers, plus the persisted settings store that records the processing mode. |
 | `src/server/` | Local Node proxy that holds provider keys, serves `/health`, `/v1/translate`, and `/v1/study-pack`, and validates every pack. |
 | `src/bingyan/` | Untouched scaffold for a future Bingyan Open Platform integration. The MVP does not import it. |
 | `src/constants/`, `src/env.ts`, `src/config.ts`, `src/index.ts` | Product constants, client environment parsing, configuration for the untouched Bingyan client, and the scaffold entry point. |
@@ -34,7 +34,8 @@ above the bar and keep their own back controls.
 | `/tools` | Tools app catalog | Tab bar |
 | `/me` | Me profile and settings | Tab bar |
 | `/recordit` | RecordIt hub | Tools > RecordIt |
-| `/recordit/record` | Pair selection (`zh-es`, `zh-en`, `en-zh`) | RecordIt > Record now |
+| `/recordit/record` | Pair selection in two sections, Chinese students (`en-zh`, default) and foreign students (`zh-en`, `zh-es`) | RecordIt > Record now |
+| `/recordit/settings` | Processing mode (on-device vs cloud proxy) | RecordIt > Settings |
 | `/recordit/saved` | Latest study pack or empty state | RecordIt > Saved |
 | `/live` | Consent gate and live session | Schedule > Record a lecture, or Start recording |
 | `/study` | Study pack | Saved > Open study pack |
@@ -42,6 +43,21 @@ above the bar and keep their own back controls.
 
 Only RecordIt is interactive in the Tools catalog; every other app row is
 visually muted and exposes a disabled accessibility state.
+
+### Processing mode
+
+RecordIt > Settings stores one preference, `processingMode`:
+
+- `on_device` (default) keeps translation on ML Kit on the phone. Speech
+  recognition already runs on-device in this MVP.
+- `cloud` routes translation and study packs through the companion proxy at
+  `EXPO_PUBLIC_API_BASE_URL`, which needs consent and network.
+
+The settings store lives in `src/features/recordit/settings.ts` and writes
+`recordit-settings.json` to the document directory. When `expo-file-system` is
+unavailable it falls back to an in-memory value, so the screens stay usable in
+Jest and on a read-only device. The live-session factory reads the mode when it
+builds the translator.
 
 ## Data flow
 
@@ -136,6 +152,8 @@ and iOS toolchains; this repository does not run them from its scripts.
 | Symptom | Likely cause | Action |
 | --- | --- | --- |
 | Microphone is busy | Another app or call holds the audio input; `AudioStream` can open only one microphone session | Stop the other recorder or call, return to the app, and start the session again. If the stream still fails, force-quit and relaunch; the recorder surfaces a typed error instead of pretending to record. |
+| "Expo Go is not supported" on start | The client is Expo Go, which has no `expo-audio` `AudioStream` or other native modules | Stop and rebuild the development client: `npx expo prebuild --clean`, then `npx expo run:ios` / `npx expo run:android`. A Metro reload cannot add native modules. |
+| "Could not create the recordings directory" | The document directory is unavailable, read-only, or its `Directory.create` failed | Rebuild the development client, then relaunch. The session boot refuses to continue rather than recording into a missing folder. |
 | Background recording needs a native rebuild | The `expo-audio` config change (`UIBackgroundModes: audio`, `FOREGROUND_SERVICE_MICROPHONE`, `RECORD_AUDIO`) landed after the installed client was built | Run `npx expo prebuild --clean`, then rebuild the dev client with `npx expo run:ios` / `npx expo run:android` or an EAS build. A Metro reload cannot change the native plist or manifest. |
 | Screen lock stops capture | The installed build lacks the background audio mode or foreground microphone service, or the OS suspended the app | Confirm the client was rebuilt after the config change; keep the recording session and Android notification visible, and disable battery optimization for the app on Android. Reopen the session, check elapsed time and `Session.audioPath`, and do not start a second recorder. |
 | Recording stopped or partial file | Pause/resume rotated to a new WAV part, an interruption killed the stream, or the app was killed mid-session | Check `Session.audioPath`: it points at the current part. Earlier `<stem>-partN.wav` files stay on device. If the stream died, the recorder reports a typed error; stop the session so the journal reconciles, then start a new one. Do not move or edit parts while a session is active. |

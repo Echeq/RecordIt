@@ -54,6 +54,11 @@ const audioStreamConstructor = AudioModule as unknown as {
   AudioStream: AudioStreamConstructor;
 };
 
+/** Native error text without assuming the thrown value is an `Error`. */
+function nativeMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function partPath(basePath: string, part: number): string {
   if (part <= 1) {
     return basePath;
@@ -115,6 +120,24 @@ export class ExpoAudioRecorderAdapter implements RecorderPort {
   }
 
   async startRecording(options: RecorderOptions): Promise<void> {
+    if (typeof audioStreamConstructor.AudioStream !== "function") {
+      throw new Error(
+        "This development build does not include expo-audio AudioStream. Rebuild the client: npx expo prebuild --clean && npx expo run:ios (or run:android).",
+      );
+    }
+
+    const filePath = options.filePath;
+    if (typeof filePath !== "string" || filePath.trim() === "") {
+      throw new Error(
+        "The recorder needs a non-empty file:// path, but it received an empty path.",
+      );
+    }
+    if (!filePath.startsWith("file://")) {
+      throw new Error(
+        `The recorder needs an absolute file:// path, but it received "${filePath}".`,
+      );
+    }
+
     if (this.stream !== null) {
       if (this.recordingRequested) {
         throw new Error("Recorder is already running");
@@ -131,7 +154,7 @@ export class ExpoAudioRecorderAdapter implements RecorderPort {
       interruptionMode: "doNotMix",
     });
 
-    this.basePath = options.filePath;
+    this.basePath = filePath;
     this.partIndex = 1;
     this.accumulatedMs = 0;
     this.lastBufferTimestampMs = 0;
@@ -295,13 +318,7 @@ export class ExpoAudioRecorderAdapter implements RecorderPort {
 
     try {
       await stream.start();
-      const result = await stream.startFileRecordingAsync({
-        uri: filePath,
-        format: "wav",
-      });
-      this.fileRecordingActive = true;
-      this.recordingRequested = true;
-      this.emitFileChanged(result.uri);
+      await this.startWavFileRecording(stream, filePath);
     } catch (error) {
       this.recordingRequested = false;
       this.fileRecordingActive = false;
@@ -310,6 +327,34 @@ export class ExpoAudioRecorderAdapter implements RecorderPort {
       this.stream = null;
       throw error;
     }
+  }
+
+  /**
+   * Starts the WAV writer and records its URI.
+   *
+   * The native call is wrapped so a failure names the target path instead of
+   * surfacing as a generic "audio file" error. The message is only the native
+   * error text; no session data or secrets are added.
+   */
+  private async startWavFileRecording(
+    stream: AudioStream,
+    filePath: string,
+  ): Promise<void> {
+    let result: { uri: string };
+    try {
+      result = await stream.startFileRecordingAsync({
+        uri: filePath,
+        format: "wav",
+      });
+    } catch (error) {
+      throw new Error(
+        `Could not start the WAV recorder at ${filePath}: ${nativeMessage(error)}`,
+      );
+    }
+
+    this.fileRecordingActive = true;
+    this.recordingRequested = true;
+    this.emitFileChanged(result.uri);
   }
 
   private handleBuffer(buffer: AudioStreamBuffer): void {

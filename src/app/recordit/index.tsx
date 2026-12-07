@@ -52,7 +52,7 @@ function ActionCard({
   );
 }
 
-/** RecordIt hub: the two entry points into our app. */
+/** RecordIt hub: the three entry points into our app. */
 export default function RecordItHubScreen() {
   const onBack = useCallback((): void => {
     if (router.canGoBack()) {
@@ -104,6 +104,14 @@ export default function RecordItHubScreen() {
             testID="recordit-saved"
             title="Saved"
             tone="mint"
+          />
+          <ActionCard
+            body="Processing mode and privacy"
+            icon="settings-outline"
+            onPress={() => router.push("/recordit/settings")}
+            testID="recordit-settings"
+            title="Settings"
+            tone="blue"
           />
         </View>
 
