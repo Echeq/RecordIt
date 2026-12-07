@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 
+import { Card, SectionHeader, colors, spacing, typography } from "@/ui";
 import type { LecturePackSummary } from "@/domain/lecturepack";
 
 export interface SummaryCardProps {
@@ -9,8 +10,8 @@ export interface SummaryCardProps {
 /** The lecture summary plus its bullet key points. */
 export function SummaryCard({ summary }: SummaryCardProps) {
   return (
-    <View style={styles.card}>
-      <Text style={styles.heading}>Summary</Text>
+    <Card style={styles.card}>
+      <SectionHeader title="Summary" style={styles.header} />
       <Text style={styles.body}>{summary.text}</Text>
       {summary.keyPoints.length > 0 ? (
         <>
@@ -25,51 +26,42 @@ export function SummaryCard({ summary }: SummaryCardProps) {
           </View>
         </>
       ) : null}
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "#ffffff",
-    borderColor: "#e2e8f0",
-    borderRadius: 14,
-    borderWidth: 1,
-    gap: 8,
-    padding: 16,
+    gap: spacing.xs,
   },
-  heading: {
-    color: "#0f172a",
-    fontSize: 18,
-    fontWeight: "800",
+  header: {
+    paddingBottom: spacing.sm,
+    paddingTop: 0,
   },
   body: {
-    color: "#334155",
-    fontSize: 15,
-    lineHeight: 23,
+    ...typography.body,
+    color: colors.textPrimary,
   },
   subheading: {
-    color: "#0f172a",
-    fontSize: 14,
-    fontWeight: "700",
-    marginTop: 4,
+    ...typography.headline,
+    color: colors.textPrimary,
+    marginTop: spacing.sm,
   },
   points: {
-    gap: 6,
+    gap: spacing.sm,
   },
   point: {
     flexDirection: "row",
-    gap: 7,
+    gap: spacing.sm,
   },
   bullet: {
-    color: "#0284c7",
-    fontSize: 15,
-    lineHeight: 21,
+    ...typography.body,
+    color: colors.coral,
+    fontWeight: "700",
   },
   pointText: {
-    color: "#334155",
+    ...typography.body,
+    color: colors.textPrimary,
     flex: 1,
-    fontSize: 14,
-    lineHeight: 21,
   },
 });

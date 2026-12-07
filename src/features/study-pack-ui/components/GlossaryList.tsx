@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 
+import { Card, SectionHeader, colors, spacing, typography } from "@/ui";
 import type { LecturePackGlossaryEntry } from "@/domain/lecturepack";
 
 import type { CitationTarget } from "../types";
@@ -13,8 +14,8 @@ export interface GlossaryListProps {
 /** Chinese term with English and Spanish glosses and transcript citations. */
 export function GlossaryList({ glossary, onCitationPress }: GlossaryListProps) {
   return (
-    <View style={styles.card}>
-      <Text style={styles.heading}>Glossary</Text>
+    <Card style={styles.card}>
+      <SectionHeader title="Glossary" style={styles.header} />
       {glossary.length === 0 ? (
         <Text style={styles.empty}>No glossary terms were extracted.</Text>
       ) : (
@@ -48,62 +49,53 @@ export function GlossaryList({ glossary, onCitationPress }: GlossaryListProps) {
           </View>
         ))
       )}
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "#ffffff",
-    borderColor: "#e2e8f0",
-    borderRadius: 14,
-    borderWidth: 1,
-    gap: 10,
-    padding: 16,
+    gap: spacing.xs,
   },
-  heading: {
-    color: "#0f172a",
-    fontSize: 18,
-    fontWeight: "800",
+  header: {
+    paddingBottom: spacing.sm,
+    paddingTop: 0,
   },
   empty: {
-    color: "#64748b",
-    fontSize: 14,
-    lineHeight: 20,
+    ...typography.body,
+    color: colors.textSecondary,
   },
   entry: {
-    borderTopColor: "#f1f5f9",
-    borderTopWidth: 1,
-    gap: 7,
-    paddingTop: 10,
+    borderTopColor: colors.separator,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: spacing.sm,
+    paddingTop: spacing.md,
   },
   term: {
-    color: "#0f172a",
-    fontSize: 15,
-    fontWeight: "800",
+    ...typography.headline,
+    color: colors.textPrimary,
   },
   columns: {
     flexDirection: "row",
-    gap: 8,
+    gap: spacing.sm,
   },
   column: {
     flex: 1,
     gap: 2,
   },
   columnLabel: {
-    color: "#94a3b8",
-    fontSize: 10,
-    fontWeight: "800",
+    ...typography.caption,
+    color: colors.textTertiary,
+    fontWeight: "700",
     letterSpacing: 0.6,
   },
   value: {
-    color: "#334155",
-    fontSize: 13,
-    lineHeight: 19,
+    ...typography.caption,
+    color: colors.textPrimary,
   },
   citations: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 6,
+    gap: spacing.sm,
   },
 });

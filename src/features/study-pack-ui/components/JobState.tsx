@@ -1,5 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { colors, radii, spacing, typography } from "@/ui";
+
 import type { JobStateView } from "../types";
 
 export interface JobStateProps {
@@ -102,62 +104,62 @@ export function JobState({ state, onRetry }: JobStateProps) {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 12,
+    borderRadius: radii.md,
     borderWidth: 1,
-    gap: 5,
-    padding: 12,
+    gap: spacing.xs,
+    padding: spacing.md,
   },
   pending: {
-    backgroundColor: "#fffbeb",
-    borderColor: "#fde68a",
+    backgroundColor: colors.peachSurface,
+    borderColor: colors.peachSurface,
   },
   pendingText: {
-    color: "#92400e",
+    color: colors.peach,
   },
   complete: {
-    backgroundColor: "#f0fdf4",
-    borderColor: "#bbf7d0",
+    backgroundColor: colors.mintSurface,
+    borderColor: colors.mintSurface,
   },
   completeText: {
-    color: "#166534",
+    color: colors.success,
   },
   failed: {
-    backgroundColor: "#fef2f2",
-    borderColor: "#fecaca",
+    backgroundColor: colors.coralSurface,
+    borderColor: colors.coralSurface,
   },
   failedText: {
-    color: "#991b1b",
+    color: colors.danger,
   },
   title: {
-    fontSize: 14,
-    fontWeight: "800",
+    ...typography.headline,
+    fontSize: 15,
+    lineHeight: 20,
   },
   detail: {
-    color: "#475569",
-    fontSize: 12,
-    lineHeight: 17,
+    ...typography.caption,
+    color: colors.textSecondary,
   },
   track: {
-    backgroundColor: "#fef3c7",
-    borderRadius: 4,
+    backgroundColor: colors.surface,
+    borderRadius: radii.pill,
     height: 6,
     overflow: "hidden",
   },
   fill: {
-    backgroundColor: "#f59e0b",
+    backgroundColor: colors.peach,
     height: 6,
   },
   retry: {
     alignSelf: "flex-start",
-    backgroundColor: "#dc2626",
-    borderRadius: 8,
-    marginTop: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    backgroundColor: colors.coral,
+    borderRadius: radii.sm,
+    marginTop: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm - 1,
   },
   retryText: {
-    color: "#ffffff",
-    fontSize: 12,
+    ...typography.caption,
+    color: colors.onCoral,
     fontWeight: "700",
   },
   pressed: {

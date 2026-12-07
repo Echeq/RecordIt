@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { colors, radii, spacing, typography } from "@/ui";
+
 import { isExportCancellation } from "../export";
 import { messageOf } from "../format";
 
@@ -89,44 +91,44 @@ export function ExportButton({ onExport, disabled = false }: ExportButtonProps) 
 
 const styles = StyleSheet.create({
   container: {
-    gap: 5,
+    gap: spacing.xs,
   },
   button: {
     alignItems: "center",
-    backgroundColor: "#0f172a",
-    borderRadius: 12,
-    paddingVertical: 13,
+    backgroundColor: colors.coral,
+    borderRadius: radii.button,
+    paddingVertical: spacing.md,
   },
   success: {
-    backgroundColor: "#047857",
+    backgroundColor: colors.success,
   },
   error: {
-    backgroundColor: "#b91c1c",
+    backgroundColor: colors.danger,
   },
   disabled: {
-    backgroundColor: "#cbd5e1",
+    backgroundColor: colors.surfaceMuted,
   },
   label: {
-    color: "#ffffff",
+    ...typography.headline,
+    color: colors.onCoral,
     fontSize: 15,
-    fontWeight: "700",
+    lineHeight: 20,
   },
   successLabel: {
-    color: "#ecfdf5",
+    color: colors.onCoral,
   },
   errorLabel: {
-    color: "#fef2f2",
+    color: colors.onCoral,
   },
   disabledLabel: {
-    color: "#64748b",
+    color: colors.textTertiary,
   },
   message: {
-    color: "#475569",
-    fontSize: 12,
-    lineHeight: 17,
+    ...typography.caption,
+    color: colors.textSecondary,
   },
   errorMessage: {
-    color: "#b91c1c",
+    color: colors.danger,
   },
   pressed: {
     opacity: 0.75,

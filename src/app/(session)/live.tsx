@@ -1,14 +1,15 @@
-import { Link } from "expo-router";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { Link, Stack, router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import { createLiveSessionDeps } from "@/features/session-ui/default-deps";
 import type { LiveSessionDeps } from "@/features/session-ui/ports";
@@ -22,6 +23,16 @@ import type {
   ConsentSelection,
   DegradedReason,
 } from "@/features/session-ui/types";
+import {
+  Card,
+  PrimaryButton,
+  Screen,
+  colors,
+  layout,
+  radii,
+  spacing,
+  typography,
+} from "@/ui";
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -113,45 +124,65 @@ export default function LiveSessionScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+    <Screen
+      edges={["top", "bottom", "left", "right"]}
+      padded={false}
+      style={styles.safeArea}
+    >
+      <Stack.Screen options={{ headerShown: false }} />
+
       <View style={styles.header}>
-        <View style={styles.headerText}>
-          <Text style={styles.title}>Live session</Text>
-          <Text style={styles.subtitle}>
-            Chinese transcript on top, translated lane underneath.
-          </Text>
-        </View>
         <Link href="/" asChild>
           <Pressable
             accessibilityRole="link"
             accessibilityLabel="Back to home"
-            style={({ pressed }) => [styles.homeLink, pressed && styles.pressed]}
+            hitSlop={layout.hitSlop}
+            style={({ pressed }) => [
+              styles.back,
+              pressed ? styles.pressed : undefined,
+            ]}
           >
-            <Text style={styles.homeLabel}>Home</Text>
+            <Ionicons name="chevron-back" size={24} color={colors.coral} />
           </Pressable>
         </Link>
+        <View style={styles.headerText}>
+          <Text style={styles.headerTitle}>Live session</Text>
+          <Text style={styles.headerSubtitle}>
+            Chinese transcript on top, translated lane underneath.
+          </Text>
+        </View>
+        <View style={styles.headerSpacer} />
       </View>
 
       {loadError !== undefined ? (
-        <View style={styles.errorCard}>
-          <Text style={styles.errorTitle}>The session could not start</Text>
-          <Text style={styles.errorBody}>{loadError}</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Retry preparing the session"
-            onPress={retry}
-            style={({ pressed }) => [styles.retry, pressed && styles.pressed]}
-          >
-            <Text style={styles.retryLabel}>Retry</Text>
-          </Pressable>
+        <View style={styles.centered}>
+          <Card style={styles.errorCard}>
+            <Text style={styles.errorTitle}>The session could not start</Text>
+            <Text style={styles.errorBody}>{loadError}</Text>
+            <PrimaryButton
+              label="Retry"
+              accessibilityLabel="Retry preparing the session"
+              onPress={retry}
+              size="sm"
+              style={styles.retry}
+            />
+          </Card>
         </View>
       ) : deps === null ? (
         <View style={styles.loading}>
-          <ActivityIndicator size="large" color="#0284c7" />
+          <ActivityIndicator size="large" color={colors.coral} />
           <Text style={styles.loadingText}>Preparing the session…</Text>
         </View>
       ) : consent === null ? (
-        <ConsentGate onAccept={accept} busy={session.status === "armed" || active} />
+        <ScrollView
+          contentContainerStyle={styles.consentScroll}
+          showsVerticalScrollIndicator={false}
+        >
+          <ConsentGate
+            onAccept={accept}
+            busy={session.status === "armed" || active}
+          />
+        </ScrollView>
       ) : (
         <View style={styles.body}>
           <RecordingIndicator
@@ -188,14 +219,12 @@ export default function LiveSessionScreen() {
           ) : null}
 
           {!active && session.status !== "stopped" ? (
-            <Pressable
-              accessibilityRole="button"
+            <PrimaryButton
+              label="Start recording"
               accessibilityLabel="Start recording"
               onPress={() => void session.actions.start()}
-              style={({ pressed }) => [styles.start, pressed && styles.pressed]}
-            >
-              <Text style={styles.startLabel}>Start recording</Text>
-            </Pressable>
+              fullWidth
+            />
           ) : null}
 
           <View style={styles.lane}>
@@ -207,27 +236,22 @@ export default function LiveSessionScreen() {
 
           <View style={styles.footer}>
             {session.status === "stopped" ? (
-              <Link href="/study" asChild>
-                <Pressable
-                  accessibilityRole="link"
-                  accessibilityLabel="View the study pack"
-                  style={({ pressed }) => [styles.study, pressed && styles.pressed]}
-                >
-                  <Text style={styles.studyLabel}>View study pack</Text>
-                </Pressable>
-              </Link>
+              <PrimaryButton
+                label="View study pack"
+                accessibilityLabel="View the study pack"
+                onPress={() => router.push("/study")}
+                fullWidth
+              />
             ) : (
-              <Pressable
-                accessibilityRole="link"
+              <PrimaryButton
+                label="View study pack"
                 accessibilityLabel="View the study pack. Available after you stop the recording."
-                accessibilityState={{ disabled: true }}
+                onPress={() => undefined}
                 disabled
-                style={[styles.study, styles.studyDisabled]}
-              >
-                <Text style={[styles.studyLabel, styles.studyLabelDisabled]}>
-                  View study pack
-                </Text>
-              </Pressable>
+                fullWidth
+                style={styles.studyDisabled}
+                textStyle={styles.studyLabelDisabled}
+              />
             )}
 
             <Pressable
@@ -247,161 +271,130 @@ export default function LiveSessionScreen() {
           </View>
         </View>
       )}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: {
-    backgroundColor: "#f8fafc",
-    flex: 1,
+    backgroundColor: colors.background,
   },
   header: {
-    alignItems: "flex-start",
+    alignItems: "center",
     flexDirection: "row",
-    gap: 12,
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 12,
+    gap: spacing.sm,
+    paddingHorizontal: spacing.xl,
+    paddingBottom: spacing.md,
+    paddingTop: spacing.sm,
+  },
+  back: {
+    alignItems: "center",
+    height: 36,
+    justifyContent: "center",
+    width: 36,
   },
   headerText: {
     flex: 1,
-    gap: 3,
+    gap: 1,
   },
-  title: {
-    color: "#0f172a",
-    fontSize: 26,
-    fontWeight: "800",
+  headerTitle: {
+    ...typography.title,
+    color: colors.textPrimary,
   },
-  subtitle: {
-    color: "#64748b",
-    fontSize: 14,
-    lineHeight: 20,
+  headerSubtitle: {
+    ...typography.caption,
+    color: colors.textSecondary,
   },
-  homeLink: {
-    borderColor: "#cbd5e1",
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+  headerSpacer: {
+    width: 36,
   },
-  homeLabel: {
-    color: "#334155",
-    fontSize: 13,
-    fontWeight: "700",
+  centered: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: spacing.xl,
+  },
+  errorCard: {
+    backgroundColor: colors.surface,
+    gap: spacing.sm,
+  },
+  errorTitle: {
+    ...typography.headline,
+    color: colors.danger,
+  },
+  errorBody: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+  retry: {
+    alignSelf: "flex-start",
+    marginTop: spacing.sm,
   },
   loading: {
     alignItems: "center",
     flex: 1,
-    gap: 12,
+    gap: spacing.md,
     justifyContent: "center",
-    padding: 24,
+    padding: spacing.xxl,
   },
   loadingText: {
-    color: "#64748b",
-    fontSize: 15,
+    ...typography.body,
+    color: colors.textSecondary,
   },
-  errorCard: {
-    backgroundColor: "#fef2f2",
-    borderColor: "#fecaca",
-    borderRadius: 14,
-    borderWidth: 1,
-    gap: 8,
-    margin: 20,
-    padding: 16,
-  },
-  errorTitle: {
-    color: "#991b1b",
-    fontSize: 17,
-    fontWeight: "700",
-  },
-  errorBody: {
-    color: "#b91c1c",
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  retry: {
-    alignSelf: "flex-start",
-    backgroundColor: "#dc2626",
-    borderRadius: 9,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  retryLabel: {
-    color: "#ffffff",
-    fontSize: 13,
-    fontWeight: "700",
+  consentScroll: {
+    paddingBottom: spacing.xxxl,
+    paddingHorizontal: spacing.xl,
   },
   body: {
     flex: 1,
-    gap: 10,
-    paddingHorizontal: 20,
+    gap: spacing.md,
+    paddingHorizontal: spacing.xl,
+    paddingBottom: spacing.md,
   },
   toolbar: {
     alignItems: "center",
     flexDirection: "row",
+    gap: spacing.md,
     justifyContent: "space-between",
   },
   asrLabel: {
-    color: "#64748b",
-    fontSize: 12,
+    ...typography.caption,
+    color: colors.textSecondary,
     flexShrink: 1,
+    fontSize: 12,
+    lineHeight: 16,
     textAlign: "right",
   },
   inlineError: {
-    color: "#b45309",
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  start: {
-    alignItems: "center",
-    backgroundColor: "#0284c7",
-    borderRadius: 12,
-    paddingVertical: 12,
-  },
-  startLabel: {
-    color: "#ffffff",
-    fontSize: 15,
-    fontWeight: "700",
+    ...typography.caption,
+    color: colors.peach,
   },
   lane: {
     flex: 1,
   },
   footer: {
-    gap: 8,
-    paddingBottom: 8,
-    paddingTop: 4,
-  },
-  study: {
-    alignItems: "center",
-    borderColor: "#0284c7",
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingVertical: 12,
+    gap: spacing.xs,
+    paddingBottom: spacing.sm,
   },
   studyDisabled: {
-    borderColor: "#e2e8f0",
-  },
-  studyLabel: {
-    color: "#0369a1",
-    fontSize: 15,
-    fontWeight: "700",
+    backgroundColor: colors.separator,
+    opacity: 1,
   },
   studyLabelDisabled: {
-    color: "#94a3b8",
+    color: colors.textSecondary,
   },
   delete: {
     alignItems: "center",
-    borderRadius: 12,
-    paddingVertical: 10,
+    borderRadius: radii.button,
+    paddingVertical: spacing.md,
   },
   deleteDisabled: {
-    opacity: 0.5,
+    opacity: 0.4,
   },
   deleteLabel: {
-    color: "#b91c1c",
-    fontSize: 14,
-    fontWeight: "700",
+    ...typography.headline,
+    color: colors.danger,
+    fontSize: 15,
+    lineHeight: 20,
   },
   pressed: {
     opacity: 0.7,

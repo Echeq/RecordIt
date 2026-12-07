@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 
+import { Card, SectionHeader, colors, spacing, typography } from "@/ui";
 import type { LecturePackOffTopic } from "@/domain/lecturepack";
 
 import type { CitationTarget } from "../types";
@@ -16,8 +17,8 @@ export function OffTopicList({
   onCitationPress,
 }: OffTopicListProps) {
   return (
-    <View style={styles.card}>
-      <Text style={styles.heading}>Off-topic</Text>
+    <Card style={styles.card}>
+      <SectionHeader title="Off-topic" style={styles.header} />
       {offTopic.length === 0 ? (
         <Text style={styles.empty}>No off-topic remarks were found.</Text>
       ) : (
@@ -40,49 +41,42 @@ export function OffTopicList({
           </View>
         ))
       )}
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "#ffffff",
-    borderColor: "#e2e8f0",
-    borderRadius: 14,
-    borderWidth: 1,
-    gap: 10,
-    padding: 16,
+    gap: spacing.xs,
   },
-  heading: {
-    color: "#0f172a",
-    fontSize: 18,
-    fontWeight: "800",
+  header: {
+    paddingBottom: spacing.sm,
+    paddingTop: 0,
   },
   empty: {
-    color: "#64748b",
-    fontSize: 14,
-    lineHeight: 20,
+    ...typography.body,
+    color: colors.textSecondary,
   },
   item: {
-    borderTopColor: "#f1f5f9",
-    borderTopWidth: 1,
-    gap: 5,
-    paddingTop: 10,
+    borderTopColor: colors.separator,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: spacing.xs,
+    paddingTop: spacing.md,
   },
   text: {
-    color: "#334155",
-    fontSize: 14,
+    ...typography.body,
+    color: colors.textPrimary,
+    fontSize: 15,
     lineHeight: 21,
   },
   reason: {
-    color: "#64748b",
-    fontSize: 12,
+    ...typography.caption,
+    color: colors.textSecondary,
     fontStyle: "italic",
-    lineHeight: 17,
   },
   citations: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 6,
+    gap: spacing.sm,
   },
 });

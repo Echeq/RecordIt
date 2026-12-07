@@ -5,11 +5,11 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <StatusBar style="auto" />
-      <Stack>
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="(session)" options={{ headerShown: false }} />
-        <Stack.Screen name="demo" options={{ title: "Demo mode" }} />
+      <StatusBar style="dark" />
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="index" />
+        <Stack.Screen name="(session)" />
+        <Stack.Screen name="demo" />
       </Stack>
     </SafeAreaProvider>
   );

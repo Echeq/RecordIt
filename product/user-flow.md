@@ -6,8 +6,8 @@ recovery branches. The node count is 14, inside the 15-node limit.
 ```mermaid
 %% Node count: 14 nodes (A-N), limit 15.
 flowchart TD
-  A([App open]) --> B[Home]
-  B -->|Start a live session| C[Consent gate]
+  A([App open]) --> B[Schedule tab]
+  B -->|Record a lecture| C[Consent gate]
   B -->|Open demo| N[Demo replay]
   C -->|Granted| D[Preflight checks]
   C -->|Denied| L[Degraded: no processing]
@@ -34,14 +34,24 @@ microphone or network.
 
 ## Screen map
 
-The prototype is the running app; these are its five screens:
+The prototype is the running app. A four-tab bottom bar holds the main
+destinations, and the live session and study pack are pushed screens above it:
 
-- **Home** — start a live session or open the demo.
-- **Consent** — consent gate inside the live route; granted scopes are stored
-  before recording.
-- **Live** — recorder controls, Chinese transcript, one translated lane, and
-  degraded banners.
+- **Schedule** — today's date and week strip, a Record a lecture action, and
+  recent study packs. Recording pushes the live session.
+- **Notes** — study packs. The tab opens the most recent pack or an empty state
+  that points back to Schedule.
+- **Tools** — demo replay, failure-state previews, and diagnostics. Demo replay
+  pushes the fixture run and its generated study pack.
+- **Me** — profile summary, data-handling and privacy notes, and app
+  information.
+
+Pushed screens:
+
+- **Consent + Live** — consent gate followed by recorder controls, the Chinese
+  transcript, one translated lane, and degraded banners.
 - **Study pack** — summary, glossary, dates, flashcards, quiz, off-topic items,
   citations, and export.
-- **Demo** — preflight, failure-state preview, fixture replay, and a link to the
-  generated study pack.
+
+The live and study-pack routes sit above the tab bar, so the bar keeps its
+place while the user records or reads a pack.

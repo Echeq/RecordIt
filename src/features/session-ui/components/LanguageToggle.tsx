@@ -2,6 +2,12 @@ import type { JSX } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { TargetLang } from "@/features/translation";
+import {
+  colors,
+  radii,
+  spacing,
+  typography,
+} from "@/ui";
 
 export interface LanguageToggleProps {
   readonly value: TargetLang;
@@ -40,6 +46,7 @@ export function LanguageToggle({
             style={({ pressed }) => [
               styles.segment,
               selected && styles.segmentSelected,
+              disabled ? styles.segmentDisabled : undefined,
               pressed && !disabled ? styles.pressed : undefined,
             ]}
           >
@@ -56,28 +63,32 @@ export function LanguageToggle({
 const styles = StyleSheet.create({
   track: {
     alignSelf: "flex-start",
-    backgroundColor: "#e2e8f0",
-    borderRadius: 10,
+    backgroundColor: colors.surface,
+    borderRadius: radii.pill,
     flexDirection: "row",
+    gap: 2,
     padding: 3,
   },
   segment: {
     alignItems: "center",
-    borderRadius: 8,
+    borderRadius: radii.pill,
     minWidth: 52,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
   },
   segmentSelected: {
-    backgroundColor: "#0f172a",
+    backgroundColor: colors.coral,
+  },
+  segmentDisabled: {
+    opacity: 0.5,
   },
   label: {
-    color: "#475569",
-    fontSize: 13,
+    ...typography.caption,
+    color: colors.textSecondary,
     fontWeight: "700",
   },
   labelSelected: {
-    color: "#f8fafc",
+    color: colors.onCoral,
   },
   pressed: {
     opacity: 0.7,

@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 
+import { colors, radii, spacing, typography } from "@/ui";
 import type { LecturePackProvenance } from "@/domain/lecturepack";
 
 import { formatGeneratedAt } from "../format";
@@ -43,32 +44,32 @@ export function ProvenanceBanner({ provenance }: ProvenanceBannerProps) {
 
 const styles = StyleSheet.create({
   banner: {
-    borderRadius: 12,
+    borderRadius: radii.md,
     borderWidth: 1,
-    gap: 3,
-    padding: 12,
+    gap: spacing.xs,
+    padding: spacing.md,
   },
   cloud: {
-    backgroundColor: "#eff6ff",
-    borderColor: "#bfdbfe",
+    backgroundColor: colors.blueSurface,
+    borderColor: colors.blueSurface,
   },
   local: {
-    backgroundColor: "#f8fafc",
-    borderColor: "#cbd5e1",
+    backgroundColor: colors.mintSurface,
+    borderColor: colors.mintSurface,
   },
   title: {
-    fontSize: 14,
-    fontWeight: "800",
+    ...typography.headline,
+    fontSize: 15,
+    lineHeight: 20,
   },
   cloudText: {
-    color: "#1d4ed8",
+    color: colors.blue,
   },
   localText: {
-    color: "#334155",
+    color: colors.success,
   },
   detail: {
-    color: "#475569",
-    fontSize: 12,
-    lineHeight: 17,
+    ...typography.caption,
+    color: colors.textPrimary,
   },
 });

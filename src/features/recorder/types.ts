@@ -19,16 +19,18 @@ export type RecorderStatus =
   | "error";
 
 /**
- * One chunk of 16 kHz mono PCM.
+ * One chunk of signed 16-bit little-endian PCM.
  *
- * `data` may be empty when the platform does not expose raw PCM: in that case
- * the chunk carries timing metadata only and is still a valid PcmChunk.
+ * The recorder requests 16 kHz mono from the hardware, but a device may deliver
+ * a different rate or channel count. The fields below describe what was
+ * actually captured so the ASR adapter can resample or reject the chunk.
  */
 export interface PcmChunk {
   readonly data: Uint8Array;
+  /** Media time of the first sample, relative to the start of the session. */
   readonly startMs: number;
-  readonly sampleRate: 16000;
-  readonly channels: 1;
+  readonly sampleRate: number;
+  readonly channels: number;
 }
 
 /** Event emitted by the recorder service to its subscribers. */
@@ -54,15 +56,19 @@ export interface RecorderOptions {
   readonly sampleRate: 16000;
   readonly channels: 1;
   readonly filePath: string;
-  readonly format: "m4a";
+  readonly format: "wav";
 }
 
 /**
  * Thin hardware port implemented by `expo-audio-adapter.ts`.
  *
- * Pausing and resuming must not destroy the recording file. `stop` finalizes
- * the file. Both unsubscribe functions returned by `onPcmChunk` and `onLevel`
- * detach the callback.
+ * Pausing and resuming must not destroy previously recorded audio. `stop`
+ * finalizes the current file. Every unsubscribe function returned by the
+ * `on*` methods detaches its callback.
+ *
+ * Pausing closes the current file part. Resuming opens a new part, so
+ * `onRecordingFileChanged` reports the new URI and the service keeps the
+ * session's `audioPath` in sync with the part currently being written.
  */
 export interface RecorderPort {
   requestPermission(): Promise<boolean>;
@@ -72,5 +78,6 @@ export interface RecorderPort {
   stop(): Promise<void>;
   onPcmChunk(callback: (chunk: PcmChunk) => void): () => void;
   onLevel(callback: (level: number) => void): () => void;
+  onRecordingFileChanged(callback: (filePath: string) => void): () => void;
   dispose(): Promise<void>;
 }

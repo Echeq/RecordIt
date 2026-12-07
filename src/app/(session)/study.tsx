@@ -1,7 +1,7 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { Link, router, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import { parseLecturePack } from "@/domain/lecturepack";
 import {
@@ -12,9 +12,38 @@ import {
   toStudyPackView,
   type CitationTarget,
   type JobStateView,
+  type StudyPackView,
 } from "@/features/study-pack-ui";
+import {
+  BottomTabBar,
+  EmptyState,
+  LargeTitle,
+  Pill,
+  Screen,
+  colors,
+  layout,
+  radii,
+  spacing,
+  typography,
+  type TabKey,
+} from "@/ui";
 
 const COMPLETE: JobStateView = { status: "complete" };
+
+function countSegments(view: StudyPackView): number {
+  const ids = new Set<string>();
+  const collect = (segmentIds: readonly string[]): void => {
+    segmentIds.forEach((segmentId) => ids.add(segmentId));
+  };
+
+  view.dates.forEach((entry) => collect(entry.segmentIds));
+  view.glossary.forEach((entry) => collect(entry.segmentIds));
+  view.flashcards.forEach((entry) => collect(entry.segmentIds));
+  view.quiz.forEach((entry) => collect(entry.segmentIds));
+  view.offTopic.forEach((entry) => collect(entry.segmentIds));
+
+  return ids.size;
+}
 
 /**
  * Post-class study pack.
@@ -51,6 +80,11 @@ export default function StudyPackRoute() {
     [pack],
   );
 
+  const segmentCount = useMemo(
+    () => (view === null ? 0 : countSegments(view)),
+    [view],
+  );
+
   const onCitationPress = useCallback((target: CitationTarget): void => {
     router.push({
       pathname: "/live",
@@ -76,93 +110,182 @@ export default function StudyPackRoute() {
     );
   }, []);
 
+  const onBack = useCallback((): void => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/live");
+    }
+  }, []);
+
+  const onTabSelect = useCallback((key: TabKey): void => {
+    switch (key) {
+      case "notes":
+        return;
+      case "tools":
+        router.push("/demo");
+        return;
+      case "me":
+        router.push("/me");
+        return;
+      case "schedule":
+        router.push("/");
+        return;
+    }
+  }, []);
+
+  const isCloud = view?.provenance.generator === "cloud";
+  const durationMinutes =
+    view === null
+      ? 0
+      : Math.max(1, Math.round(view.session.durationMs / 60000));
+  const subtitle =
+    view === null
+      ? "Post-class review"
+      : `${view.session.title ?? "This session"} · ${durationMinutes} min`;
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
-      {view === null ? (
-        <View style={styles.empty}>
-          <Text style={styles.emptyEyebrow}>Post-class</Text>
-          <Text style={styles.emptyTitle}>No study pack yet</Text>
-          <Text style={styles.emptyBody}>
-            {resolved.error ??
-              "Finish a live session to generate a summary, glossary, dates, flashcards, a quiz and off-topic notes."}
-          </Text>
-          <Link href="/live" asChild>
-            <Pressable
-              accessibilityRole="link"
-              accessibilityLabel="Back to the live session"
-              style={({ pressed }) => [
-                styles.cta,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.ctaLabel}>Back to live session</Text>
-            </Pressable>
-          </Link>
-          {notice !== undefined ? (
-            <Text accessibilityLiveRegion="polite" style={styles.notice}>
-              {notice}
-            </Text>
-          ) : null}
+    <View style={styles.root}>
+      <Screen edges={["top", "left", "right"]} padded={false} style={styles.screen}>
+        <View style={styles.header}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to the live session"
+            hitSlop={layout.hitSlop}
+            onPress={onBack}
+            style={({ pressed }) => [styles.back, pressed && styles.pressed]}
+          >
+            <Ionicons name="chevron-back" size={24} color={colors.coral} />
+          </Pressable>
+          <LargeTitle title="Study pack" subtitle={subtitle} style={styles.title} />
         </View>
-      ) : (
-        <StudyPackScreen
-          pack={view}
-          jobState={COMPLETE}
-          onCitationPress={onCitationPress}
-          onExport={onExport}
-          onRetry={onRetry}
-        />
-      )}
-    </SafeAreaView>
+
+        {view === null ? (
+          <View style={styles.empty}>
+            <EmptyState
+              body={
+                resolved.error ??
+                "Finish a live session to generate a summary, glossary, dates, flashcards, a quiz and off-topic notes."
+              }
+              icon="document-text-outline"
+              title="No study pack yet"
+              tone="coral"
+            />
+            <Link href="/live" asChild>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel="Back to the live session"
+                style={({ pressed }) => [
+                  styles.cta,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.ctaLabel}>Back to live session</Text>
+              </Pressable>
+            </Link>
+            {notice !== undefined ? (
+              <Text accessibilityLiveRegion="polite" style={styles.notice}>
+                {notice}
+              </Text>
+            ) : null}
+          </View>
+        ) : (
+          <>
+            <View style={styles.pills}>
+              <Pill
+                label={isCloud ? "Cloud" : "On-device"}
+                size="sm"
+                variant={isCloud ? "outline" : "mint"}
+              />
+              <Pill label={`${durationMinutes} min`} size="sm" variant="neutral" />
+              {segmentCount > 0 ? (
+                <Pill
+                  label={`${segmentCount} segments`}
+                  size="sm"
+                  variant="neutral"
+                />
+              ) : null}
+            </View>
+            <View style={styles.body}>
+              <StudyPackScreen
+                jobState={COMPLETE}
+                onCitationPress={onCitationPress}
+                onExport={onExport}
+                onRetry={onRetry}
+                pack={view}
+              />
+            </View>
+          </>
+        )}
+      </Screen>
+      <BottomTabBar active="notes" onSelect={onTabSelect} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    backgroundColor: "#f8fafc",
+  root: {
+    backgroundColor: colors.background,
+    flex: 1,
+  },
+  screen: {
+    flex: 1,
+  },
+  header: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: spacing.sm,
+    paddingHorizontal: layout.screenPadding,
+    paddingTop: spacing.sm,
+  },
+  back: {
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderRadius: radii.pill,
+    height: 40,
+    justifyContent: "center",
+    marginTop: spacing.sm,
+    width: 40,
+  },
+  title: {
+    flex: 1,
+  },
+  pills: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+    paddingBottom: spacing.md,
+    paddingHorizontal: layout.screenPadding,
+  },
+  body: {
     flex: 1,
   },
   empty: {
+    alignItems: "center",
     flex: 1,
-    gap: 10,
     justifyContent: "center",
-    padding: 24,
-  },
-  emptyEyebrow: {
-    color: "#0284c7",
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-  },
-  emptyTitle: {
-    color: "#0f172a",
-    fontSize: 26,
-    fontWeight: "800",
-  },
-  emptyBody: {
-    color: "#475569",
-    fontSize: 15,
-    lineHeight: 23,
+    paddingBottom: spacing.xxxl,
+    paddingHorizontal: layout.screenPadding,
   },
   cta: {
     alignItems: "center",
-    alignSelf: "flex-start",
-    backgroundColor: "#0284c7",
-    borderRadius: 12,
-    marginTop: 6,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
+    backgroundColor: colors.coral,
+    borderRadius: radii.button,
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
   },
   ctaLabel: {
-    color: "#ffffff",
+    ...typography.headline,
+    color: colors.onCoral,
     fontSize: 15,
-    fontWeight: "700",
+    lineHeight: 20,
   },
   notice: {
-    color: "#64748b",
-    fontSize: 12,
-    lineHeight: 18,
+    ...typography.caption,
+    color: colors.textSecondary,
+    marginTop: spacing.md,
+    textAlign: "center",
   },
   pressed: {
     opacity: 0.7,

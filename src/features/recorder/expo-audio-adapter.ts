@@ -5,97 +5,109 @@
  * excluded from tests (never import it there) so the state machine, journal and
  * service stay runnable in Node.
  *
- * Hardware gate: expo-audio 58 has no public raw-PCM callback for recordings.
- * `recordingStatusUpdate` exposes duration and metering only, and the recording
- * stream is encoded straight to the compressed container. The adapter therefore
- * emits timing-only `PcmChunk`s (`data` is empty) at a fixed 100 ms cadence,
- * derived from the recorder's monotonic status duration, plus metering levels.
- * When expo-audio grows a PCM reader, replace `emitSimulatedChunk` only.
+ * expo-audio 58 exposes `AudioModule.AudioStream`, which captures real PCM from
+ * the microphone and can simultaneously write a WAV file. The stream is the only
+ * source of raw samples; `AudioRecorder` still encodes straight to a compressed
+ * container and never surfaces PCM.
+ *
+ * Runtime notes:
+ * - Buffers are delivered as `ArrayBuffer` with `int16` little-endian samples.
+ * - `AudioStream.stop()` is declared synchronous and also finalizes an active
+ *   file recording. `stopFileRecordingAsync()` is still called explicitly when
+ *   a part is closed so the part duration can be accumulated across pauses.
+ * - Background capture depends on the native config plugin
+ *   (`enableBackgroundRecording: true`) and the audio mode below. The JS layer
+ *   cannot keep the microphone alive on its own.
  */
 
 import {
   AudioModule,
-  RecordingPresets,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
-  type AudioRecorder,
-  type RecordingOptions,
+  type AudioStream,
+  type AudioStreamBuffer,
+  type AudioStreamStatus,
 } from "expo-audio";
 
-import type {
-  PcmChunk,
-  RecorderOptions,
-  RecorderPort,
-} from "./types";
+import type { PcmChunk, RecorderOptions, RecorderPort } from "./types";
 
-const TICK_MS = 100;
-const CHUNK_MS = 100;
+/** Level updates are throttled to roughly 10 Hz. */
+const LEVEL_INTERVAL_MS = 100;
+
+interface EventSubscriptionLike {
+  remove(): void;
+}
 
 /**
- * expo-audio exposes the native recorder constructor on the `AudioModule`
- * namespace object. The static type is accurate but not analysable by the
- * lint import plugin, so narrow it through a local constructor type.
+ * `AudioModule.AudioStream` is present at runtime (expo-audio's own
+ * `useAudioStream` constructs it the same way), but the ESLint import plugin
+ * cannot resolve the class through the default-export namespace. Narrowing the
+ * constructor here keeps the call site typed without guessing a method.
  */
-type AudioRecorderConstructor = new (
-  options: Partial<RecordingOptions>,
-) => AudioRecorder;
+type AudioStreamConstructor = new (options: {
+  sampleRate: number;
+  channels: number;
+  encoding: string;
+}) => AudioStream;
 
-const recorderConstructor = AudioModule as unknown as {
-  AudioRecorder: AudioRecorderConstructor;
+const audioStreamConstructor = AudioModule as unknown as {
+  AudioStream: AudioStreamConstructor;
 };
 
-function fileNameFor(filePath: string): string {
-  const base = filePath.split("/").pop() ?? "recording";
-  return base.replace(/\.[^.]+$/, "");
-}
-
-function buildRecordingOptions(filePath: string): RecordingOptions {
-  const base = RecordingPresets.HIGH_QUALITY;
-  return {
-    ...base,
-    extension: ".m4a",
-    fileName: fileNameFor(filePath),
-    directory: "document",
-    sampleRate: 16000,
-    numberOfChannels: 1,
-    bitRate: 32000,
-    isMeteringEnabled: true,
-    android: {
-      ...base.android,
-      outputFormat: "mpeg4",
-      audioEncoder: "aac",
-    },
-    ios: {
-      ...base.ios,
-      outputFormat: "aac ",
-      audioQuality: 96,
-    },
-    web: {
-      ...base.web,
-      mimeType: "audio/webm",
-      bitsPerSecond: 32000,
-    },
-  };
-}
-
-function normalizeLevel(metering: number | undefined): number | null {
-  if (metering === undefined || Number.isNaN(metering)) {
-    return null;
+function partPath(basePath: string, part: number): string {
+  if (part <= 1) {
+    return basePath;
   }
-  // Metering is reported in dB, typically -160..0.
-  return Math.min(1, Math.max(0, (metering + 60) / 60));
+  const stem = basePath.replace(/\.wav$/i, "");
+  return `${stem}-part${part}.wav`;
+}
+
+/**
+ * Root-mean-square level in 0..1.
+ *
+ * Decodes the bytes explicitly as little-endian int16 so the result does not
+ * depend on the host's typed-array endianness.
+ */
+function pcmLevel(bytes: Uint8Array): number {
+  const frames = Math.floor(bytes.byteLength / 2);
+  if (frames === 0) {
+    return 0;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let sumSquares = 0;
+  for (let frame = 0; frame < frames; frame += 1) {
+    const sample = view.getInt16(frame * 2, true);
+    sumSquares += sample * sample;
+  }
+  const rms = Math.sqrt(sumSquares / frames);
+  return Math.min(1, Math.max(0, rms / 32768));
 }
 
 export class ExpoAudioRecorderAdapter implements RecorderPort {
-  private recorder: AudioRecorder | null = null;
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private stream: AudioStream | null = null;
+  private subscriptions: EventSubscriptionLike[] = [];
   private readonly chunkCallbacks = new Set<(chunk: PcmChunk) => void>();
   private readonly levelCallbacks = new Set<(level: number) => void>();
+  private readonly fileCallbacks = new Set<(filePath: string) => void>();
 
-  private paused = false;
-  private activeSinceMs = 0;
+  /** Base path chosen by the service; part 1 uses it verbatim. */
+  private basePath = "";
+  private partIndex = 1;
+  /** Media time accumulated by previous, already-finalized parts. */
   private accumulatedMs = 0;
-  private nextChunkStartMs = 0;
+  private lastBufferTimestampMs = 0;
+  private lastLevelAtMs = 0;
+  /** True between a successful start and pause/stop/interruption. */
+  private recordingRequested = false;
+  private fileRecordingActive = false;
+  private streamAbsorbed = false;
+  private paused = false;
+  /**
+   * Set when the native stream goes away while we still expected audio. The
+   * next lifecycle call rejects with this message instead of silently
+   * pretending to record; `stop()` always clears it without throwing.
+   */
+  private streamError: Error | null = null;
 
   async requestPermission(): Promise<boolean> {
     const response = await requestRecordingPermissionsAsync();
@@ -103,60 +115,132 @@ export class ExpoAudioRecorderAdapter implements RecorderPort {
   }
 
   async startRecording(options: RecorderOptions): Promise<void> {
-    if (this.recorder !== null) {
-      throw new Error("Recorder is already running");
+    if (this.stream !== null) {
+      if (this.recordingRequested) {
+        throw new Error("Recorder is already running");
+      }
+      // A previous interruption left a dead stream behind. Clean it up before
+      // opening a new one.
+      await this.stop();
     }
 
     await setAudioModeAsync({
       allowsRecording: true,
       playsInSilentMode: true,
+      shouldPlayInBackground: true,
       interruptionMode: "doNotMix",
     });
 
-    const recorder = new recorderConstructor.AudioRecorder(
-      buildRecordingOptions(options.filePath),
-    );
-    await recorder.prepareToRecordAsync();
-    recorder.record();
-
-    this.recorder = recorder;
-    this.paused = false;
+    this.basePath = options.filePath;
+    this.partIndex = 1;
     this.accumulatedMs = 0;
-    this.activeSinceMs = Date.now();
-    this.nextChunkStartMs = 0;
-    this.startTicker();
+    this.lastBufferTimestampMs = 0;
+    this.lastLevelAtMs = 0;
+    this.streamAbsorbed = false;
+    this.paused = false;
+    this.streamError = null;
+
+    await this.openStream(partPath(this.basePath, this.partIndex));
   }
 
   async pause(): Promise<void> {
-    const recorder = this.requireRecorder();
-    recorder.pause();
-    this.accumulatedMs = this.activeElapsedMs();
+    const stream = this.stream;
+    if (stream === null) {
+      if (this.streamError !== null) {
+        const error = this.streamError;
+        this.streamError = null;
+        throw error;
+      }
+      throw new Error("Recorder has not been started");
+    }
+
+    if (this.streamError !== null) {
+      const error = this.streamError;
+      this.streamError = null;
+      this.recordingRequested = false;
+      this.paused = true;
+      this.absorbStreamDuration();
+      this.detachListeners();
+      this.stream = null;
+      this.stopNativeStream(stream);
+      throw error;
+    }
+
+    this.recordingRequested = false;
     this.paused = true;
+
+    if (this.fileRecordingActive) {
+      try {
+        const result = await stream.stopFileRecordingAsync();
+        this.absorbStreamDuration(result.duration);
+      } catch {
+        // The native side may already have finalized the file (interruption).
+        this.absorbStreamDuration();
+      }
+      this.fileRecordingActive = false;
+    } else {
+      this.absorbStreamDuration();
+    }
+
+    this.stopNativeStream(stream);
+    this.detachListeners();
+    this.stream = null;
   }
 
   async resume(): Promise<void> {
-    const recorder = this.requireRecorder();
-    // expo-audio has no separate `resume()`: calling `record()` continues the
-    // paused session and keeps appending to the same file.
-    recorder.record();
-    this.activeSinceMs = Date.now();
+    if (this.basePath === "") {
+      throw new Error("Recorder has not been started");
+    }
+    if (this.stream !== null && this.recordingRequested) {
+      throw new Error("Recorder is already running");
+    }
+
+    // A dead stream can also reach `resume()` after an interruption. Finish it
+    // off, then open a fresh part from the last known media position.
+    if (this.stream !== null) {
+      this.recordingRequested = false;
+      this.paused = true;
+      this.absorbStreamDuration();
+      this.stopNativeStream(this.stream);
+      this.detachListeners();
+      this.stream = null;
+    }
+
     this.paused = false;
+    this.streamError = null;
+    this.partIndex += 1;
+    await this.openStream(partPath(this.basePath, this.partIndex));
   }
 
   async stop(): Promise<void> {
-    const recorder = this.recorder;
-    if (recorder === null) {
-      return;
-    }
-    this.stopTicker();
-    this.accumulatedMs = this.activeElapsedMs();
+    const stream = this.stream;
+
+    this.recordingRequested = false;
     this.paused = true;
-    this.recorder = null;
-    try {
-      await recorder.stop();
-    } finally {
-      recorder.release();
+
+    if (stream !== null) {
+      if (this.fileRecordingActive) {
+        try {
+          await stream.stopFileRecordingAsync();
+        } catch {
+          // Already finalized by an interruption or a previous stop.
+        }
+        this.fileRecordingActive = false;
+      }
+      this.stopNativeStream(stream);
+      this.detachListeners();
     }
+
+    this.stream = null;
+    this.fileRecordingActive = false;
+    this.recordingRequested = false;
+    this.streamError = null;
+    this.basePath = "";
+    this.partIndex = 1;
+    this.accumulatedMs = 0;
+    this.lastBufferTimestampMs = 0;
+    this.streamAbsorbed = false;
+    this.paused = false;
   }
 
   onPcmChunk(callback: (chunk: PcmChunk) => void): () => void {
@@ -173,68 +257,138 @@ export class ExpoAudioRecorderAdapter implements RecorderPort {
     };
   }
 
+  onRecordingFileChanged(callback: (filePath: string) => void): () => void {
+    this.fileCallbacks.add(callback);
+    return () => {
+      this.fileCallbacks.delete(callback);
+    };
+  }
+
   async dispose(): Promise<void> {
     await this.stop();
     this.chunkCallbacks.clear();
     this.levelCallbacks.clear();
+    this.fileCallbacks.clear();
   }
 
-  private requireRecorder(): AudioRecorder {
-    if (this.recorder === null) {
-      throw new Error("Recorder has not been started");
+  private async openStream(filePath: string): Promise<void> {
+    const stream = new audioStreamConstructor.AudioStream({
+      sampleRate: 16000,
+      channels: 1,
+      encoding: "int16",
+    });
+
+    this.stream = stream;
+    this.fileRecordingActive = false;
+    this.recordingRequested = false;
+    this.lastBufferTimestampMs = 0;
+    this.streamAbsorbed = false;
+
+    this.subscriptions = [
+      stream.addListener("audioStreamBuffer", (buffer) => {
+        this.handleBuffer(buffer);
+      }),
+      stream.addListener("audioStreamStatus", (status) => {
+        this.handleStatus(status);
+      }),
+    ];
+
+    try {
+      await stream.start();
+      const result = await stream.startFileRecordingAsync({
+        uri: filePath,
+        format: "wav",
+      });
+      this.fileRecordingActive = true;
+      this.recordingRequested = true;
+      this.emitFileChanged(result.uri);
+    } catch (error) {
+      this.recordingRequested = false;
+      this.fileRecordingActive = false;
+      this.detachListeners();
+      this.stopNativeStream(stream);
+      this.stream = null;
+      throw error;
     }
-    return this.recorder;
   }
 
-  private activeElapsedMs(): number {
-    if (this.paused || this.accumulatedMs === 0) {
-      return this.accumulatedMs;
-    }
-    const running = Date.now() - this.activeSinceMs;
-    return this.accumulatedMs + Math.max(0, running);
-  }
-
-  private startTicker(): void {
-    this.stopTicker();
-    this.timer = setInterval(() => {
-      this.tick();
-    }, TICK_MS);
-  }
-
-  private stopTicker(): void {
-    if (this.timer !== null) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
-  }
-
-  private tick(): void {
-    if (this.recorder === null || this.paused) {
+  private handleBuffer(buffer: AudioStreamBuffer): void {
+    if (this.paused || this.streamError !== null) {
       return;
     }
 
-    const elapsed = this.activeElapsedMs();
-    while (this.nextChunkStartMs + CHUNK_MS <= elapsed) {
-      this.emitChunk({
-        data: new Uint8Array(0),
-        startMs: this.nextChunkStartMs,
-        sampleRate: 16000,
-        channels: 1,
-      });
-      this.nextChunkStartMs += CHUNK_MS;
+    const bytes = new Uint8Array(buffer.data);
+    const chunk: PcmChunk = {
+      data: bytes,
+      // `timestamp` is seconds since this stream started. Previous parts are
+      // folded in so pause/resume keeps a single continuous media timeline.
+      startMs: Math.round(this.accumulatedMs + buffer.timestamp * 1000),
+      sampleRate: buffer.sampleRate,
+      channels: buffer.channels,
+    };
+
+    for (const callback of this.chunkCallbacks) {
+      callback(chunk);
     }
 
-    const level = normalizeLevel(this.recorder.getStatus().metering);
-    if (level !== null) {
+    this.lastBufferTimestampMs = Math.round(buffer.timestamp * 1000);
+
+    const nowMs = Date.now();
+    if (nowMs - this.lastLevelAtMs >= LEVEL_INTERVAL_MS) {
+      this.lastLevelAtMs = nowMs;
+      const level = pcmLevel(bytes);
       for (const callback of this.levelCallbacks) {
         callback(level);
       }
     }
   }
 
-  private emitChunk(chunk: PcmChunk): void {
-    for (const callback of this.chunkCallbacks) {
-      callback(chunk);
+  private handleStatus(status: AudioStreamStatus): void {
+    if (!status.isStreaming && this.recordingRequested) {
+      this.recordingRequested = false;
+      // The native layer finalizes an active file when the stream dies.
+      this.fileRecordingActive = false;
+      this.streamError = new Error(
+        "Microphone stream stopped unexpectedly (device interruption or background audio session was revoked)",
+      );
+    }
+  }
+
+  private absorbStreamDuration(durationSeconds?: number): void {
+    if (this.streamAbsorbed) {
+      return;
+    }
+    this.streamAbsorbed = true;
+    const durationMs =
+      durationSeconds !== undefined
+        ? Math.round(durationSeconds * 1000)
+        : this.lastBufferTimestampMs;
+    this.accumulatedMs += Math.max(0, durationMs);
+    this.lastBufferTimestampMs = 0;
+  }
+
+  private stopNativeStream(stream: AudioStream): void {
+    try {
+      stream.stop();
+    } catch {
+      // Stopping an already-stopped native stream must not break the caller.
+    }
+  }
+
+  private detachListeners(): void {
+    for (const subscription of this.subscriptions) {
+      try {
+        subscription.remove();
+      } catch {
+        // The native object may already be gone.
+      }
+    }
+    this.subscriptions = [];
+  }
+
+  private emitFileChanged(filePath: string): void {
+    for (const callback of this.fileCallbacks) {
+      callback(filePath);
     }
   }
 }

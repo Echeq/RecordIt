@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { Card, SectionHeader, colors, radii, spacing, typography } from "@/ui";
 import type { LecturePackFlashcard } from "@/domain/lecturepack";
 
 export interface FlashcardsProps {
@@ -14,10 +15,10 @@ export function Flashcards({ flashcards }: FlashcardsProps) {
 
   if (flashcards.length === 0) {
     return (
-      <View style={styles.card}>
-        <Text style={styles.heading}>Flashcards</Text>
+      <Card style={styles.card}>
+        <SectionHeader title="Flashcards" style={styles.header} />
         <Text style={styles.empty}>No flashcards were generated.</Text>
-      </View>
+      </Card>
     );
   }
 
@@ -37,10 +38,13 @@ export function Flashcards({ flashcards }: FlashcardsProps) {
   };
 
   return (
-    <View style={styles.card}>
-      <View style={styles.header}>
-        <Text style={styles.heading}>Flashcards</Text>
-        <Text style={styles.counter} accessibilityLabel={`Flashcard ${index + 1} of ${flashcards.length}`}>
+    <Card style={styles.card}>
+      <View style={styles.headerRow}>
+        <SectionHeader title="Flashcards" style={styles.header} />
+        <Text
+          style={styles.counter}
+          accessibilityLabel={`Flashcard ${index + 1} of ${flashcards.length}`}
+        >
           {index + 1} / {flashcards.length}
         </Text>
       </View>
@@ -103,102 +107,95 @@ export function Flashcards({ flashcards }: FlashcardsProps) {
           <Text style={[styles.navText, atEnd && styles.disabledText]}>Next</Text>
         </Pressable>
       </View>
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "#ffffff",
-    borderColor: "#e2e8f0",
-    borderRadius: 14,
-    borderWidth: 1,
-    gap: 10,
-    padding: 16,
+    gap: spacing.md,
   },
-  header: {
+  headerRow: {
     alignItems: "center",
     flexDirection: "row",
     justifyContent: "space-between",
   },
-  heading: {
-    color: "#0f172a",
-    fontSize: 18,
-    fontWeight: "800",
+  header: {
+    flex: 1,
+    paddingBottom: 0,
+    paddingTop: 0,
   },
   counter: {
-    color: "#64748b",
-    fontSize: 12,
-    fontWeight: "700",
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontWeight: "600",
   },
   empty: {
-    color: "#64748b",
-    fontSize: 14,
-    lineHeight: 20,
+    ...typography.body,
+    color: colors.textSecondary,
   },
   front: {
-    backgroundColor: "#f8fafc",
-    borderRadius: 12,
-    gap: 5,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radii.md,
+    gap: spacing.xs,
     minHeight: 92,
-    padding: 12,
+    padding: spacing.md,
   },
   back: {
-    backgroundColor: "#ecfdf5",
-    borderRadius: 12,
-    gap: 5,
-    padding: 12,
+    backgroundColor: colors.mintSurface,
+    borderRadius: radii.md,
+    gap: spacing.xs,
+    padding: spacing.md,
   },
   sideLabel: {
-    color: "#94a3b8",
-    fontSize: 10,
-    fontWeight: "800",
+    ...typography.caption,
+    color: colors.textTertiary,
+    fontWeight: "700",
     letterSpacing: 0.7,
   },
   frontText: {
-    color: "#0f172a",
-    fontSize: 16,
-    fontWeight: "700",
+    ...typography.headline,
+    color: colors.textPrimary,
     lineHeight: 23,
   },
   backText: {
-    color: "#065f46",
-    fontSize: 14,
-    lineHeight: 21,
+    ...typography.body,
+    color: colors.success,
   },
   flip: {
     alignItems: "center",
-    borderColor: "#0284c7",
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingVertical: 9,
+    backgroundColor: colors.coral,
+    borderRadius: radii.button,
+    paddingVertical: spacing.sm + 1,
   },
   flipText: {
-    color: "#0369a1",
-    fontSize: 13,
-    fontWeight: "700",
+    ...typography.headline,
+    color: colors.onCoral,
+    fontSize: 15,
+    lineHeight: 20,
   },
   nav: {
     flexDirection: "row",
-    gap: 8,
+    gap: spacing.sm,
   },
   navButton: {
     alignItems: "center",
-    backgroundColor: "#f1f5f9",
-    borderRadius: 10,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radii.button,
     flex: 1,
-    paddingVertical: 10,
+    paddingVertical: spacing.sm + 2,
   },
   navText: {
-    color: "#334155",
-    fontSize: 13,
-    fontWeight: "700",
+    ...typography.headline,
+    color: colors.coralPressed,
+    fontSize: 15,
+    lineHeight: 20,
   },
   disabled: {
-    opacity: 0.45,
+    opacity: 0.5,
   },
   disabledText: {
-    color: "#94a3b8",
+    color: colors.textTertiary,
   },
   pressed: {
     opacity: 0.7,

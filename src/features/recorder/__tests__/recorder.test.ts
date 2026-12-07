@@ -60,6 +60,7 @@ class FakePort implements RecorderPort {
 
   private readonly chunkCallbacks = new Set<(chunk: PcmChunk) => void>();
   private readonly levelCallbacks = new Set<(level: number) => void>();
+  private readonly fileCallbacks = new Set<(filePath: string) => void>();
 
   async requestPermission(): Promise<boolean> {
     return this.permission;
@@ -96,9 +97,22 @@ class FakePort implements RecorderPort {
     };
   }
 
+  onRecordingFileChanged(callback: (filePath: string) => void): () => void {
+    this.fileCallbacks.add(callback);
+    return () => {
+      this.fileCallbacks.delete(callback);
+    };
+  }
+
   emitChunk(chunk: PcmChunk): void {
     for (const callback of this.chunkCallbacks) {
       callback(chunk);
+    }
+  }
+
+  emitFileChanged(filePath: string): void {
+    for (const callback of this.fileCallbacks) {
+      callback(filePath);
     }
   }
 
@@ -126,7 +140,7 @@ class FakeFiles {
 // ---------------------------------------------------------------------------
 
 const SESSION_ID = "session-1";
-const FILE_PATH = "file:///audio/session-1.m4a";
+const FILE_PATH = "file:///audio/session-1.wav";
 const T0 = 1_000;
 
 function armedState(): RecorderState {
@@ -468,6 +482,31 @@ describe("recorder service", () => {
     expect(stopped?.endedAt).toBe(3_500);
   });
 
+  it("starts a WAV recording in the configured directory", async () => {
+    const h = createHarness();
+    await grantConsent(h.repos);
+
+    expect(await h.service.start(SESSION_ID)).toBe(true);
+    expect(h.port.lastOptions?.format).toBe("wav");
+    expect(h.port.lastOptions?.filePath.endsWith(".wav")).toBe(true);
+    expect((await h.repos.sessions.getSession(SESSION_ID))?.audioPath).toBe(
+      FILE_PATH,
+    );
+  });
+
+  it("patches the session audio path when a new file part opens", async () => {
+    const h = createHarness();
+    await grantConsent(h.repos);
+    await h.service.start(SESSION_ID);
+
+    h.port.emitFileChanged("file:///audio/session-1-part2.wav");
+    await flush();
+
+    expect((await h.repos.sessions.getSession(SESSION_ID))?.audioPath).toBe(
+      "file:///audio/session-1-part2.wav",
+    );
+  });
+
   it("persists journal chunk offsets and emits chunk/elapsed events", async () => {
     const h = createHarness();
     await grantConsent(h.repos);
@@ -548,16 +587,16 @@ describe("recorder service", () => {
 
   it("discards an orphan journal and removes its audio file", async () => {
     const h = createHarness();
-    await saveJournal(h.store, journalRow({ filePath: "file:///lost.m4a" }));
+    await saveJournal(h.store, journalRow({ filePath: "file:///lost.wav" }));
 
     const result = await h.service.recoverOnLaunch();
 
     expect(result).toEqual({
       kind: "discard_orphan",
-      filePath: "file:///lost.m4a",
+      filePath: "file:///lost.wav",
     });
     expect(await loadJournal(h.store)).toBeNull();
-    expect(h.files.deleted).toContain("file:///lost.m4a");
+    expect(h.files.deleted).toContain("file:///lost.wav");
     expect(h.service.getState().status).toBe("idle");
   });
 });

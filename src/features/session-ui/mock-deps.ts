@@ -42,6 +42,15 @@ function createFakePort(): RecorderPort {
   let positionMs = 0;
   const chunkCallbacks = new Set<(chunk: PcmChunk) => void>();
   const levelCallbacks = new Set<(level: number) => void>();
+  const fileCallbacks = new Set<(filePath: string) => void>();
+  let currentFile = "file:///mock-recordings/mock.wav";
+  let part = 1;
+
+  const emitFile = (): void => {
+    for (const callback of fileCallbacks) {
+      callback(currentFile);
+    }
+  };
 
   const clearTimer = (): void => {
     if (timer !== null) {
@@ -73,15 +82,22 @@ function createFakePort(): RecorderPort {
     async requestPermission() {
       return true;
     },
-    async startRecording() {
+    async startRecording(options) {
       positionMs = 0;
+      part = 1;
+      currentFile = options.filePath;
       startTimer();
+      emitFile();
     },
     async pause() {
       clearTimer();
     },
     async resume() {
+      part += 1;
+      currentFile = currentFile.replace(/-part\d+\.wav$/i, "");
+      currentFile = `${currentFile.replace(/\.wav$/i, "")}-part${part}.wav`;
       startTimer();
+      emitFile();
     },
     async stop() {
       clearTimer();
@@ -98,10 +114,17 @@ function createFakePort(): RecorderPort {
         levelCallbacks.delete(callback);
       };
     },
+    onRecordingFileChanged(callback) {
+      fileCallbacks.add(callback);
+      return () => {
+        fileCallbacks.delete(callback);
+      };
+    },
     async dispose() {
       clearTimer();
       chunkCallbacks.clear();
       levelCallbacks.clear();
+      fileCallbacks.clear();
     },
   };
 }

@@ -2,6 +2,13 @@ import type { JSX } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { RecorderStatus } from "@/features/recorder";
+import {
+  colors,
+  radii,
+  shadow,
+  spacing,
+  typography,
+} from "@/ui";
 
 export interface RecordingIndicatorProps {
   readonly status: RecorderStatus;
@@ -57,23 +64,33 @@ export function RecordingIndicator({
       accessibilityRole="text"
       accessibilityLabel={`Recording status: ${label}. Elapsed time ${time}.`}
       testID="recording-indicator"
-      style={styles.bar}
+      style={styles.card}
     >
-      <View
-        style={[
-          styles.dot,
-          isRecording && styles.dotRecording,
-          isPaused && styles.dotPaused,
-        ]}
-      />
-      <View style={styles.textBlock}>
+      <View style={styles.statusRow}>
+        <View style={styles.dotWrap}>
+          <View
+            style={[
+              styles.halo,
+              isRecording && styles.haloRecording,
+              isPaused && styles.haloPaused,
+            ]}
+          />
+          <View
+            style={[
+              styles.dot,
+              isRecording && styles.dotRecording,
+              isPaused && styles.dotPaused,
+            ]}
+          />
+        </View>
         <Text style={styles.label} testID="recording-label">
           {label}
         </Text>
-        <Text style={styles.time} testID="recording-elapsed">
-          {time}
-        </Text>
       </View>
+
+      <Text style={styles.time} testID="recording-elapsed">
+        {time}
+      </Text>
 
       <View style={styles.controls}>
         <Pressable
@@ -85,6 +102,7 @@ export function RecordingIndicator({
           onPress={isPaused ? onResume : onPause}
           style={({ pressed }) => [
             styles.control,
+            styles.controlSecondary,
             !canControl && styles.controlDisabled,
             pressed && canControl ? styles.pressed : undefined,
           ]}
@@ -92,6 +110,7 @@ export function RecordingIndicator({
           <Text
             style={[
               styles.controlLabel,
+              styles.controlLabelSecondary,
               !canControl && styles.controlLabelDisabled,
             ]}
           >
@@ -108,7 +127,7 @@ export function RecordingIndicator({
           onPress={onStop}
           style={({ pressed }) => [
             styles.control,
-            styles.stop,
+            styles.controlPrimary,
             !canControl && styles.controlDisabled,
             pressed && canControl ? styles.pressed : undefined,
           ]}
@@ -116,7 +135,7 @@ export function RecordingIndicator({
           <Text
             style={[
               styles.controlLabel,
-              styles.stopLabel,
+              styles.controlLabelPrimary,
               !canControl && styles.controlLabelDisabled,
             ]}
           >
@@ -129,69 +148,100 @@ export function RecordingIndicator({
 }
 
 const styles = StyleSheet.create({
-  bar: {
+  card: {
+    ...shadow,
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
+    gap: spacing.md,
+    padding: spacing.lg,
+  },
+  statusRow: {
     alignItems: "center",
-    backgroundColor: "#0f172a",
-    borderRadius: 16,
     flexDirection: "row",
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    gap: spacing.sm,
+  },
+  dotWrap: {
+    alignItems: "center",
+    height: 20,
+    justifyContent: "center",
+    width: 20,
+  },
+  halo: {
+    backgroundColor: colors.coralSurface,
+    borderRadius: radii.full,
+    height: 20,
+    opacity: 0.9,
+    position: "absolute",
+    width: 20,
+  },
+  haloRecording: {
+    backgroundColor: colors.coralSurface,
+  },
+  haloPaused: {
+    backgroundColor: colors.peachSurface,
   },
   dot: {
-    backgroundColor: "#64748b",
-    borderRadius: 6,
-    height: 12,
-    width: 12,
+    backgroundColor: colors.textTertiary,
+    borderRadius: radii.full,
+    height: 10,
+    width: 10,
   },
   dotRecording: {
-    backgroundColor: "#ef4444",
+    backgroundColor: colors.danger,
   },
   dotPaused: {
-    backgroundColor: "#f59e0b",
-  },
-  textBlock: {
-    flex: 1,
-    gap: 1,
+    backgroundColor: colors.peach,
   },
   label: {
-    color: "#f8fafc",
-    fontSize: 16,
-    fontWeight: "700",
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontWeight: "600",
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
   },
   time: {
-    color: "#94a3b8",
+    ...typography.largeTitle,
+    color: colors.textPrimary,
     fontVariant: ["tabular-nums"],
-    fontSize: 13,
+    letterSpacing: 1,
   },
   controls: {
     flexDirection: "row",
-    gap: 8,
+    gap: spacing.sm,
   },
   control: {
-    backgroundColor: "#1e293b",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    alignItems: "center",
+    borderRadius: radii.pill,
+    flex: 1,
+    justifyContent: "center",
+    minHeight: 44,
+    paddingHorizontal: spacing.lg,
+  },
+  controlSecondary: {
+    borderColor: colors.coral,
+    borderWidth: 1.5,
+  },
+  controlPrimary: {
+    backgroundColor: colors.coral,
   },
   controlDisabled: {
-    backgroundColor: "#172033",
+    opacity: 0.4,
   },
   controlLabel: {
-    color: "#e2e8f0",
-    fontSize: 13,
-    fontWeight: "700",
+    ...typography.headline,
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  controlLabelSecondary: {
+    color: colors.coral,
+  },
+  controlLabelPrimary: {
+    color: colors.onCoral,
   },
   controlLabelDisabled: {
-    color: "#475569",
-  },
-  stop: {
-    backgroundColor: "#7f1d1d",
-  },
-  stopLabel: {
-    color: "#fecaca",
+    color: colors.textSecondary,
   },
   pressed: {
-    opacity: 0.7,
+    opacity: 0.75,
   },
 });

@@ -1,8 +1,20 @@
 import type { JSX } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
 
+import { laneLabel } from "@/features/translation";
+import type { TranslationLane } from "@/features/translation";
+import {
+  Badge,
+  IconTile,
+  colors,
+  radii,
+  shadow,
+  spacing,
+  typography,
+  type BadgeTone,
+} from "@/ui";
+
 import type { TranscriptRow } from "../types";
-import { LaneBadge } from "./LaneBadge";
 
 export interface DualLaneProps {
   readonly rows: readonly TranscriptRow[];
@@ -19,12 +31,18 @@ export function formatTimestamp(startMs: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
+const LANE_TONES: Record<TranslationLane, BadgeTone> = {
+  on_device: "onDevice",
+  cloud: "cloud",
+  mock: "mock",
+};
+
 function TranscriptRowView({ row }: { readonly row: TranscriptRow }): JSX.Element {
   const interim = row.status === "interim";
   return (
     <View
       testID={`row-${row.id}`}
-      style={styles.row}
+      style={[styles.row, interim && styles.rowInterim]}
       accessibilityLabel={`${formatTimestamp(row.startMs)}. ${row.zh}${
         row.translation !== undefined ? ` ${row.translation}` : ""
       }`}
@@ -38,7 +56,16 @@ function TranscriptRowView({ row }: { readonly row: TranscriptRow }): JSX.Elemen
           <View style={styles.translationRow}>
             <Text style={styles.translation}>{row.translation}</Text>
             {row.translationLane !== undefined ? (
-              <LaneBadge lane={row.translationLane} />
+              <View
+                accessibilityRole="text"
+                accessibilityLabel={`Translation lane: ${laneLabel(row.translationLane)}`}
+              >
+                <Badge
+                  label={laneLabel(row.translationLane)}
+                  tone={LANE_TONES[row.translationLane]}
+                  testID="lane-badge"
+                />
+              </View>
             ) : null}
           </View>
         ) : null}
@@ -66,7 +93,11 @@ export function DualLane({
       renderItem={({ item }) => <TranscriptRowView row={item} />}
       ListEmptyComponent={
         <View style={styles.empty} testID="dual-lane-empty">
+          <IconTile icon="mic-outline" tone="coral" size={64} iconSize={28} />
           <Text style={styles.emptyText}>{emptyText}</Text>
+          <Text style={styles.emptyCaption}>
+            Captions appear here as the lecture is transcribed.
+          </Text>
         </View>
       }
       contentContainerStyle={rows.length === 0 ? styles.emptyContainer : styles.list}
@@ -76,8 +107,9 @@ export function DualLane({
 
 const styles = StyleSheet.create({
   list: {
-    gap: 2,
-    paddingBottom: 24,
+    gap: spacing.sm,
+    paddingBottom: spacing.xxl,
+    paddingTop: spacing.xs,
   },
   emptyContainer: {
     flexGrow: 1,
@@ -85,52 +117,68 @@ const styles = StyleSheet.create({
   },
   empty: {
     alignItems: "center",
-    paddingVertical: 36,
+    gap: spacing.sm,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.xxxl,
   },
   emptyText: {
-    color: "#64748b",
-    fontSize: 15,
-    fontWeight: "600",
+    ...typography.headline,
+    color: colors.textSecondary,
+  },
+  emptyCaption: {
+    ...typography.caption,
+    color: colors.textTertiary,
+    textAlign: "center",
   },
   row: {
+    ...shadow,
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
     flexDirection: "row",
-    gap: 10,
-    paddingVertical: 9,
+    gap: spacing.md,
+    padding: spacing.lg,
+  },
+  rowInterim: {
+    backgroundColor: colors.surfaceMuted,
+    ...shadow,
   },
   timestamp: {
-    color: "#94a3b8",
+    ...typography.caption,
+    color: colors.textSecondary,
     fontVariant: ["tabular-nums"],
-    fontSize: 12,
     marginTop: 2,
-    width: 42,
+    width: 40,
   },
   lines: {
     flex: 1,
-    gap: 4,
+    gap: spacing.xs,
   },
   zh: {
-    color: "#0f172a",
+    color: colors.textPrimary,
     fontSize: 17,
-    lineHeight: 24,
+    lineHeight: 25,
   },
   interim: {
+    color: colors.textSecondary,
     fontStyle: "italic",
-    opacity: 0.55,
+    opacity: 0.75,
   },
   translationRow: {
     alignItems: "flex-start",
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 6,
+    gap: spacing.sm,
   },
   translation: {
-    color: "#475569",
+    color: colors.textSecondary,
     flexShrink: 1,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 15,
+    lineHeight: 21,
   },
   error: {
-    color: "#b45309",
+    ...typography.caption,
+    color: colors.peach,
     fontSize: 12,
+    lineHeight: 16,
   },
 });

@@ -1,6 +1,14 @@
 import type { JSX } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import {
+  IconTile,
+  colors,
+  radii,
+  spacing,
+  typography,
+} from "@/ui";
+
 import type { DegradedReason } from "../types";
 
 export interface DegradedBannerProps {
@@ -71,9 +79,12 @@ export function DegradedBanner({
       testID="degraded-banner"
       style={styles.banner}
     >
-      <View style={styles.textBlock}>
-        <Text style={styles.title}>{copy.title}</Text>
-        <Text style={styles.body}>{copy.body}</Text>
+      <View style={styles.headerRow}>
+        <IconTile icon="alert-circle-outline" tone="peach" size={36} />
+        <View style={styles.textBlock}>
+          <Text style={styles.title}>{copy.title}</Text>
+          <Text style={styles.body}>{copy.body}</Text>
+        </View>
       </View>
       <Pressable
         accessibilityRole="button"
@@ -86,7 +97,10 @@ export function DegradedBanner({
           }
           onAction?.(reason);
         }}
-        style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          styles.action,
+          pressed ? styles.pressed : undefined,
+        ]}
       >
         <Text style={styles.actionLabel}>{copy.action}</Text>
       </Pressable>
@@ -96,36 +110,42 @@ export function DegradedBanner({
 
 const styles = StyleSheet.create({
   banner: {
-    backgroundColor: "#fffbeb",
-    borderColor: "#f59e0b",
-    borderRadius: 14,
-    borderWidth: 1,
-    gap: 10,
-    padding: 14,
+    backgroundColor: colors.peachSurface,
+    borderRadius: radii.card,
+    gap: spacing.md,
+    padding: spacing.lg,
+  },
+  headerRow: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: spacing.md,
   },
   textBlock: {
-    gap: 3,
+    flex: 1,
+    gap: 2,
   },
   title: {
-    color: "#78350f",
+    ...typography.headline,
+    color: colors.textPrimary,
     fontSize: 15,
-    fontWeight: "700",
+    lineHeight: 20,
   },
   body: {
-    color: "#92400e",
-    fontSize: 13,
-    lineHeight: 19,
+    ...typography.caption,
+    color: colors.textSecondary,
   },
   action: {
     alignSelf: "flex-start",
-    backgroundColor: "#f59e0b",
-    borderRadius: 9,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    backgroundColor: colors.surface,
+    borderColor: colors.peach,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
   },
   actionLabel: {
-    color: "#451a03",
-    fontSize: 13,
+    ...typography.caption,
+    color: colors.peach,
     fontWeight: "700",
   },
   pressed: {

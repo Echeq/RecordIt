@@ -76,18 +76,38 @@ function createTranscriptFeed(
 }
 
 async function buildRealDeps(): Promise<LiveSessionDeps> {
-  const [recorderFeature, asrFeature, translationFeature, sqlite, reactNative] =
-    await Promise.all([
-      import("@/features/recorder"),
-      import("@/features/asr"),
-      import("@/features/translation"),
-      import("@/domain/sqlite"),
-      import("react-native"),
-    ]);
+  const [
+    recorderFeature,
+    asrFeature,
+    translationFeature,
+    sqlite,
+    reactNative,
+    fileSystem,
+  ] = await Promise.all([
+    import("@/features/recorder"),
+    import("@/features/asr"),
+    import("@/features/translation"),
+    import("@/domain/sqlite"),
+    import("react-native"),
+    import("expo-file-system"),
+  ]);
 
   const db = await sqlite.openAppDatabase();
   const repos = sqlite.createSqliteRepositories(db);
   const port = recorderFeature.createExpoAudioRecorderPort();
+
+  const recordingsDirectory = new fileSystem.Directory(
+    fileSystem.Paths.document,
+    "recordings",
+  );
+  try {
+    if (!recordingsDirectory.exists) {
+      recordingsDirectory.create({ intermediates: true, idempotent: true });
+    }
+  } catch {
+    // A read-only or unavailable document directory should surface when the
+    // recorder tries to open its file, not while the screen is booting.
+  }
 
   const selection = asrFeature.selectAsrForDevice(false);
   const transcript = createTranscriptFeed(selection.adapter, selection.reason);
@@ -112,12 +132,24 @@ async function buildRealDeps(): Promise<LiveSessionDeps> {
     segments: repos.segments,
     files: {
       async exists(filePath) {
-        return filePath.length > 0;
+        try {
+          return new fileSystem.File(filePath).exists;
+        } catch {
+          return false;
+        }
       },
-      async delete() {
-        return undefined;
+      async delete(filePath) {
+        try {
+          const file = new fileSystem.File(filePath);
+          if (file.exists) {
+            file.delete();
+          }
+        } catch {
+          // Deleting an already-missing or locked file must stay idempotent.
+        }
       },
     },
+    recordingsDir: recordingsDirectory.uri,
     platform: reactNative.Platform.OS === "android" ? "android" : "ios",
     targetLanguage: "en",
     asrEngine: selection.kind,

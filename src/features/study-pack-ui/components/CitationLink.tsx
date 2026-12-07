@@ -1,5 +1,7 @@
 import { Pressable, StyleSheet, Text } from "react-native";
 
+import { colors, radii, spacing, typography } from "@/ui";
+
 import { formatTimestamp } from "../format";
 import type { CitationTarget } from "../types";
 
@@ -33,14 +35,14 @@ export function CitationLink({
 const styles = StyleSheet.create({
   link: {
     alignSelf: "flex-start",
-    backgroundColor: "#e0f2fe",
-    borderRadius: 7,
-    paddingHorizontal: 8,
+    backgroundColor: colors.coralSurface,
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.sm,
     paddingVertical: 3,
   },
   text: {
-    color: "#0369a1",
-    fontSize: 12,
+    ...typography.caption,
+    color: colors.coralPressed,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },

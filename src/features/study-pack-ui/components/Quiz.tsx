@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { Card, SectionHeader, colors, radii, spacing, typography } from "@/ui";
 import type { LecturePackQuizQuestion } from "@/domain/lecturepack";
 
 export interface QuizProps {
@@ -16,10 +17,10 @@ export function Quiz({ quiz }: QuizProps) {
 
   if (quiz.length === 0) {
     return (
-      <View style={styles.card}>
-        <Text style={styles.heading}>Quiz</Text>
+      <Card style={styles.card}>
+        <SectionHeader title="Quiz" style={styles.header} />
         <Text style={styles.empty}>No quiz questions were generated.</Text>
-      </View>
+      </Card>
     );
   }
 
@@ -34,9 +35,9 @@ export function Quiz({ quiz }: QuizProps) {
   };
 
   return (
-    <View style={styles.card}>
-      <View style={styles.header}>
-        <Text style={styles.heading}>Quiz</Text>
+    <Card style={styles.card}>
+      <View style={styles.headerRow}>
+        <SectionHeader title="Quiz" style={styles.header} />
         <Text
           style={styles.counter}
           accessibilityLabel={`Question ${index + 1} of ${quiz.length}`}
@@ -69,7 +70,9 @@ export function Quiz({ quiz }: QuizProps) {
                 pressed && !answered ? styles.pressed : undefined,
               ]}
             >
-              <Text style={styles.letter}>{OPTION_LETTERS[optionIndex]}</Text>
+              <Text style={[styles.letter, chosen && styles.letterChosen]}>
+                {OPTION_LETTERS[optionIndex]}
+              </Text>
               <Text style={styles.optionText}>{option}</Text>
             </Pressable>
           );
@@ -118,127 +121,125 @@ export function Quiz({ quiz }: QuizProps) {
           {atEnd ? "Quiz finished" : "Next question"}
         </Text>
       </Pressable>
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "#ffffff",
-    borderColor: "#e2e8f0",
-    borderRadius: 14,
-    borderWidth: 1,
-    gap: 10,
-    padding: 16,
+    gap: spacing.md,
   },
-  header: {
+  headerRow: {
     alignItems: "center",
     flexDirection: "row",
     justifyContent: "space-between",
   },
-  heading: {
-    color: "#0f172a",
-    fontSize: 18,
-    fontWeight: "800",
+  header: {
+    flex: 1,
+    paddingBottom: 0,
+    paddingTop: 0,
   },
   counter: {
-    color: "#64748b",
-    fontSize: 12,
-    fontWeight: "700",
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontWeight: "600",
   },
   empty: {
-    color: "#64748b",
-    fontSize: 14,
-    lineHeight: 20,
+    ...typography.body,
+    color: colors.textSecondary,
   },
   question: {
-    color: "#0f172a",
-    fontSize: 15,
-    fontWeight: "700",
-    lineHeight: 22,
+    ...typography.headline,
+    color: colors.textPrimary,
   },
   options: {
-    gap: 7,
+    gap: spacing.sm,
   },
   option: {
     alignItems: "flex-start",
-    backgroundColor: "#f8fafc",
-    borderColor: "#e2e8f0",
-    borderRadius: 10,
+    backgroundColor: colors.surfaceMuted,
+    borderColor: colors.separator,
+    borderRadius: radii.md,
     borderWidth: 1,
     flexDirection: "row",
-    gap: 8,
-    padding: 10,
+    gap: spacing.sm,
+    padding: spacing.md,
   },
   optionChosen: {
-    borderColor: "#0284c7",
+    backgroundColor: colors.coralSurface,
+    borderColor: colors.coral,
   },
   optionCorrect: {
-    backgroundColor: "#ecfdf5",
-    borderColor: "#34d399",
+    backgroundColor: colors.mintSurface,
+    borderColor: colors.success,
   },
   optionWrong: {
-    backgroundColor: "#fef2f2",
-    borderColor: "#fca5a5",
+    backgroundColor: colors.coralSurface,
+    borderColor: colors.danger,
   },
   letter: {
-    color: "#64748b",
-    fontSize: 12,
-    fontWeight: "800",
-    lineHeight: 19,
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+  letterChosen: {
+    color: colors.coralPressed,
   },
   optionText: {
-    color: "#334155",
+    ...typography.body,
+    color: colors.textPrimary,
     flex: 1,
     fontSize: 14,
     lineHeight: 20,
   },
   feedback: {
-    borderRadius: 10,
-    gap: 3,
-    padding: 10,
+    borderRadius: radii.md,
+    gap: spacing.xs,
+    padding: spacing.md,
   },
   feedbackCorrect: {
-    backgroundColor: "#ecfdf5",
+    backgroundColor: colors.mintSurface,
   },
   feedbackWrong: {
-    backgroundColor: "#fef2f2",
+    backgroundColor: colors.coralSurface,
   },
   feedbackTitle: {
-    fontSize: 14,
-    fontWeight: "800",
+    ...typography.headline,
+    fontSize: 15,
+    lineHeight: 20,
   },
   correctText: {
-    color: "#047857",
+    color: colors.success,
   },
   wrongText: {
-    color: "#b91c1c",
+    color: colors.danger,
   },
   explanation: {
-    color: "#475569",
-    fontSize: 13,
-    lineHeight: 19,
+    ...typography.caption,
+    color: colors.textSecondary,
   },
   hint: {
-    color: "#64748b",
-    fontSize: 12,
+    ...typography.caption,
+    color: colors.textSecondary,
   },
   next: {
     alignItems: "center",
-    backgroundColor: "#0284c7",
-    borderRadius: 10,
-    paddingVertical: 10,
+    backgroundColor: colors.coral,
+    borderRadius: radii.button,
+    paddingVertical: spacing.sm + 2,
   },
   nextText: {
-    color: "#ffffff",
-    fontSize: 14,
-    fontWeight: "700",
+    ...typography.headline,
+    color: colors.onCoral,
+    fontSize: 15,
+    lineHeight: 20,
   },
   disabled: {
-    backgroundColor: "#e2e8f0",
+    backgroundColor: colors.surfaceMuted,
   },
   disabledText: {
-    color: "#94a3b8",
+    color: colors.textTertiary,
   },
   pressed: {
     opacity: 0.7,

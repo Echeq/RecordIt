@@ -111,7 +111,7 @@ export function createRecorderService(
   const listeners = new Set<(event: RecorderEvent) => void>();
 
   function filePathFor(sessionId: string): string {
-    return `${recordingsDir}/${sessionId}.m4a`;
+    return `${recordingsDir}/${sessionId}.wav`;
   }
 
   function emit(event: RecorderEvent): void {
@@ -166,7 +166,9 @@ export function createRecorderService(
   }
 
   async function patchSession(
-    patch: Partial<Pick<Session, "status" | "endedAt" | "durationMs">>,
+    patch: Partial<
+      Pick<Session, "status" | "endedAt" | "durationMs" | "audioPath">
+    >,
   ): Promise<void> {
     if (state.sessionId === undefined) {
       return;
@@ -205,8 +207,15 @@ export function createRecorderService(
     }
   }
 
+  function handleFileChanged(filePath: string): void {
+    // Pausing closes a WAV part and resuming opens the next one; the session
+    // row must point at the part currently being written.
+    void patchSession({ audioPath: filePath }).catch(() => undefined);
+  }
+
   const unsubscribeChunk = options.port.onPcmChunk(handleChunk);
   const unsubscribeLevel = options.port.onLevel(handleLevel);
+  const unsubscribeFile = options.port.onRecordingFileChanged(handleFileChanged);
 
   async function start(sessionId: string): Promise<boolean> {
     const consent = await options.consents.getConsentBySession(sessionId);
@@ -278,12 +287,15 @@ export function createRecorderService(
       sampleRate: 16000,
       channels: 1,
       filePath,
-      format: "m4a",
+      format: "wav",
     };
     try {
       await options.port.startRecording(recorderOptions);
       portActive = true;
     } catch (error) {
+      // The adapter may have opened native resources before failing; stopping
+      // is best-effort and must not replace the original error.
+      await options.port.stop().catch(() => undefined);
       portActive = false;
       await options.sessions.updateSession(sessionId, {
         status: "stopped",
@@ -338,7 +350,7 @@ export function createRecorderService(
           sampleRate: 16000,
           channels: 1,
           filePath: filePathFor(state.sessionId),
-          format: "m4a",
+          format: "wav",
         });
         portActive = true;
       }
@@ -468,6 +480,7 @@ export function createRecorderService(
   async function dispose(): Promise<void> {
     unsubscribeChunk();
     unsubscribeLevel();
+    unsubscribeFile();
     listeners.clear();
     await options.port.dispose();
   }

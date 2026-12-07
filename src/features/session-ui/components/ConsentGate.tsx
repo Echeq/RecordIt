@@ -1,6 +1,17 @@
 import { useState, type JSX } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import {
+  Card,
+  IconTile,
+  PrimaryButton,
+  colors,
+  layout,
+  radii,
+  spacing,
+  typography,
+} from "@/ui";
+
 import type { ConsentSelection } from "../types";
 
 export interface ConsentGateProps {
@@ -17,11 +28,12 @@ interface CheckboxRowProps {
   readonly description: string;
   readonly required: boolean;
   readonly checked: boolean;
+  readonly last?: boolean;
   readonly onToggle: () => void;
 }
 
 function CheckboxRow(props: CheckboxRowProps): JSX.Element {
-  const { testID, label, description, required, checked, onToggle } = props;
+  const { testID, label, description, required, checked, last, onToggle } = props;
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -29,7 +41,11 @@ function CheckboxRow(props: CheckboxRowProps): JSX.Element {
       accessibilityLabel={`${label}. ${required ? "Required." : "Optional."} ${description}`}
       testID={testID}
       onPress={onToggle}
-      style={({ pressed }) => [styles.checkRow, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.checkRow,
+        last ? styles.checkRowLast : undefined,
+        pressed ? styles.pressed : undefined,
+      ]}
     >
       <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
         <Text style={styles.checkmark}>{checked ? "✓" : ""}</Text>
@@ -71,13 +87,42 @@ export function ConsentGate({
   const canAccept = record && transcribe && !busy;
 
   return (
-    <View style={styles.card}>
-      <Text style={styles.heading}>Before we start</Text>
+    <Card style={styles.card} padding={spacing.xl}>
+      <View style={styles.headingRow}>
+        <IconTile icon="shield-checkmark-outline" tone="coral" size={44} />
+        <View style={styles.headingText}>
+          <Text style={styles.heading}>Before we start</Text>
+          <Text style={styles.caption}>Consent and privacy</Text>
+        </View>
+      </View>
+
       <Text style={styles.body}>
         Everyone in the room must agree to be recorded. Recording and
         transcription stay on this device. Cloud translation and cloud summary
         are optional and only send transcript text.
       </Text>
+
+      <View style={styles.lanes}>
+        <View style={styles.laneRow}>
+          <IconTile icon="phone-portrait-outline" tone="mint" size={32} />
+          <View style={styles.laneText}>
+            <Text style={styles.laneTitle}>On-device</Text>
+            <Text style={styles.laneBody}>
+              Audio, transcription and on-device translation never leave this
+              phone.
+            </Text>
+          </View>
+        </View>
+        <View style={styles.laneRow}>
+          <IconTile icon="cloud-outline" tone="blue" size={32} />
+          <View style={styles.laneText}>
+            <Text style={styles.laneTitle}>Cloud</Text>
+            <Text style={styles.laneBody}>
+              Only transcript text, only for the boxes you tick below.
+            </Text>
+          </View>
+        </View>
+      </View>
 
       <View style={styles.list}>
         <CheckboxRow
@@ -110,6 +155,7 @@ export function ConsentGate({
           description="Transcript text may be sent to the summary service after the lecture ends."
           required={false}
           checked={cloudSummary}
+          last
           onToggle={() => setCloudSummary((value) => !value)}
         />
       </View>
@@ -119,7 +165,7 @@ export function ConsentGate({
         accessibilityLabel="Read the privacy note"
         testID="privacy-note-link"
         onPress={() => setShowPrivacy((value) => !value)}
-        style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.link, pressed ? styles.pressed : undefined]}
       >
         <Text style={styles.linkLabel}>
           {showPrivacy ? "Hide privacy note" : "Read the privacy note"}
@@ -135,79 +181,109 @@ export function ConsentGate({
         </Text>
       ) : null}
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ disabled: !canAccept }}
+      <PrimaryButton
+        label={busy ? "Starting…" : "Start recording"}
         accessibilityLabel="Accept consent and start the session"
         disabled={!canAccept}
         testID="consent-accept"
         onPress={() =>
           onAccept({ record, transcribe, cloudTranslation, cloudSummary })
         }
-        style={({ pressed }) => [
-          styles.primary,
-          !canAccept && styles.primaryDisabled,
-          pressed && canAccept ? styles.pressed : undefined,
-        ]}
-      >
-        <Text style={[styles.primaryLabel, !canAccept && styles.primaryLabelDisabled]}>
-          {busy ? "Starting…" : "Accept and start"}
-        </Text>
-      </Pressable>
+        fullWidth
+      />
       <Text style={styles.footnote}>
         Required consent is checked before the microphone is armed.
       </Text>
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "#ffffff",
-    borderColor: "#e2e8f0",
-    borderRadius: 18,
-    borderWidth: 1,
-    gap: 14,
-    padding: 20,
+    gap: spacing.lg,
+  },
+  headingRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.md,
+  },
+  headingText: {
+    flex: 1,
+    gap: 2,
   },
   heading: {
-    color: "#0f172a",
-    fontSize: 22,
-    fontWeight: "800",
+    ...typography.title,
+    color: colors.textPrimary,
+  },
+  caption: {
+    ...typography.caption,
+    color: colors.textSecondary,
   },
   body: {
-    color: "#475569",
-    fontSize: 15,
-    lineHeight: 22,
+    ...typography.body,
+    color: colors.textSecondary,
+  },
+  lanes: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radii.md,
+    gap: spacing.sm,
+    padding: spacing.md,
+  },
+  laneRow: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: spacing.md,
+  },
+  laneText: {
+    flex: 1,
+    gap: 1,
+  },
+  laneTitle: {
+    ...typography.caption,
+    color: colors.textPrimary,
+    fontWeight: "600",
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  laneBody: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 17,
   },
   list: {
-    gap: 4,
+    borderTopColor: colors.separator,
+    borderTopWidth: layout.hairline,
   },
   checkRow: {
     alignItems: "flex-start",
-    borderRadius: 12,
+    borderBottomColor: colors.separator,
+    borderBottomWidth: layout.hairline,
     flexDirection: "row",
-    gap: 12,
-    paddingVertical: 8,
+    gap: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  checkRowLast: {
+    borderBottomWidth: 0,
   },
   checkbox: {
     alignItems: "center",
-    borderColor: "#94a3b8",
-    borderRadius: 6,
-    borderWidth: 2,
+    borderColor: colors.textTertiary,
+    borderRadius: radii.sm,
+    borderWidth: 1.5,
     height: 24,
     justifyContent: "center",
     marginTop: 2,
     width: 24,
   },
   checkboxChecked: {
-    backgroundColor: "#0ea5e9",
-    borderColor: "#0ea5e9",
+    backgroundColor: colors.coral,
+    borderColor: colors.coral,
   },
   checkmark: {
-    color: "#ffffff",
+    color: colors.onCoral,
     fontSize: 15,
-    fontWeight: "800",
+    fontWeight: "700",
     lineHeight: 18,
   },
   checkText: {
@@ -215,61 +291,44 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   checkLabel: {
-    color: "#0f172a",
+    ...typography.headline,
+    color: colors.textPrimary,
     fontSize: 15,
-    fontWeight: "600",
+    lineHeight: 20,
   },
   requirement: {
-    color: "#64748b",
-    fontSize: 13,
-    fontWeight: "500",
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontWeight: "400",
   },
   checkDescription: {
-    color: "#64748b",
-    fontSize: 13,
-    lineHeight: 19,
+    ...typography.caption,
+    color: colors.textSecondary,
   },
   link: {
     alignSelf: "flex-start",
-    paddingVertical: 2,
   },
   linkLabel: {
-    color: "#0369a1",
-    fontSize: 14,
-    fontWeight: "700",
+    ...typography.headline,
+    color: colors.coral,
+    fontSize: 15,
+    lineHeight: 20,
   },
   privacy: {
-    backgroundColor: "#f1f5f9",
-    borderRadius: 10,
-    color: "#334155",
-    fontSize: 13,
-    lineHeight: 20,
-    padding: 12,
-  },
-  primary: {
-    alignItems: "center",
-    backgroundColor: "#0284c7",
-    borderRadius: 14,
-    paddingVertical: 15,
-  },
-  primaryDisabled: {
-    backgroundColor: "#e2e8f0",
-  },
-  primaryLabel: {
-    color: "#ffffff",
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  primaryLabelDisabled: {
-    color: "#94a3b8",
+    ...typography.caption,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radii.md,
+    color: colors.textSecondary,
+    padding: spacing.md,
   },
   footnote: {
-    color: "#94a3b8",
+    ...typography.caption,
+    color: colors.textTertiary,
     fontSize: 12,
     lineHeight: 17,
     textAlign: "center",
   },
   pressed: {
-    opacity: 0.7,
+    opacity: 0.65,
   },
 });

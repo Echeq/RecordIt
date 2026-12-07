@@ -1,4 +1,6 @@
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet } from "react-native";
+
+import { colors, layout, spacing } from "@/ui";
 
 import type { CitationTarget, JobStateView, StudyPackView } from "../types";
 import { DatesCard } from "./DatesCard";
@@ -19,7 +21,7 @@ export interface StudyPackScreenProps {
   readonly onRetry?: () => void;
 }
 
-/** Full post-class screen: status, provenance and the six pack sections. */
+/** Full post-class content: status, provenance and the six pack sections. */
 export function StudyPackScreen({
   pack,
   jobState,
@@ -31,16 +33,11 @@ export function StudyPackScreen({
     jobState.status === "queued" || jobState.status === "running";
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <Text style={styles.eyebrow}>Post-class</Text>
-        <Text style={styles.title}>Study pack</Text>
-        <Text style={styles.subtitle}>
-          {pack.session.title ?? "This session"} ·{" "}
-          {Math.max(1, Math.round(pack.session.durationMs / 60000))} min
-        </Text>
-      </View>
-
+    <ScrollView
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+      style={styles.scroll}
+    >
       <JobState state={jobState} onRetry={onRetry} />
       <ProvenanceBanner provenance={pack.provenance} />
       <ExportButton onExport={onExport} disabled={generating} />
@@ -62,31 +59,13 @@ export function StudyPackScreen({
 }
 
 const styles = StyleSheet.create({
+  scroll: {
+    flex: 1,
+  },
   content: {
-    backgroundColor: "#f8fafc",
-    gap: 12,
-    padding: 16,
-    paddingBottom: 40,
-  },
-  header: {
-    gap: 3,
-    paddingBottom: 2,
-  },
-  eyebrow: {
-    color: "#0284c7",
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-  },
-  title: {
-    color: "#0f172a",
-    fontSize: 28,
-    fontWeight: "800",
-  },
-  subtitle: {
-    color: "#64748b",
-    fontSize: 13,
-    lineHeight: 18,
+    backgroundColor: colors.background,
+    gap: spacing.lg,
+    paddingBottom: spacing.xxxl + spacing.sm,
+    paddingHorizontal: layout.screenPadding,
   },
 });

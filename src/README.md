@@ -7,9 +7,10 @@ moves through it, how to run it, and how to verify the live path on hardware.
 
 | Path | Owns |
 | --- | --- |
-| `src/app/` | Expo Router routes. `index.tsx` is Home, `(session)/live.tsx` holds the consent gate and live session, `(session)/study.tsx` is the study pack, and `demo.tsx` is the fixture replay. The two `_layout.tsx` files define the root and session stacks. |
+| `src/app/` | Expo Router routes. `index.tsx` is the Schedule tab, `me.tsx` is the Me tab, `(session)/live.tsx` holds the consent gate and live session, `(session)/study.tsx` is the study pack pushed from Notes and Tools, and `demo.tsx` is the fixture replay behind Tools. The two `_layout.tsx` files define the root and session stacks. |
+| `src/ui/` | Hustoday-style design system: light-theme tokens for color, spacing, radii, typography, and shadow, plus presentation-only components such as `Screen`, `Card`, `ListRow`, `PrimaryButton`, `SegmentedTabs`, `BottomTabBar`, and `Badge`. It holds no business logic, navigation, storage, or network calls. |
 | `src/domain/` | Persistence- and transport-agnostic models: session, segment, consent, translation, job, and study-pack types; typed errors; the `LecturePack JSON v1` schema and validator; repository interfaces; SQLite and in-memory implementations; and append-only migrations. |
-| `src/features/recorder/` | Recorder state machine, recorder service, crash journal and launch reconciliation, and the `expo-audio` PCM adapter. |
+| `src/features/recorder/` | Recorder state machine, recorder service, crash journal and launch reconciliation, and the `expo-audio` adapter built on `AudioStream`: real int16 PCM plus a WAV file per part, with background recording, pause/resume part rotation, and `onRecordingFileChanged` keeping `Session.audioPath` current. |
 | `src/features/asr/` | Runtime ASR adapters and selection: Apple on-device for iOS 26, `expo-speech-recognition` for iOS 18-25 with 45-55 s restarts, sherpa-onnx for Android, a mock adapter, the pure selector, and finalization plus text stitching. |
 | `src/features/translation/` | ML Kit on-device engine, cloud engine through the proxy, mock engine, the pure engine-selection policy, and the coordinator that persists lane-tagged translations. |
 | `src/features/study-pack/` | Transcript chunker, reducer, local extractive provider, cloud provider, and the resumable idempotent job runner. |
@@ -23,7 +24,10 @@ moves through it, how to run it, and how to verify the live path on hardware.
 ## Data flow
 
 1. The consent gate records the granted scopes before recording starts.
-2. The recorder captures microphone PCM and writes a local audio journal.
+2. The recorder opens an `expo-audio` `AudioStream` at 16 kHz mono, consumes
+   real int16 PCM, and writes it to a WAV file. Pause finalizes the current part;
+   resume starts `<stem>-partN.wav`, and the service patches `Session.audioPath`
+   to the part being written.
 3. The ASR adapter finalizes Chinese segments; iOS 18-25 restarts the recognizer
    in the 45-55 s window and stitches the tail across the boundary.
 4. Finalized segments are persisted to SQLite through the segment repository.
@@ -109,6 +113,10 @@ and iOS toolchains; this repository does not run them from its scripts.
 
 | Symptom | Likely cause | Action |
 | --- | --- | --- |
+| Microphone is busy | Another app or call holds the audio input; `AudioStream` can open only one microphone session | Stop the other recorder or call, return to the app, and start the session again. If the stream still fails, force-quit and relaunch; the recorder surfaces a typed error instead of pretending to record. |
+| Background recording needs a native rebuild | The `expo-audio` config change (`UIBackgroundModes: audio`, `FOREGROUND_SERVICE_MICROPHONE`, `RECORD_AUDIO`) landed after the installed client was built | Run `npx expo prebuild --clean`, then rebuild the dev client with `npx expo run:ios` / `npx expo run:android` or an EAS build. A Metro reload cannot change the native plist or manifest. |
+| Screen lock stops capture | The installed build lacks the background audio mode or foreground microphone service, or the OS suspended the app | Confirm the client was rebuilt after the config change; keep the recording session and Android notification visible, and disable battery optimization for the app on Android. Reopen the session, check elapsed time and `Session.audioPath`, and do not start a second recorder. |
+| Recording stopped or partial file | Pause/resume rotated to a new WAV part, an interruption killed the stream, or the app was killed mid-session | Check `Session.audioPath`: it points at the current part. Earlier `<stem>-partN.wav` files stay on device. If the stream died, the recorder reports a typed error; stop the session so the journal reconciles, then start a new one. Do not move or edit parts while a session is active. |
 | ASR unavailable | Unsupported OS, missing engine, or denied microphone/speech permission | Check the selector result and permissions; offer demo replay. Do not fabricate a transcript. |
 | Translation model missing | ML Kit language pair not downloaded, or the device cannot download it | Start the model download, switch to cloud mode when consent and connectivity allow, or keep the degraded on-device label. |
 | Cloud consent denied | `translation_cloud` or `summary_cloud` scope was not granted | Stay on-device for translation and use the local extractive pack. Explain the limitation in the banner. |
@@ -132,16 +140,27 @@ npm test -- src/features/demo
 
 In the app, the equivalent is `npm run start`, then Demo, then Run replay.
 
-### G0 — Development build and 30-minute capture
+### G0 — Development build and 30-minute screen-off capture
 
-1. Install the development build on both named devices.
-2. Grant microphone and speech-recognition permissions.
-3. Start a session and lock the screen for 30 minutes.
-4. Reopen the app and confirm the session, elapsed time, and journal are intact.
+1. Rebuild the native client after the `expo-audio` config change: run
+   `npx expo prebuild --clean`, then `npx expo run:ios` or
+   `npx expo run:android`, or start an EAS build. A Metro reload does not apply
+   the new `UIBackgroundModes: audio`, `FOREGROUND_SERVICE_MICROPHONE`, or
+   `RECORD_AUDIO` entries.
+2. Install the rebuilt development build on both named devices.
+3. Grant microphone and speech-recognition permissions.
+4. Start a session; confirm a `.wav` part is written and `Session.audioPath` is
+   set. Pause and resume once to confirm the next part is `<stem>-part2.wav`
+   and that `audioPath` follows it.
+5. Lock the screen for 30 minutes while the AudioStream path keeps recording.
+6. Reopen the app and confirm the session, elapsed time, journal, and WAV parts
+   are intact.
 
-Evidence: start and end screen recordings, elapsed-time screenshot, and the
-absence of crash logs. Pass: no crash and no lost session. Fail: fix the build
-blocker or submit the demo path and state the live path as unverified.
+Evidence: start and end screen recordings, elapsed-time and `audioPath`
+screenshots, the part file list, and the absence of crash logs. Pass: screen-off
+capture continues on the AudioStream path, with no crash and no lost session.
+Fail: fix the build blocker or submit the demo path and state the live path as
+unverified.
 
 ### G1 — iOS 60-minute ASR
 
@@ -202,6 +221,8 @@ document the manual recovery step.
 ## Development build
 
 - Expo Go is unsupported for any flow that touches native modules.
+- Native config changes from `expo-audio` require `npx expo prebuild` and a new
+  dev or EAS build; restarting Metro does not update the plist or manifest.
 - Build the native projects with `expo prebuild` or EAS on a machine with the
   Android and iOS toolchains; those commands are user-run.
 - The router shell and pure screens still bundle for the web export used by

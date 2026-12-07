@@ -129,6 +129,14 @@ freeze.
 - On-device ASR and on-device translation are the default; the cloud is a
   consent-gated enhancement, not a requirement for a usable session.
 
+The shipped interface uses a light Hustoday visual language: a light gray page
+background, white rounded cards, a coral primary color, and a four-tab bottom
+bar (Schedule, Notes, Tools, Me). This is a visual reference only; the Hustoday
+integration remains out of scope. Capture uses the `expo-audio` `AudioStream`
+for real int16 PCM and WAV files with background recording enabled, and
+pause/resume rotates file parts while `Session.audioPath` tracks the part being
+written.
+
 ## Success criteria
 
 - Demo replay produces a schema-valid `LecturePack JSON v1` on a clean install,

@@ -1,13 +1,6 @@
-import { Link } from "expo-router";
+import { Link, router } from "expo-router";
 import { useCallback, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
   DEMO_CAPABILITIES,
@@ -21,9 +14,28 @@ import {
   type DemoReplayResult,
   type PreflightStatus,
 } from "@/features/demo";
+import {
+  Badge,
+  BottomTabBar,
+  Card,
+  IconTile,
+  LargeTitle,
+  ListRow,
+  Pill,
+  PrimaryButton,
+  Screen,
+  SectionHeader,
+  colors,
+  layout,
+  radii,
+  spacing,
+  typography,
+  type TabKey,
+} from "@/ui";
 
 const PREFLIGHT = runPreflight(DEMO_CAPABILITIES);
 const FAILURES = listDemoFailures();
+const PASS_COUNT = PREFLIGHT.filter((item) => item.status === "pass").length;
 
 const IDLE_PROGRESS: DemoReplayProgress = {
   phase: "asr",
@@ -33,9 +45,9 @@ const IDLE_PROGRESS: DemoReplayProgress = {
 };
 
 const STATUS_COLORS: Readonly<Record<PreflightStatus, string>> = {
-  pass: "#15803d",
-  warn: "#b45309",
-  fail: "#b91c1c",
+  pass: colors.success,
+  warn: colors.peach,
+  fail: colors.danger,
 };
 
 const STATUS_LABELS: Readonly<Record<PreflightStatus, string>> = {
@@ -51,6 +63,10 @@ function messageOf(error: unknown): string {
 function progressFraction(progress: DemoReplayProgress): number {
   if (progress.total <= 0) return 0;
   return Math.min(1, progress.done / progress.total);
+}
+
+function Divider() {
+  return <View style={styles.divider} />;
 }
 
 export default function DemoScreen() {
@@ -82,80 +98,167 @@ export default function DemoScreen() {
     }
   }, []);
 
+  const onTabSelect = useCallback((key: TabKey): void => {
+    switch (key) {
+      case "tools":
+        return;
+      case "notes":
+        router.push("/study");
+        return;
+      case "me":
+        router.push("/me");
+        return;
+      case "schedule":
+        router.push("/");
+        return;
+    }
+  }, []);
+
+  const blockedByFailure = failure !== "none";
+  const runLabel = running ? "Running" : blockedByFailure ? "Blocked" : "Start";
+
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <View style={styles.badge}>
-        <Text style={styles.badgeText}>DEMO</Text>
-      </View>
-
-      <Text style={styles.heading}>Fixture replay</Text>
-      <Text style={styles.body}>
-        Demo mode replays a recorded lecture session from local fixtures. No
-        microphone, speech recognition or network request is used, so the full
-        two-lane experience can be shown offline.
-      </Text>
-
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Preflight</Text>
-        <Text style={styles.cardBody}>
-          Checks run against injected capabilities. This build has no companion
-          proxy, so the cloud check warns while local replay stays available.
-        </Text>
-        {PREFLIGHT.map((item) => (
-          <View key={item.id} style={styles.row} testID={`demo-preflight-${item.id}`}>
-            <Text
-              style={[styles.status, { color: STATUS_COLORS[item.status] }]}
-            >
-              {STATUS_LABELS[item.status]}
-            </Text>
-            <View style={styles.rowBody}>
-              <Text style={styles.rowTitle}>{item.label}</Text>
-              <Text style={styles.rowDetail}>{item.detail}</Text>
-              {item.action !== undefined ? (
-                <Text style={styles.rowAction}>{item.action}</Text>
-              ) : null}
-            </View>
+    <View style={styles.root}>
+      <Screen
+        contentContainerStyle={styles.content}
+        edges={["top", "left", "right"]}
+        padded={false}
+        scroll
+      >
+        <View style={styles.titleRow}>
+          <IconTile icon="build-outline" tone="coral" size={44} iconSize={24} />
+          <LargeTitle
+            title="Tools"
+            subtitle="Demo and diagnostics"
+            style={styles.title}
+          />
+          <View style={styles.demoBadge}>
+            <Badge label="DEMO" tone="mock" />
           </View>
-        ))}
-      </View>
+        </View>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Failure state</Text>
-        <Text style={styles.cardBody}>
-          Preview how a degraded run is surfaced. Selecting a failure disables
-          the replay so the expected state is never confused with a real run.
-        </Text>
-        {FAILURES.map((item) => {
-          const selected = item === failure;
-          return (
-            <Pressable
-              key={item}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              testID={`demo-failure-${item}`}
-              onPress={() => setFailure(item)}
-              style={({ pressed }) => [
-                styles.failureRow,
-                selected && styles.failureRowSelected,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text
+        <SectionHeader title="Explore" />
+        <Card padding={0} style={styles.list}>
+          <ListRow
+            accessibilityLabel="Run demo replay"
+            icon="play-circle-outline"
+            onPress={
+              running || blockedByFailure
+                ? undefined
+                : () => {
+                    void onRun();
+                  }
+            }
+            right={
+              <Pill
+                label={runLabel}
+                size="sm"
+                variant={
+                  running ? "mint" : blockedByFailure ? "neutral" : "coral"
+                }
+              />
+            }
+            showChevron={false}
+            subtitle={
+              running
+                ? "Replay in progress…"
+                : "Replay the fixture lecture offline"
+            }
+            title="Run demo replay"
+            tone="coral"
+          />
+          <Divider />
+          <ListRow
+            icon="checkmark-done-outline"
+            right={
+              <Pill
+                label={`${PASS_COUNT}/${PREFLIGHT.length}`}
+                size="sm"
+                variant="mint"
+              />
+            }
+            showChevron={false}
+            subtitle={`${PASS_COUNT} of ${PREFLIGHT.length} checks pass`}
+            title="Preflight checks"
+            tone="mint"
+          />
+          <Divider />
+          <ListRow
+            icon="alert-circle-outline"
+            right={
+              <Pill
+                label={failure === "none" ? "None" : "Preview"}
+                size="sm"
+                variant={failure === "none" ? "neutral" : "coral"}
+              />
+            }
+            showChevron={false}
+            subtitle={`Previewing ${demoFailureLabel(failure)}`}
+            title="Failure states"
+            tone="peach"
+          />
+        </Card>
+
+        <SectionHeader title="Preflight" />
+        {PREFLIGHT.map((item) => (
+          <Card key={item.id} testID={`demo-preflight-${item.id}`}>
+            <View style={styles.preflightRow}>
+              <View
                 style={[
-                  styles.failureLabel,
-                  selected && styles.failureLabelSelected,
+                  styles.dot,
+                  { backgroundColor: STATUS_COLORS[item.status] },
                 ]}
-              >
-                {demoFailureLabel(item)}
-              </Text>
-              {selected ? (
-                <Text style={styles.failureCheck}>selected</Text>
-              ) : null}
-            </Pressable>
-          );
-        })}
+              />
+              <View style={styles.preflightBody}>
+                <View style={styles.preflightHeader}>
+                  <Text style={styles.rowTitle}>{item.label}</Text>
+                  <Text
+                    style={[styles.status, { color: STATUS_COLORS[item.status] }]}
+                  >
+                    {STATUS_LABELS[item.status]}
+                  </Text>
+                </View>
+                <Text style={styles.rowDetail}>{item.detail}</Text>
+                {item.action !== undefined ? (
+                  <Text style={styles.rowAction}>{item.action}</Text>
+                ) : null}
+              </View>
+            </View>
+          </Card>
+        ))}
 
-        <View style={styles.outcome}>
+        <SectionHeader title="Failure states" />
+        <View style={styles.chips}>
+          {FAILURES.map((item) => {
+            const selected = item === failure;
+            return (
+              <Pressable
+                key={item}
+                accessibilityLabel={demoFailureLabel(item)}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => setFailure(item)}
+                style={({ pressed }) => [
+                  styles.chip,
+                  selected && styles.chipSelected,
+                  pressed && styles.pressed,
+                ]}
+                testID={`demo-failure-${item}`}
+              >
+                <Text
+                  style={[
+                    styles.chipLabel,
+                    selected && styles.chipLabelSelected,
+                  ]}
+                >
+                  {demoFailureLabel(item)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Card style={styles.outcomeCard}>
           <Text style={styles.outcomeLine}>
             Degraded: {outcome.degraded ?? "none"}
           </Text>
@@ -163,294 +266,275 @@ export default function DemoScreen() {
             Job status: {outcome.jobStatus}
           </Text>
           <Text style={styles.outcomeMessage}>{outcome.message}</Text>
-        </View>
-      </View>
+        </Card>
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ disabled: running || failure !== "none" }}
-        disabled={running || failure !== "none"}
-        testID="demo-run"
-        onPress={onRun}
-        style={({ pressed }) => [
-          styles.cta,
-          (running || failure !== "none") && styles.ctaDisabled,
-          pressed && styles.pressed,
-        ]}
-      >
-        {running ? (
-          <ActivityIndicator color="#ffffff" />
-        ) : (
-          <Text style={styles.ctaLabel}>Run replay</Text>
-        )}
-      </Pressable>
+        <PrimaryButton
+          disabled={blockedByFailure}
+          label="Run replay"
+          loading={running}
+          onPress={() => {
+            void onRun();
+          }}
+          testID="demo-run"
+        />
 
-      <View style={styles.progressCard}>
-        <Text style={styles.progressPhase}>{progress.phase.toUpperCase()}</Text>
-        <Text style={styles.progressLabel}>{progress.label}</Text>
-        <View style={styles.progressTrack}>
-          <View
-            style={[styles.progressFill, { width: `${fraction * 100}%` }]}
-          />
-        </View>
-        <Text style={styles.progressCounts}>
-          {progress.total > 0
-            ? `${progress.done} / ${progress.total}`
-            : "waiting"}
+        <Card style={styles.progressCard}>
+          <View style={styles.progressHeader}>
+            <Text style={styles.progressPhase}>
+              {progress.phase.toUpperCase()}
+            </Text>
+            <Text style={styles.progressCounts}>
+              {progress.total > 0
+                ? `${progress.done} / ${progress.total}`
+                : "waiting"}
+            </Text>
+          </View>
+          <Text style={styles.progressLabel}>{progress.label}</Text>
+          <View style={styles.progressTrack}>
+            <View
+              style={[styles.progressFill, { width: `${fraction * 100}%` }]}
+            />
+          </View>
+        </Card>
+
+        {error !== undefined ? (
+          <Text style={styles.error} accessibilityLiveRegion="polite">
+            {error}
+          </Text>
+        ) : null}
+
+        {result !== null ? (
+          <Card style={styles.resultCard}>
+            <Text style={styles.resultTitle}>Replay complete</Text>
+            <Text style={styles.cardBody}>
+              {result.pack.provenance.generator === "cloud"
+                ? "Generated through the stub companion client."
+                : "Generated locally with the extractive provider, zero network."}
+            </Text>
+            <View style={styles.stats}>
+              <Text style={styles.resultLine}>
+                Transcript segments: {result.segments.length}
+              </Text>
+              <Text style={styles.resultLine}>
+                Translations: {result.translations.length}
+              </Text>
+              <Text style={styles.resultLine}>
+                Flashcards: {result.pack.flashcards.length}
+              </Text>
+              <Text style={styles.resultLine}>
+                Quiz questions: {result.pack.quiz.length}
+              </Text>
+            </View>
+            <Link href="/study" asChild>
+              <Pressable
+                accessibilityRole="link"
+                style={({ pressed }) => [
+                  styles.linkCta,
+                  pressed && styles.pressed,
+                ]}
+                testID="demo-open-study"
+              >
+                <Text style={styles.linkCtaLabel}>Open study pack</Text>
+              </Pressable>
+            </Link>
+          </Card>
+        ) : null}
+
+        <Text style={styles.note}>
+          The DEMO badge stays on screen for the whole replay so a fixture run is
+          never mistaken for a live lecture.
         </Text>
-      </View>
-
-      {error !== undefined ? (
-        <Text style={styles.error} accessibilityLiveRegion="polite">
-          {error}
-        </Text>
-      ) : null}
-
-      {result !== null ? (
-        <View style={styles.resultCard}>
-          <Text style={styles.cardTitle}>Replay complete</Text>
-          <Text style={styles.cardBody}>
-            {result.pack.provenance.generator === "cloud"
-              ? "Generated through the stub companion client."
-              : "Generated locally with the extractive provider, zero network."}
-          </Text>
-          <Text style={styles.resultLine}>
-            Transcript segments: {result.segments.length}
-          </Text>
-          <Text style={styles.resultLine}>
-            Translations: {result.translations.length}
-          </Text>
-          <Text style={styles.resultLine}>
-            Flashcards: {result.pack.flashcards.length}
-          </Text>
-          <Text style={styles.resultLine}>
-            Quiz questions: {result.pack.quiz.length}
-          </Text>
-          <Link href="/study" asChild>
-            <Pressable
-              accessibilityRole="link"
-              testID="demo-open-study"
-              style={({ pressed }) => [styles.linkCta, pressed && styles.pressed]}
-            >
-              <Text style={styles.linkCtaLabel}>Open study pack</Text>
-            </Pressable>
-          </Link>
-        </View>
-      ) : null}
-
-      <Text style={styles.note}>
-        The DEMO badge stays on screen for the whole replay so a fixture run is
-        never mistaken for a live lecture.
-      </Text>
-    </ScrollView>
+      </Screen>
+      <BottomTabBar active="tools" onSelect={onTabSelect} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flexGrow: 1,
-    gap: 16,
-    padding: 24,
-  },
-  badge: {
-    alignSelf: "flex-start",
-    backgroundColor: "#f59e0b",
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  badgeText: {
-    color: "#451a03",
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 1.4,
-  },
-  heading: {
-    color: "#0f172a",
-    fontSize: 26,
-    fontWeight: "800",
-  },
-  body: {
-    color: "#475569",
-    fontSize: 15,
-    lineHeight: 23,
-  },
-  card: {
-    backgroundColor: "#f1f5f9",
-    borderRadius: 14,
-    gap: 8,
-    padding: 16,
-  },
-  cardTitle: {
-    color: "#0f172a",
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  cardBody: {
-    color: "#475569",
-    fontSize: 14,
-    lineHeight: 21,
-  },
-  row: {
-    alignItems: "flex-start",
-    borderTopColor: "#e2e8f0",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    gap: 10,
-    paddingTop: 8,
-  },
-  rowBody: {
+  root: {
+    backgroundColor: colors.background,
     flex: 1,
-    gap: 2,
   },
-  rowTitle: {
-    color: "#0f172a",
-    fontSize: 14,
-    fontWeight: "600",
+  content: {
+    gap: spacing.lg,
+    paddingBottom: spacing.xxxl,
+    paddingHorizontal: layout.screenPadding,
+    paddingTop: spacing.sm,
   },
-  rowDetail: {
-    color: "#475569",
-    fontSize: 13,
-    lineHeight: 19,
+  titleRow: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: spacing.md,
   },
-  rowAction: {
-    color: "#0369a1",
-    fontSize: 12,
-    lineHeight: 18,
+  title: {
+    flex: 1,
+    paddingBottom: spacing.sm,
   },
-  status: {
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 0.6,
-    paddingTop: 2,
-    width: 40,
+  demoBadge: {
+    marginTop: spacing.md,
   },
-  failureRow: {
+  list: {
+    overflow: "hidden",
+  },
+  divider: {
+    backgroundColor: colors.separator,
+    height: StyleSheet.hairlineWidth,
+    marginLeft: spacing.lg + 40 + spacing.md,
+  },
+  preflightRow: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: spacing.md,
+  },
+  dot: {
+    borderRadius: radii.pill,
+    height: 9,
+    marginTop: 6,
+    width: 9,
+  },
+  preflightBody: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  preflightHeader: {
     alignItems: "center",
-    borderColor: "#cbd5e1",
-    borderRadius: 10,
-    borderWidth: 1,
     flexDirection: "row",
     justifyContent: "space-between",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
   },
-  failureRowSelected: {
-    backgroundColor: "#0f172a",
-    borderColor: "#0f172a",
+  rowTitle: {
+    ...typography.headline,
+    color: colors.textPrimary,
+    flex: 1,
   },
-  failureLabel: {
-    color: "#0f172a",
-    fontSize: 14,
+  status: {
+    ...typography.caption,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+  },
+  rowDetail: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+  rowAction: {
+    ...typography.caption,
+    color: colors.blue,
+  },
+  chips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+  chip: {
+    backgroundColor: colors.surface,
+    borderColor: colors.separator,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  chipSelected: {
+    backgroundColor: colors.coral,
+    borderColor: colors.coral,
+  },
+  chipLabel: {
+    ...typography.caption,
+    color: colors.textPrimary,
     fontWeight: "600",
   },
-  failureLabelSelected: {
-    color: "#ffffff",
+  chipLabelSelected: {
+    color: colors.onCoral,
   },
-  failureCheck: {
-    color: "#f59e0b",
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-    textTransform: "uppercase",
-  },
-  outcome: {
-    backgroundColor: "#ffffff",
-    borderRadius: 10,
-    gap: 2,
-    padding: 12,
+  outcomeCard: {
+    gap: spacing.xs,
   },
   outcomeLine: {
-    color: "#334155",
-    fontSize: 13,
-    fontWeight: "600",
+    ...typography.headline,
+    color: colors.textPrimary,
+    fontSize: 15,
+    lineHeight: 20,
   },
   outcomeMessage: {
-    color: "#475569",
-    fontSize: 13,
-    lineHeight: 19,
-    marginTop: 4,
-  },
-  cta: {
-    alignItems: "center",
-    backgroundColor: "#0284c7",
-    borderRadius: 12,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-  },
-  ctaDisabled: {
-    backgroundColor: "#94a3b8",
-  },
-  ctaLabel: {
-    color: "#ffffff",
-    fontSize: 15,
-    fontWeight: "700",
+    ...typography.caption,
+    color: colors.textSecondary,
+    marginTop: spacing.xs,
   },
   progressCard: {
-    backgroundColor: "#e2e8f0",
-    borderRadius: 12,
-    gap: 6,
-    padding: 14,
+    gap: spacing.sm,
+  },
+  progressHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
   },
   progressPhase: {
-    color: "#0369a1",
-    fontSize: 11,
-    fontWeight: "800",
+    ...typography.caption,
+    color: colors.coral,
+    fontWeight: "700",
     letterSpacing: 0.8,
   },
   progressLabel: {
-    color: "#0f172a",
-    fontSize: 14,
-    fontWeight: "600",
+    ...typography.headline,
+    color: colors.textPrimary,
+    fontSize: 15,
+    lineHeight: 20,
   },
   progressTrack: {
-    backgroundColor: "#cbd5e1",
-    borderRadius: 999,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radii.pill,
     height: 8,
     overflow: "hidden",
   },
   progressFill: {
-    backgroundColor: "#0284c7",
+    backgroundColor: colors.coral,
     height: 8,
   },
   progressCounts: {
-    color: "#475569",
-    fontSize: 12,
+    ...typography.caption,
+    color: colors.textSecondary,
   },
   error: {
-    color: "#b91c1c",
-    fontSize: 13,
-    lineHeight: 19,
+    ...typography.caption,
+    color: colors.danger,
   },
   resultCard: {
-    backgroundColor: "#ecfdf5",
-    borderRadius: 14,
-    gap: 6,
-    padding: 16,
+    backgroundColor: colors.mintSurface,
+    gap: spacing.sm,
+  },
+  resultTitle: {
+    ...typography.headline,
+    color: colors.success,
+  },
+  cardBody: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+  stats: {
+    gap: spacing.xs,
   },
   resultLine: {
-    color: "#334155",
-    fontSize: 13,
+    ...typography.caption,
+    color: colors.textPrimary,
   },
   linkCta: {
+    alignItems: "center",
     alignSelf: "flex-start",
-    backgroundColor: "#15803d",
-    borderRadius: 10,
-    marginTop: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    backgroundColor: colors.coral,
+    borderRadius: radii.button,
+    marginTop: spacing.xs,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm + 2,
   },
   linkCtaLabel: {
-    color: "#ffffff",
-    fontSize: 14,
-    fontWeight: "700",
+    ...typography.headline,
+    color: colors.onCoral,
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  note: {
+    ...typography.caption,
+    color: colors.textSecondary,
   },
   pressed: {
     opacity: 0.7,
-  },
-  note: {
-    color: "#64748b",
-    fontSize: 13,
-    lineHeight: 19,
   },
 });

@@ -54,6 +54,11 @@ npm run server
 The proxy serves health, translation, and study-pack endpoints. Its own tests
 run with `npm run server:test`.
 
+After changing any native config (for example the `expo-audio` plugin), rebuild
+the development client with `npx expo prebuild` and `npx expo run:ios` /
+`npx expo run:android` (or an EAS build). A Metro reload does not apply native
+changes, and Expo Go is unsupported.
+
 ## Demo mode
 
 ```sh
@@ -75,7 +80,6 @@ screen, where citations and export work the same way as for a live session.
 ├── app.config.ts
 ├── babel.config.js
 ├── eslint.config.js
-├── expo-env.d.ts
 ├── jest.config.js
 ├── metro.config.js
 ├── package-lock.json
@@ -86,11 +90,22 @@ screen, where citations and export work the same way as for a live session.
 ├── src/
 │   ├── __tests__/
 │   ├── app/
+│   │   ├── (session)/
+│   │   ├── _layout.tsx
+│   │   ├── demo.tsx
+│   │   ├── index.tsx
+│   │   └── me.tsx
 │   ├── bingyan/
 │   ├── constants/
 │   ├── domain/
 │   ├── features/
 │   ├── server/
+│   ├── ui/
+│   │   ├── __tests__/
+│   │   ├── components/
+│   │   ├── README.md
+│   │   ├── index.ts
+│   │   └── tokens.ts
 │   ├── README.md
 │   ├── config.ts
 │   ├── env.ts

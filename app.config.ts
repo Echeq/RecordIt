@@ -25,6 +25,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       {
         microphonePermission:
           "Allow Two-Lane Live to use the microphone to record lectures.",
+        enableBackgroundRecording: true,
+        recordAudioAndroid: true,
       },
     ],
     "expo-sqlite",
