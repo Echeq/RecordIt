@@ -43,6 +43,7 @@ The key is server-side only. It must never be committed to this repository or em
 ├── .env.example
 ├── .gitignore
 ├── README.md
+├── package-lock.json
 ├── package.json
 ├── tsconfig.json
 ├── product/
