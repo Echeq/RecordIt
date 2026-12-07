@@ -1,0 +1,26 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "server-build",
+    "rootDir": "src",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
+    "customConditions": null,
+    "target": "ES2022",
+    "types": ["node"],
+    "skipLibCheck": true,
+    "noEmitOnError": true
+  },
+  "include": [
+    "src/server/**/*.ts",
+    "src/domain/lecturepack.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "server-build",
+    "**/__tests__/**"
+  ]
+}

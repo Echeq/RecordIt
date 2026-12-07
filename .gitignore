@@ -4,6 +4,7 @@ node_modules/
 # Build output
 dist/
 web-build/
+server-build/
 
 # Expo generated files
 .expo/

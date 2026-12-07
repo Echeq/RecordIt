@@ -96,6 +96,22 @@ extractive provider by default: no microphone, ASR, or network is required, and
 the DEMO badge stays on screen. The generated pack opens in the study-pack
 screen, where citations and export work the same way as for a live session.
 
+## Container demo (web only)
+
+The Expo web export and the stub companion proxy can run together in one
+distroless Podman image:
+
+```sh
+npm run container:build
+npm run container:run
+# open http://localhost:8080
+```
+
+This runs the mock web demo, not the native app. Recording, on-device ASR,
+ML Kit translation and native SQLite are not available in the container; use a
+device development build for those. See [docs/container.md](docs/container.md)
+for commands, the healthcheck, image size and Podman notes.
+
 ## Project structure
 
 ```text
@@ -152,6 +168,8 @@ untouched scaffold for a future integration and is not used by the MVP.
   environment variables, runbook, and the G0-G5 hardware checklist.
 - [Companion proxy](src/server/README.md) — endpoints, modes, errors, and
   security notes.
+- [Container image](docs/container.md) — distroless web demo image, build/run
+  commands, healthcheck and native-module limitations.
 
 ## Development build
 

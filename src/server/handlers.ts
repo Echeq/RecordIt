@@ -26,6 +26,11 @@ export type ServerMode = "stub" | "live";
 export interface HandlerDeps {
   readonly mode: ServerMode;
   readonly provider: Provider;
+  /**
+   * Optional directory of an exported Expo web build, served by the transport
+   * layer for non-API GET/HEAD requests before falling back to a JSON 404.
+   */
+  readonly webRoot?: string;
 }
 
 /** A fully resolved HTTP result. */

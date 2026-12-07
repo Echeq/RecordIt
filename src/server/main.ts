@@ -21,6 +21,7 @@ import {
   type ServerMode,
 } from "./handlers";
 import { OpenAiProvider } from "./provider";
+import { serveStatic } from "./static";
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
@@ -151,6 +152,20 @@ async function route(
   const url = new URL(req.url ?? "/", "http://localhost");
   const pathname = url.pathname;
 
+  // The exported web build is served on the same port, but only for routes
+  // that are not part of the proxy API. A missing web root keeps the old JSON
+  // 404 behaviour for every unknown path.
+  const isApiPath = pathname === "/health" || pathname.startsWith("/v1/");
+  if (!isApiPath && (req.method === "GET" || req.method === "HEAD")) {
+    const handled = await serveStatic(req, res, {
+      root: deps.webRoot ?? "",
+      pathname,
+    });
+    if (handled) {
+      return;
+    }
+  }
+
   if (pathname === "/health") {
     if (req.method !== "GET") {
       methodNotAllowed(res, "GET");
@@ -191,6 +206,7 @@ export function createBingyanServer(config: ServerConfig): Server {
   const deps: HandlerDeps = {
     mode,
     provider: new OpenAiProvider(config),
+    ...(config.webRoot !== undefined ? { webRoot: config.webRoot } : {}),
   };
 
   return createServer((req, res) => {

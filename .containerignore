@@ -1,0 +1,27 @@
+# Never send host dependencies or generated output into the build context.
+node_modules
+server-build
+dist
+.git
+.gitignore
+
+# Native prebuild output is not needed for the web export.
+ios
+android
+
+# Local dev state and tooling artifacts.
+.run
+.expo
+.expo-shared
+.expo-*
+*.log
+
+# Secrets and local overrides: the example file may stay for documentation.
+.env
+.env.*
+!.env.example
+
+# OS/editor noise.
+.DS_Store
+.idea
+.vscode

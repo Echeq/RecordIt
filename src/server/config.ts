@@ -17,6 +17,11 @@ export interface ServerConfig {
   readonly openaiModel: string;
   /** True when the deterministic stub provider must be used. */
   readonly stubMode: boolean;
+  /**
+   * Optional directory of an exported Expo web build. When set, the server
+   * also serves that export on the same port as the proxy.
+   */
+  readonly webRoot: string | undefined;
 }
 
 export const DEFAULT_PORT = 8787;
@@ -42,6 +47,11 @@ function stripTrailingSlash(url: string): string {
   return url.replace(/\/+$/, "");
 }
 
+function parseOptionalPath(raw: string | undefined): string | undefined {
+  const value = (raw ?? "").trim();
+  return value.length > 0 ? value : undefined;
+}
+
 /**
  * Builds the server configuration from an environment map.
  *
@@ -64,5 +74,6 @@ export function loadConfig(env: ServerEnv = process.env): ServerConfig {
         : DEFAULT_OPENAI_BASE_URL,
     openaiModel: modelRaw.length > 0 ? modelRaw : DEFAULT_OPENAI_MODEL,
     stubMode: forcedStub || apiKeyRaw.length === 0,
+    webRoot: parseOptionalPath(env.WEB_ROOT),
   };
 }
