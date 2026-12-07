@@ -1,0 +1,472 @@
+/**
+ * Live-session hook.
+ *
+ * The hook is a thin adapter: it maps recorder, transcript, translation and
+ * language state into the `LiveSessionViewModel` and forwards user actions to
+ * the injected ports. Consent gating, engine fallback and elapsed-time math all
+ * stay inside the recorder and translation services.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import type { RawSegment } from "@/features/asr";
+import type { RecorderStatus } from "@/features/recorder";
+import type {
+  TargetLang,
+  TranslationMode,
+} from "@/features/translation";
+import type { ConsentScope, Segment } from "@/domain/types";
+
+import type { LiveSessionDeps } from "./ports";
+import type {
+  ConsentSelection,
+  DegradedReason,
+  LiveSessionActions,
+  LiveSessionController,
+  LiveSessionViewModel,
+  TranscriptRow,
+} from "./types";
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function rowIdFor(segment: RawSegment): string {
+  return `seg-${segment.startMs}-${segment.endMs}`;
+}
+
+function createSessionId(): string {
+  return `session-${Date.now().toString(36)}`;
+}
+
+function rowsSorted(rows: readonly TranscriptRow[]): TranscriptRow[] {
+  return [...rows].sort((left, right) => left.startMs - right.startMs);
+}
+
+const EMPTY_VIEW: LiveSessionViewModel = {
+  status: "idle",
+  elapsedMs: 0,
+  rows: [],
+  targetLang: "en",
+  translationMode: "auto",
+  cloudConsent: false,
+  asrLabel: "Chinese ASR",
+};
+
+/**
+ * Composes the injected ports into the live-session view model.
+ *
+ * Pass `null` while the default dependency factory is still loading: the hook
+ * then returns an idle snapshot and every action becomes a no-op.
+ */
+export function useLiveSession(
+  deps: LiveSessionDeps | null,
+): LiveSessionController {
+  const [status, setStatus] = useState<RecorderStatus>(
+    deps?.recorder.getState().status ?? "idle",
+  );
+  const [elapsedMs, setElapsedMs] = useState<number>(
+    deps?.recorder.getState().elapsedMs ?? 0,
+  );
+  const [rows, setRows] = useState<TranscriptRow[]>([]);
+  const [targetLang, setTargetLang] = useState<TargetLang>(
+    deps?.language.get() ?? "en",
+  );
+  const [translationMode, setTranslationMode] =
+    useState<TranslationMode>("auto");
+  const [cloudConsent, setCloudConsent] = useState(false);
+  const [degraded, setDegraded] = useState<DegradedReason | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [asrUnavailable, setAsrUnavailable] = useState(false);
+
+  const sessionIdRef = useRef(deps?.sessionId ?? createSessionId());
+  const langRef = useRef<TargetLang>(deps?.language.get() ?? "en");
+  const depsRef = useRef<LiveSessionDeps | null>(deps);
+  const segmentsRef = useRef(new Map<string, Segment>());
+  const segmentIndexRef = useRef(0);
+
+  useEffect(() => {
+    depsRef.current = deps;
+  }, [deps]);
+
+  const translateRow = useCallback(
+    async (segment: Segment, rowId: string, lang: TargetLang) => {
+      const translator = depsRef.current?.translator;
+      if (!translator) {
+        return;
+      }
+      try {
+        const result = await translator.translateSegment(segment, lang);
+        if (langRef.current !== lang) {
+          return;
+        }
+        setRows((current) =>
+          current.map((row) =>
+            row.id === rowId
+              ? {
+                  ...row,
+                  translation: result.text,
+                  translationLane: result.lane,
+                  status: "final",
+                }
+              : row,
+          ),
+        );
+      } catch {
+        const translationStatus = translator.getStatus();
+        if (translationStatus === "blocked_consent") {
+          setDegraded("cloud_consent_denied");
+        } else if (translationStatus === "degraded") {
+          setDegraded("translation_model_missing");
+        }
+        setRows((current) =>
+          current.map((row) =>
+            row.id === rowId ? { ...row, status: "error" } : row,
+          ),
+        );
+      }
+    },
+    [],
+  );
+
+  // Recorder status, elapsed time and errors.
+  useEffect(() => {
+    if (!deps) {
+      return undefined;
+    }
+
+    const sync = (): void => {
+      const snapshot = deps.recorder.getState();
+      setStatus(snapshot.status);
+      setElapsedMs(snapshot.elapsedMs);
+      if (snapshot.error !== undefined) {
+        setError(snapshot.error);
+      }
+    };
+
+    sync();
+    const unsubscribe = deps.recorder.subscribe((event) => {
+      switch (event.type) {
+        case "status_changed": {
+          setStatus(event.status);
+          setElapsedMs(deps.recorder.getState().elapsedMs);
+          if (event.status === "recording") {
+            setDegraded((current) =>
+              current === "recorder_error" ? "recovered" : current,
+            );
+          }
+          break;
+        }
+        case "elapsed":
+          setElapsedMs(event.elapsedMs);
+          break;
+        case "error":
+          setError(event.message);
+          setDegraded("recorder_error");
+          break;
+        case "recovered":
+          setDegraded("recovered");
+          break;
+        default:
+          break;
+      }
+    });
+
+    return unsubscribe;
+  }, [deps]);
+
+  // Language store subscription; toggling retranslates every finalized row.
+  useEffect(() => {
+    if (!deps) {
+      return undefined;
+    }
+
+    const applyLanguage = (lang: TargetLang): void => {
+      langRef.current = lang;
+      setTargetLang(lang);
+      for (const [rowId, segment] of segmentsRef.current) {
+        void translateRow(segment, rowId, lang);
+      }
+    };
+
+    applyLanguage(deps.language.get());
+
+    return deps.language.subscribe(applyLanguage);
+  }, [deps, translateRow]);
+
+  // Coarse translation status -> degraded banner.
+  useEffect(() => {
+    if (!deps) {
+      return undefined;
+    }
+
+    return deps.translator.subscribe((translationStatus) => {
+      if (translationStatus === "blocked_consent") {
+        setDegraded("cloud_consent_denied");
+        return;
+      }
+      if (translationStatus === "degraded") {
+        setDegraded("translation_model_missing");
+        return;
+      }
+      if (
+        translationStatus === "on_device" ||
+        translationStatus === "cloud"
+      ) {
+        setDegraded((current) =>
+          current === "translation_model_missing" ||
+          current === "cloud_consent_denied"
+            ? undefined
+            : current,
+        );
+      }
+    });
+  }, [deps]);
+
+  // Connectivity probe.
+  const offline = deps?.online !== undefined && !deps.online();
+
+  // Raw ASR segments -> rows and translation requests.
+  useEffect(() => {
+    if (!deps) {
+      return undefined;
+    }
+
+    return deps.transcript.subscribe((raw) => {
+      const rowId = rowIdFor(raw);
+      const isFinal = raw.isFinal;
+
+      setRows((current) => {
+        const existing = current.find((row) => row.id === rowId);
+        if (existing !== undefined) {
+          return current.map((row) =>
+            row.id === rowId
+              ? {
+                  ...row,
+                  zh: raw.text,
+                  status: isFinal ? "final" : "interim",
+                }
+              : row,
+          );
+        }
+        return [
+          ...current,
+          {
+            id: rowId,
+            startMs: raw.startMs,
+            zh: raw.text,
+            status: isFinal ? "final" : "interim",
+          },
+        ];
+      });
+
+      if (!isFinal) {
+        return;
+      }
+
+      const segment: Segment = {
+        id: rowId,
+        sessionId: sessionIdRef.current,
+        index: segmentIndexRef.current,
+        startMs: raw.startMs,
+        endMs: raw.endMs,
+        zh: raw.text,
+        confidence: raw.confidence,
+        source: "on_device",
+        isFinal: true,
+      };
+      segmentIndexRef.current += 1;
+      segmentsRef.current.set(rowId, segment);
+      void translateRow(segment, rowId, langRef.current);
+    });
+  }, [deps, translateRow]);
+
+  const start = useCallback(async (): Promise<void> => {
+    const active = depsRef.current;
+    if (!active) {
+      return;
+    }
+
+    setError(undefined);
+
+    try {
+      await active.transcript.start(sessionIdRef.current);
+      setAsrUnavailable(false);
+    } catch {
+      setAsrUnavailable(true);
+      setDegraded("asr_unavailable");
+    }
+
+    try {
+      const started = await active.recorder.start(sessionIdRef.current);
+      if (!started) {
+        setError(
+          "Recording could not start. Check that consent was accepted and the microphone permission is granted.",
+        );
+      }
+    } catch (cause) {
+      setError(messageOf(cause));
+      setDegraded("recorder_error");
+    }
+  }, []);
+
+  const arm = useCallback(
+    async (consent: ConsentSelection): Promise<void> => {
+      const active = depsRef.current;
+      if (!active) {
+        return;
+      }
+
+      setCloudConsent(consent.cloudTranslation);
+
+      if (!consent.record || !consent.transcribe) {
+        setError("Recording and transcription consent are required.");
+        return;
+      }
+
+      const scopes: ConsentScope[] = ["asr"];
+      if (consent.cloudTranslation) {
+        scopes.push("translation_cloud");
+      }
+      if (consent.cloudSummary) {
+        scopes.push("summary_cloud");
+      }
+
+      try {
+        await active.consent.grant({
+          sessionId: sessionIdRef.current,
+          scopes,
+          granted: true,
+          at: active.now?.() ?? Date.now(),
+        });
+      } catch (cause) {
+        setError(messageOf(cause));
+        return;
+      }
+
+      await start();
+    },
+    [start],
+  );
+
+  const pause = useCallback(async (): Promise<void> => {
+    const active = depsRef.current;
+    if (!active) {
+      return;
+    }
+    try {
+      await active.recorder.pause();
+    } catch (cause) {
+      setError(messageOf(cause));
+      setDegraded("recorder_error");
+    }
+  }, []);
+
+  const resume = useCallback(async (): Promise<void> => {
+    const active = depsRef.current;
+    if (!active) {
+      return;
+    }
+    try {
+      await active.recorder.resume();
+    } catch (cause) {
+      setError(messageOf(cause));
+      setDegraded("recorder_error");
+    }
+  }, []);
+
+  const stop = useCallback(async (): Promise<void> => {
+    const active = depsRef.current;
+    if (!active) {
+      return;
+    }
+    try {
+      await active.recorder.stop();
+    } catch (cause) {
+      setError(messageOf(cause));
+      setDegraded("recorder_error");
+    } finally {
+      await active.transcript.stop().catch(() => undefined);
+    }
+  }, []);
+
+  const deleteSession = useCallback(async (): Promise<void> => {
+    const active = depsRef.current;
+    if (!active) {
+      return;
+    }
+
+    try {
+      await active.transcript.stop();
+    } catch {
+      // Deletion must proceed even when ASR is already stopped.
+    }
+
+    try {
+      await active.recorder.deleteSession(sessionIdRef.current);
+    } catch (cause) {
+      setError(messageOf(cause));
+      setDegraded("recorder_error");
+      return;
+    }
+
+    segmentsRef.current.clear();
+    segmentIndexRef.current = 0;
+    setRows([]);
+    setElapsedMs(0);
+    setCloudConsent(false);
+    setDegraded(undefined);
+    setError(undefined);
+  }, []);
+
+  const toggleLang = useCallback((): void => {
+    depsRef.current?.language.toggle();
+  }, []);
+
+  const setMode = useCallback((mode: TranslationMode): void => {
+    setTranslationMode(mode);
+    depsRef.current?.setTranslationMode?.(mode);
+  }, []);
+
+  const actions = useMemo<LiveSessionActions>(
+    () => ({
+      arm,
+      start,
+      pause,
+      resume,
+      stop,
+      toggleLang,
+      setMode,
+      deleteSession,
+    }),
+    [
+      arm,
+      start,
+      pause,
+      resume,
+      stop,
+      toggleLang,
+      setMode,
+      deleteSession,
+    ],
+  );
+
+  if (deps === null) {
+    return { ...EMPTY_VIEW, actions };
+  }
+
+  return {
+    status,
+    elapsedMs,
+    rows: rowsSorted(rows),
+    targetLang,
+    translationMode,
+    degraded: degraded ?? (offline ? "offline" : undefined),
+    cloudConsent,
+    asrLabel: asrUnavailable
+      ? "ASR unavailable"
+      : (deps.asrLabel ?? "Chinese ASR"),
+    error,
+    actions,
+  };
+}

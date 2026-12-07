@@ -1,0 +1,45 @@
+/** Public surface of the ASR feature. */
+
+export type {
+  AsrAdapter,
+  AsrCapabilities,
+  AsrKind,
+  AsrSelection,
+  AsrSource,
+  AsrStartOptions,
+  RawSegment,
+} from "./types";
+
+export {
+  DEFAULT_MAX_SEGMENT_MS,
+  MergeTracker,
+  RESTART_MAX_MS,
+  RESTART_MIN_MS,
+  SHORT_SEGMENT_MS,
+  finalizeSegments,
+  overlapTokenCount,
+  shouldRestart,
+  stitchText,
+} from "./finalization";
+
+export {
+  createMockAsrAdapter,
+  createScriptedAdapter,
+} from "./mock";
+export type {
+  MockAsrOptions,
+  MockScriptEntry,
+  ScriptedFixture,
+} from "./mock";
+
+export { createIos26Adapter } from "./ios26";
+export { createIosLegacyAdapter } from "./iosLegacy";
+export { createAndroidSherpaAdapter } from "./androidSherpa";
+export type {
+  AndroidSherpaOptions,
+  SherpaModelPath,
+  SherpaOnlineModelType,
+} from "./androidSherpa";
+
+export { selectAsrAdapter, selectAsrForDevice } from "./selector";
+export type { AsrSelectOptions } from "./selector";

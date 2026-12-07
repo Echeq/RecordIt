@@ -1,0 +1,81 @@
+/**
+ * View models for the live-session screen.
+ *
+ * These types are presentation-only: they describe exactly what a component
+ * needs and never own recorder, ASR or translation business rules.
+ */
+
+import type { RecorderStatus } from "@/features/recorder";
+import type {
+  TargetLang,
+  TranslationLane,
+  TranslationMode,
+} from "@/features/translation";
+
+/** Visibility state of one transcript row. */
+export type TranscriptRowStatus = "interim" | "final" | "error";
+
+/** One row in the dual transcript lane. */
+export interface TranscriptRow {
+  readonly id: string;
+  readonly startMs: number;
+  readonly zh: string;
+  readonly translation?: string;
+  readonly translationLane?: TranslationLane;
+  readonly status: TranscriptRowStatus;
+}
+
+/**
+ * Why the live session is running in a reduced mode.
+ *
+ * Every value maps to one explicit message and action in `DegradedBanner`.
+ */
+export type DegradedReason =
+  | "asr_unavailable"
+  | "translation_model_missing"
+  | "cloud_consent_denied"
+  | "offline"
+  | "recovered"
+  | "recorder_error";
+
+/** Consent choices collected by the consent gate. */
+export interface ConsentSelection {
+  /** Recording the lecture audio. Required. */
+  readonly record: boolean;
+  /** Transcribing the lecture speech. Required. */
+  readonly transcribe: boolean;
+  /** Sending transcript text to the cloud translation proxy. Optional. */
+  readonly cloudTranslation: boolean;
+  /** Sending transcript text to the cloud summary service. Optional. */
+  readonly cloudSummary: boolean;
+}
+
+/** One immutable snapshot rendered by the live-session screen. */
+export interface LiveSessionViewModel {
+  readonly status: RecorderStatus;
+  readonly elapsedMs: number;
+  readonly rows: readonly TranscriptRow[];
+  readonly targetLang: TargetLang;
+  readonly translationMode: TranslationMode;
+  readonly degraded?: DegradedReason;
+  readonly cloudConsent: boolean;
+  readonly asrLabel: string;
+  readonly error?: string;
+}
+
+/** Actions forwarded by the live-session screen to the hook. */
+export interface LiveSessionActions {
+  arm(consent: ConsentSelection): Promise<void>;
+  start(): Promise<void>;
+  pause(): Promise<void>;
+  resume(): Promise<void>;
+  stop(): Promise<void>;
+  toggleLang(): void;
+  setMode(mode: TranslationMode): void;
+  deleteSession(): Promise<void>;
+}
+
+/** Everything the live-session hook renders plus its forwarded actions. */
+export interface LiveSessionController extends LiveSessionViewModel {
+  readonly actions: LiveSessionActions;
+}

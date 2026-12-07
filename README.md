@@ -1,40 +1,69 @@
-# Bingyan Hackathon Skeleton
+# Two-Lane Live
 
-> Repository skeleton for a hackathon submission: the product itself is not defined yet.
+A consented lecture recorder that shows a Chinese transcript with one live
+English or Spanish lane, then turns the lecture into a study pack.
 
-## Purpose
+Hackathon category: Campus Product — a product built from the perspective of
+university students' needs.
 
-This repository is the starting point for a hackathon project. It holds the constraints of the submission, a small framework-agnostic TypeScript scaffold for calling the Bingyan Open Platform, and the product document. Implementation will be added after the product idea is defined.
+## What the MVP does
 
-## Hackathon category
+- Records a Chinese-taught lecture with one tap, after a consent gate.
+- Shows Chinese ASR segments live, with interim text and finalized segments.
+- Translates finalized segments on device with ML Kit, best effort, into the
+  selected English or Spanish lane. A toggle retargets finalized rows; the two
+  lanes are never shown at the same time.
+- Generates a post-class study pack: summary with key points, Chinese/English/
+  Spanish glossary, exam dates and key information, 10-20 flashcards, a
+  5-question quiz, and an off-topic bucket with segment citations.
+- Exports the finished pack as `LecturePack JSON v1`.
+- Recovers from iOS 18-25 recognizer restarts, app kills, and cloud failures;
+  the study-pack job is resumable and falls back to a local extractive provider.
+- Replays a recorded fixture offline in Demo mode, with a persistent DEMO badge.
 
-Campus Product — a product built from the perspective of university students' needs.
-
-## Target platform
-
-Hustoday, the HUST campus app by Bingyan Studio.
-
-The code here is intentionally framework-agnostic so it can be ported into Hustoday later. No integration with Hustoday exists today, and none is claimed.
-
-## Data source
-
-Bingyan Open Platform (https://open.bingyan.net).
-
-- REST base URL: `https://open.bingyan.net/v1`
-- Authentication: Bearer token sent as `Authorization: Bearer $BINGYAN_API_KEY`
-
-The key is server-side only. It must never be committed to this repository or embedded in a client app. Copy `.env.example` to `.env` and fill in your own key locally.
+ASR runs on device (Apple on iOS 26, sherpa-onnx on Android). Translation runs
+on device first; the cloud is a consent-gated fallback through a local proxy.
+No raw audio is uploaded, and provider keys exist only in the server process.
+The MVP has no Hustoday or Bingyan integration; the pack export is the seam for
+a future one.
 
 ## Prerequisites
 
-- Node.js 18 or newer
-- npm
-- Git
-- Optional: the `bingyan` CLI, for discovering campus API capabilities:
+- Node.js 18 or newer and npm
+- For hardware runs: an Expo development build on a supported device
+  (iPhone 15 Pro or newer on iOS 26; Pixel 8/9 or Galaxy S24/S25 on Android 14+)
+- Optional: a local `.env` copied from `.env.example` for the proxy
 
-  ```sh
-  curl -fsSL https://open.bingyan.net/install.sh | sh
-  ```
+## Quick start
+
+```sh
+npm install
+npm run typecheck
+npm test
+npm run lint
+npm run export:check
+```
+
+Start the app and, in a second terminal, the companion proxy:
+
+```sh
+npm run start
+npm run server
+```
+
+The proxy serves health, translation, and study-pack endpoints. Its own tests
+run with `npm run server:test`.
+
+## Demo mode
+
+```sh
+EXPO_PUBLIC_MOCK_MODE=true npm run start
+```
+
+Open Demo and select Run replay. The replay uses local fixtures and the local
+extractive provider by default: no microphone, ASR, or network is required, and
+the DEMO badge stays on screen. The generated pack opens in the study-pack
+screen, where citations and export work the same way as for a live session.
 
 ## Project structure
 
@@ -43,34 +72,50 @@ The key is server-side only. It must never be committed to this repository or em
 ├── .env.example
 ├── .gitignore
 ├── README.md
+├── app.config.ts
+├── babel.config.js
+├── eslint.config.js
+├── expo-env.d.ts
+├── jest.config.js
+├── metro.config.js
 ├── package-lock.json
 ├── package.json
-├── tsconfig.json
 ├── product/
-│   └── README.md
-└── src/
-    ├── README.md
-    ├── bingyan/
-    │   ├── client.ts
-    │   └── types.ts
-    ├── config.ts
-    └── index.ts
+│   ├── README.md
+│   └── user-flow.md
+├── src/
+│   ├── __tests__/
+│   ├── app/
+│   ├── bingyan/
+│   ├── constants/
+│   ├── domain/
+│   ├── features/
+│   ├── server/
+│   ├── README.md
+│   ├── config.ts
+│   ├── env.ts
+│   └── index.ts
+└── tsconfig.json
 ```
 
-The optional submission artifacts (user flow and prototypes) do not exist yet.
+`node_modules/` and `dist/` are generated and omitted. `src/bingyan/` is an
+untouched scaffold for a future integration and is not used by the MVP.
 
-## Run and verify
+## Submission structure
 
-From the repository root:
+- [Product requirements](product/README.md) — problem, users, scope, processing
+  policy, hardware gates, decisions, success criteria.
+- [User flow](product/user-flow.md) — the end-to-end flow with degraded and
+  recovery branches, plus the screen map.
+- [Implementation notes](src/README.md) — architecture, data flow, local run,
+  environment variables, runbook, and the G0-G5 hardware checklist.
+- [Companion proxy](src/server/README.md) — endpoints, modes, errors, and
+  security notes.
 
-```sh
-npm install
-npm run typecheck
-```
+## Development build
 
-`npm run typecheck` runs `tsc --noEmit` against the strict settings in `tsconfig.json`.
-
-## Documentation
-
-- [Product requirements](product/README.md)
-- [Implementation notes](src/README.md)
+Recording, ASR, ML Kit translation, SQLite, and sharing are native modules and
+do not run in Expo Go. Use an Expo development build. `expo prebuild` and EAS
+builds are user-run on a machine with the Android and iOS toolchains; this
+repository does not run them from its scripts. The router shell and pure screens
+still bundle for `npm run export:check`.

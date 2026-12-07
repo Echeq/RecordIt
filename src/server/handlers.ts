@@ -1,0 +1,212 @@
+/**
+ * Pure request handlers.
+ *
+ * These functions contain no node:http import so Jest can exercise the whole
+ * request/response contract without sockets. All transport concerns (CORS,
+ * body limits, status mapping) live in main.ts.
+ */
+
+import { validateLecturePack, type LecturePackV1 } from "../domain/lecturepack";
+import {
+  ApiError,
+  errorBody,
+  validateStudyPackBody,
+  validateTranslateBody,
+  type StudyPackRequestBody,
+  type TranslateRequestBody,
+  type TranslationItem,
+} from "./contracts";
+import { stubStudyPack, stubTranslate } from "./stub";
+import type { Provider } from "./provider";
+
+/** Which provider implementation the handlers must use. */
+export type ServerMode = "stub" | "live";
+
+/** Injected handler dependencies. */
+export interface HandlerDeps {
+  readonly mode: ServerMode;
+  readonly provider: Provider;
+}
+
+/** A fully resolved HTTP result. */
+export interface HandlerResult {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+function failure(error: unknown): HandlerResult {
+  if (error instanceof ApiError) {
+    return { status: error.status, body: error.toBody() };
+  }
+  return {
+    status: 500,
+    body: errorBody("internal_error", "The server failed to process the request."),
+  };
+}
+
+function assertTranslations(
+  candidate: unknown,
+  input: TranslateRequestBody,
+): TranslationItem[] {
+  if (!Array.isArray(candidate)) {
+    throw new ApiError(
+      502,
+      "invalid_provider_response",
+      "The provider did not return a translations array.",
+    );
+  }
+  const byId = new Map<string, TranslationItem>();
+  for (const entry of candidate) {
+    if (typeof entry !== "object" || entry === null) {
+      throw new ApiError(
+        502,
+        "invalid_provider_response",
+        "A provider translation entry is not an object.",
+      );
+    }
+    const item = entry as {
+      id?: unknown;
+      text?: unknown;
+      lane?: unknown;
+      confidence?: unknown;
+    };
+    if (typeof item.id !== "string" || typeof item.text !== "string") {
+      throw new ApiError(
+        502,
+        "invalid_provider_response",
+        "A provider translation entry is missing id or text.",
+      );
+    }
+    if (item.lane !== undefined && item.lane !== "cloud") {
+      throw new ApiError(
+        502,
+        "invalid_provider_response",
+        "A provider translation entry has an unexpected lane.",
+      );
+    }
+    const confidence =
+      typeof item.confidence === "number" &&
+      item.confidence >= 0 &&
+      item.confidence <= 1
+        ? item.confidence
+        : 1;
+    byId.set(item.id, {
+      id: item.id,
+      text: item.text,
+      lane: "cloud",
+      confidence,
+    });
+  }
+  return input.segments.map((segment) => {
+    const match = byId.get(segment.id);
+    if (match === undefined) {
+      throw new ApiError(
+        502,
+        "invalid_provider_response",
+        `The provider omitted translation for segment ${segment.id}.`,
+      );
+    }
+    return match;
+  });
+}
+
+/** Handles POST /v1/translate. */
+export async function handleTranslate(
+  body: unknown,
+  deps: HandlerDeps,
+): Promise<HandlerResult> {
+  const parsed = validateTranslateBody(body);
+  if (!parsed.ok) {
+    return {
+      status: parsed.status,
+      body: errorBody(
+        parsed.code,
+        parsed.status === 403
+          ? "Cloud translation consent is required."
+          : "Invalid translate request body.",
+        parsed.errors,
+      ),
+    };
+  }
+
+  try {
+    const input = parsed.value;
+    const translations =
+      deps.mode === "stub"
+        ? stubTranslate(input)
+        : assertTranslations(await deps.provider.translate(input), input);
+    return { status: 200, body: { translations } };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Handles POST /v1/study-pack. */
+export async function handleStudyPack(
+  body: unknown,
+  deps: HandlerDeps,
+): Promise<HandlerResult> {
+  const parsed = validateStudyPackBody(body);
+  if (!parsed.ok) {
+    return {
+      status: parsed.status,
+      body: errorBody(
+        parsed.code,
+        parsed.status === 403
+          ? "Cloud summary consent is required."
+          : "Invalid study-pack request body.",
+        parsed.errors,
+      ),
+    };
+  }
+
+  try {
+    const input: StudyPackRequestBody = parsed.value;
+    const candidate: unknown =
+      deps.mode === "stub"
+        ? stubStudyPack(input)
+        : await deps.provider.studyPack(input);
+
+    const validation = validateLecturePack(candidate);
+    if (!validation.ok) {
+      throw new ApiError(
+        502,
+        "invalid_provider_response",
+        "The study pack failed schema validation.",
+        validation.errors,
+      );
+    }
+    const pack: LecturePackV1 = validation.value;
+
+    const segmentIds = new Set(input.segments.map((segment) => segment.id));
+    const citedEntries = [
+      ...pack.glossary,
+      ...pack.dates,
+      ...pack.flashcards,
+      ...pack.quiz,
+      ...pack.offTopic,
+    ];
+    for (const entry of citedEntries) {
+      if (entry.segmentIds.length === 0) {
+        throw new ApiError(
+          502,
+          "invalid_provider_response",
+          "The study pack contains a citation without segment ids.",
+        );
+      }
+      for (const id of entry.segmentIds) {
+        if (!segmentIds.has(id)) {
+          throw new ApiError(
+            502,
+            "invalid_provider_response",
+            `The study pack cites unknown segment ${id}.`,
+          );
+        }
+      }
+    }
+
+    return { status: 200, body: pack };
+  } catch (error) {
+    return failure(error);
+  }
+}

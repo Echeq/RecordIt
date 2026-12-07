@@ -1,0 +1,44 @@
+/**
+ * Public surface of the companion server for reuse by scripts and tests.
+ *
+ * Deliberately does not import main.ts, so importing this module never binds
+ * a port.
+ */
+
+export {
+  DEFAULT_OPENAI_BASE_URL,
+  DEFAULT_OPENAI_MODEL,
+  DEFAULT_PORT,
+  loadConfig,
+  type ServerConfig,
+  type ServerEnv,
+} from "./config";
+export {
+  handleStudyPack,
+  handleTranslate,
+  type HandlerDeps,
+  type HandlerResult,
+  type ServerMode,
+} from "./handlers";
+export {
+  ApiError,
+  containsForbiddenAudioField,
+  errorBody,
+  validateStudyPackBody,
+  validateTranslateBody,
+  type ApiErrorBody,
+  type StudyPackRequestBody,
+  type StudyPackSessionInput,
+  type StudyPackSegmentInput,
+  type TranslateRequestBody,
+  type TranslateSegmentInput,
+  type TranslationItem,
+} from "./contracts";
+export {
+  stubStudyPack,
+  stubTranslate,
+} from "./stub";
+export {
+  OpenAiProvider,
+  type Provider,
+} from "./provider";

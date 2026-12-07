@@ -1,0 +1,590 @@
+/**
+ * Wire contracts for the companion proxy API.
+ *
+ * Bodies are validated by hand so the server has no schema dependency and
+ * returns stable, machine-readable errors. Every validator rejects unknown
+ * fields, missing fields, empty segment arrays and any audio payload.
+ */
+
+import type { LecturePackV1 } from "../domain/lecturepack";
+
+/** Languages the proxy can translate into. */
+export type TargetLang = "en" | "es";
+
+/** One Chinese transcript segment sent for translation. */
+export interface TranslateSegmentInput {
+  readonly id: string;
+  readonly zh: string;
+}
+
+/** Request body for POST /v1/translate. */
+export interface TranslateRequestBody {
+  readonly targetLang: TargetLang;
+  readonly segments: readonly TranslateSegmentInput[];
+  readonly consent: { readonly cloudTranslation: true };
+}
+
+/** One translated segment returned by the proxy. */
+export interface TranslationItem {
+  readonly id: string;
+  readonly text: string;
+  readonly lane: "cloud";
+  readonly confidence: number;
+}
+
+/** Response body for POST /v1/translate. */
+export interface TranslateResponseBody {
+  readonly translations: readonly TranslationItem[];
+}
+
+/** Session header sent with a study-pack request. */
+export interface StudyPackSessionInput {
+  readonly id: string;
+  readonly title?: string;
+  readonly startedAt: number;
+  readonly endedAt: number;
+  readonly durationMs: number;
+  readonly platform: "ios" | "android";
+  readonly asrEngine: string;
+  readonly targetLanguage: TargetLang;
+}
+
+/** Transcript segment sent with a study-pack request. */
+export interface StudyPackSegmentInput {
+  readonly id: string;
+  readonly index: number;
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly zh: string;
+  readonly confidence: number;
+}
+
+/** Request body for POST /v1/study-pack. */
+export interface StudyPackRequestBody {
+  readonly session: StudyPackSessionInput;
+  readonly segments: readonly StudyPackSegmentInput[];
+  readonly consent: { readonly cloudSummary: true };
+}
+
+/** Response body for POST /v1/study-pack. */
+export type StudyPackResponseBody = LecturePackV1;
+
+/** Stable error envelope returned by every endpoint. */
+export interface ApiErrorBody {
+  readonly error: {
+    readonly code: string;
+    readonly message: string;
+    readonly details?: readonly string[];
+  };
+}
+
+/** A typed API failure that handlers map straight onto a response. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details: readonly string[] | undefined;
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: readonly string[],
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+
+  toBody(): ApiErrorBody {
+    return {
+      error: {
+        code: this.code,
+        message: this.message,
+        ...(this.details !== undefined ? { details: this.details } : {}),
+      },
+    };
+  }
+}
+
+/** Builds an error envelope without constructing an ApiError. */
+export function errorBody(
+  code: string,
+  message: string,
+  details?: readonly string[],
+): ApiErrorBody {
+  return {
+    error: {
+      code,
+      message,
+      ...(details !== undefined ? { details } : {}),
+    },
+  };
+}
+
+/** Parsed value or a rejection with the status the handler must return. */
+export type ParsedBody<T> =
+  | { readonly ok: true; readonly value: T }
+  | {
+      readonly ok: false;
+      readonly status: 400 | 403;
+      readonly code: string;
+      readonly errors: readonly string[];
+    };
+
+type Obj = Record<string, unknown>;
+
+function isPlainObject(value: unknown): value is Obj {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function pathOf(base: string, key: string | number): string {
+  if (typeof key === "number") {
+    return `${base}[${key}]`;
+  }
+  return base.length === 0 ? key : `${base}.${key}`;
+}
+
+function rejectUnknown(
+  obj: Obj,
+  base: string,
+  required: readonly string[],
+  optional: readonly string[],
+  errors: string[],
+): void {
+  for (const key of required) {
+    if (!Object.prototype.hasOwnProperty.call(obj, key)) {
+      errors.push(`${pathOf(base, key)}: missing required field`);
+    }
+  }
+  for (const key of Object.keys(obj)) {
+    if (!required.includes(key) && !optional.includes(key)) {
+      errors.push(`${pathOf(base, key)}: unknown field`);
+    }
+  }
+}
+
+function readString(
+  obj: Obj,
+  key: string,
+  base: string,
+  errors: string[],
+  optional = false,
+): string | undefined {
+  const value = obj[key];
+  const path = pathOf(base, key);
+  if (value === undefined) {
+    if (!optional) {
+      errors.push(`${path}: missing required field`);
+    }
+    return undefined;
+  }
+  if (typeof value !== "string") {
+    errors.push(`${path}: expected string`);
+    return undefined;
+  }
+  if (value.trim().length === 0) {
+    errors.push(`${path}: must not be empty`);
+    return undefined;
+  }
+  return value;
+}
+
+function readNumber(
+  obj: Obj,
+  key: string,
+  base: string,
+  errors: string[],
+): number | undefined {
+  const value = obj[key];
+  const path = pathOf(base, key);
+  if (value === undefined) {
+    errors.push(`${path}: missing required field`);
+    return undefined;
+  }
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    errors.push(`${path}: expected finite number`);
+    return undefined;
+  }
+  return value;
+}
+
+function readInteger(
+  obj: Obj,
+  key: string,
+  base: string,
+  errors: string[],
+): number | undefined {
+  const value = readNumber(obj, key, base, errors);
+  if (value !== undefined && !Number.isInteger(value)) {
+    errors.push(`${pathOf(base, key)}: expected integer`);
+    return undefined;
+  }
+  return value;
+}
+
+function readUnitInterval(
+  obj: Obj,
+  key: string,
+  base: string,
+  errors: string[],
+): number | undefined {
+  const value = readNumber(obj, key, base, errors);
+  if (value !== undefined && (value < 0 || value > 1)) {
+    errors.push(`${pathOf(base, key)}: expected a number between 0 and 1`);
+    return undefined;
+  }
+  return value;
+}
+
+function readEnum<T extends string>(
+  obj: Obj,
+  key: string,
+  base: string,
+  allowed: readonly T[],
+  errors: string[],
+): T | undefined {
+  const value = obj[key];
+  const path = pathOf(base, key);
+  if (value === undefined) {
+    errors.push(`${path}: missing required field`);
+    return undefined;
+  }
+  if (typeof value !== "string" || !allowed.includes(value as T)) {
+    errors.push(`${path}: expected one of ${allowed.join(", ")}`);
+    return undefined;
+  }
+  return value as T;
+}
+
+function readArray(
+  obj: Obj,
+  key: string,
+  base: string,
+  errors: string[],
+): unknown[] | undefined {
+  const value = obj[key];
+  const path = pathOf(base, key);
+  if (value === undefined) {
+    errors.push(`${path}: missing required field`);
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    errors.push(`${path}: expected array`);
+    return undefined;
+  }
+  return value;
+}
+
+function readConsent(
+  value: unknown,
+  key: string,
+  errors: string[],
+): "granted" | "denied" | "invalid" {
+  if (value === undefined) {
+    return "denied";
+  }
+  if (!isPlainObject(value)) {
+    errors.push("consent: expected object");
+    return "invalid";
+  }
+  rejectUnknown(value, "consent", [key], [], errors);
+  const flag = value[key];
+  if (flag === undefined) {
+    return "denied";
+  }
+  if (typeof flag !== "boolean") {
+    errors.push(`consent.${key}: expected boolean`);
+    return "invalid";
+  }
+  return flag ? "granted" : "denied";
+}
+
+/**
+ * Returns true when any object in the payload has an audio or PCM field.
+ * Raw audio must never reach this proxy.
+ */
+export function containsForbiddenAudioField(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some((item) => containsForbiddenAudioField(item));
+  }
+  if (isPlainObject(value)) {
+    for (const [key, nested] of Object.entries(value)) {
+      const lower = key.toLowerCase();
+      if (lower === "audio" || lower === "pcm") {
+        return true;
+      }
+      if (containsForbiddenAudioField(nested)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function fail(
+  status: 400 | 403,
+  code: string,
+  errors: readonly string[],
+): ParsedBody<never> {
+  return { ok: false, status, code, errors };
+}
+
+/** Validates a POST /v1/translate body. */
+export function validateTranslateBody(
+  body: unknown,
+): ParsedBody<TranslateRequestBody> {
+  if (containsForbiddenAudioField(body)) {
+    return fail(400, "audio_not_allowed", [
+      "audio: raw audio payloads are not accepted by this endpoint",
+    ]);
+  }
+  if (!isPlainObject(body)) {
+    return fail(400, "validation_error", ["body: expected object"]);
+  }
+
+  const errors: string[] = [];
+  rejectUnknown(
+    body,
+    "",
+    ["targetLang", "segments"],
+    ["consent"],
+    errors,
+  );
+
+  const targetLang = readEnum(
+    body,
+    "targetLang",
+    "",
+    ["en", "es"] as const,
+    errors,
+  );
+
+  const rawSegments = readArray(body, "segments", "", errors);
+  const segments: TranslateSegmentInput[] = [];
+  if (rawSegments !== undefined) {
+    if (rawSegments.length === 0) {
+      errors.push("segments: must contain at least one segment");
+    }
+    rawSegments.forEach((entry, index) => {
+      const base = pathOf("segments", index);
+      if (!isPlainObject(entry)) {
+        errors.push(`${base}: expected object`);
+        return;
+      }
+      rejectUnknown(entry, base, ["id", "zh"], [], errors);
+      const id = readString(entry, "id", base, errors);
+      const zh = readString(entry, "zh", base, errors);
+      if (id !== undefined && zh !== undefined) {
+        segments.push({ id, zh });
+      }
+    });
+  }
+
+  const consentState = readConsent(body.consent, "cloudTranslation", errors);
+  if (errors.length > 0) {
+    return fail(400, "validation_error", errors);
+  }
+  if (consentState !== "granted") {
+    return fail(403, "consent_required", [
+      "consent.cloudTranslation: cloud translation consent is required",
+    ]);
+  }
+  if (targetLang === undefined) {
+    return fail(400, "validation_error", ["targetLang: missing"]);
+  }
+
+  return {
+    ok: true,
+    value: {
+      targetLang,
+      segments,
+      consent: { cloudTranslation: true },
+    },
+  };
+}
+
+function readSession(
+  value: unknown,
+  errors: string[],
+): StudyPackSessionInput | undefined {
+  if (value === undefined) {
+    errors.push("session: missing required field");
+    return undefined;
+  }
+  if (!isPlainObject(value)) {
+    errors.push("session: expected object");
+    return undefined;
+  }
+  rejectUnknown(
+    value,
+    "session",
+    [
+      "id",
+      "startedAt",
+      "endedAt",
+      "durationMs",
+      "platform",
+      "asrEngine",
+      "targetLanguage",
+    ],
+    ["title"],
+    errors,
+  );
+  const id = readString(value, "id", "session", errors);
+  const title = readString(value, "title", "session", errors, true);
+  const startedAt = readNumber(value, "startedAt", "session", errors);
+  const endedAt = readNumber(value, "endedAt", "session", errors);
+  const durationMs = readNumber(value, "durationMs", "session", errors);
+  const platform = readEnum(
+    value,
+    "platform",
+    "session",
+    ["ios", "android"] as const,
+    errors,
+  );
+  const asrEngine = readString(value, "asrEngine", "session", errors);
+  const targetLanguage = readEnum(
+    value,
+    "targetLanguage",
+    "session",
+    ["en", "es"] as const,
+    errors,
+  );
+
+  if (
+    startedAt !== undefined &&
+    endedAt !== undefined &&
+    endedAt < startedAt
+  ) {
+    errors.push("session.endedAt: must not be before startedAt");
+  }
+
+  if (
+    id === undefined ||
+    startedAt === undefined ||
+    endedAt === undefined ||
+    durationMs === undefined ||
+    platform === undefined ||
+    asrEngine === undefined ||
+    targetLanguage === undefined
+  ) {
+    return undefined;
+  }
+
+  return {
+    id,
+    ...(title !== undefined ? { title } : {}),
+    startedAt,
+    endedAt,
+    durationMs,
+    platform,
+    asrEngine,
+    targetLanguage,
+  };
+}
+
+/** Validates a POST /v1/study-pack body. */
+export function validateStudyPackBody(
+  body: unknown,
+): ParsedBody<StudyPackRequestBody> {
+  if (containsForbiddenAudioField(body)) {
+    return fail(400, "audio_not_allowed", [
+      "audio: raw audio payloads are not accepted by this endpoint",
+    ]);
+  }
+  if (!isPlainObject(body)) {
+    return fail(400, "validation_error", ["body: expected object"]);
+  }
+
+  const errors: string[] = [];
+  rejectUnknown(body, "", ["session", "segments"], ["consent"], errors);
+
+  const session = readSession(body.session, errors);
+
+  const rawSegments = readArray(body, "segments", "", errors);
+  const segments: StudyPackSegmentInput[] = [];
+  if (rawSegments !== undefined) {
+    if (rawSegments.length === 0) {
+      errors.push("segments: must contain at least one segment");
+    }
+    rawSegments.forEach((entry, index) => {
+      const base = pathOf("segments", index);
+      if (!isPlainObject(entry)) {
+        errors.push(`${base}: expected object`);
+        return;
+      }
+      rejectUnknown(
+        entry,
+        base,
+        ["id", "index", "startMs", "endMs", "zh", "confidence"],
+        [],
+        errors,
+      );
+      const id = readString(entry, "id", base, errors);
+      const segmentIndex = readInteger(entry, "index", base, errors);
+      const startMs = readNumber(entry, "startMs", base, errors);
+      const endMs = readNumber(entry, "endMs", base, errors);
+      const zh = readString(entry, "zh", base, errors);
+      const confidence = readUnitInterval(
+        entry,
+        "confidence",
+        base,
+        errors,
+      );
+      if (
+        startMs !== undefined &&
+        endMs !== undefined &&
+        endMs < startMs
+      ) {
+        errors.push(`${base}.endMs: must not be before startMs`);
+      }
+      if (
+        segmentIndex !== undefined &&
+        segmentIndex < 0
+      ) {
+        errors.push(`${base}.index: must not be negative`);
+      }
+      if (
+        id !== undefined &&
+        segmentIndex !== undefined &&
+        startMs !== undefined &&
+        endMs !== undefined &&
+        zh !== undefined &&
+        confidence !== undefined
+      ) {
+        segments.push({
+          id,
+          index: segmentIndex,
+          startMs,
+          endMs,
+          zh,
+          confidence,
+        });
+      }
+    });
+  }
+
+  const consentState = readConsent(body.consent, "cloudSummary", errors);
+  if (errors.length > 0) {
+    return fail(400, "validation_error", errors);
+  }
+  if (consentState !== "granted") {
+    return fail(403, "consent_required", [
+      "consent.cloudSummary: cloud summary consent is required",
+    ]);
+  }
+  if (session === undefined) {
+    return fail(400, "validation_error", ["session: invalid"]);
+  }
+
+  return {
+    ok: true,
+    value: {
+      session,
+      segments,
+      consent: { cloudSummary: true },
+    },
+  };
+}

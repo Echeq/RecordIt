@@ -1,0 +1,98 @@
+/**
+ * Dependency-injection ports for the live-session hook.
+ *
+ * The hook never imports a native module. `default-deps.ts` builds these ports
+ * from the recorder, ASR and translation features (or from deterministic mocks
+ * when `EXPO_PUBLIC_MOCK_MODE=true`).
+ */
+
+import type { RawSegment } from "@/features/asr";
+import type {
+  PcmChunk,
+  RecorderEvent,
+  RecorderStatus,
+} from "@/features/recorder";
+import type {
+  TargetLang,
+  TranslationLane,
+  TranslationMode,
+  TranslationResult,
+  TranslationStatus,
+} from "@/features/translation";
+import type { ConsentScope, Segment } from "@/domain/types";
+
+/** Read-only snapshot the hook needs from the recorder service. */
+export interface RecorderSnapshot {
+  readonly status: RecorderStatus;
+  readonly elapsedMs: number;
+  readonly sessionId?: string;
+  readonly error?: string;
+}
+
+/** Structural subset of the recorder service used by the hook. */
+export interface RecorderLike {
+  getState(): RecorderSnapshot;
+  subscribe(listener: (event: RecorderEvent) => void): () => void;
+  start(sessionId: string): Promise<boolean>;
+  pause(): Promise<void>;
+  resume(): Promise<void>;
+  stop(): Promise<void>;
+  deleteSession(sessionId: string): Promise<void>;
+}
+
+/** Structural subset of the translation coordinator used by the hook. */
+export interface TranslatorLike {
+  translateSegment(
+    segment: Segment,
+    lang: TargetLang,
+  ): Promise<TranslationResult>;
+  getStatus(): TranslationStatus;
+  subscribe(listener: (status: TranslationStatus) => void): () => void;
+}
+
+/** Structural subset of the observable language store. */
+export interface LanguageStoreLike {
+  get(): TargetLang;
+  toggle(): TargetLang;
+  set(lang: TargetLang): TargetLang;
+  subscribe(listener: (lang: TargetLang) => void): () => void;
+}
+
+/** Stream of raw Chinese segments produced by the ASR adapter. */
+export interface TranscriptFeed {
+  subscribe(listener: (segment: RawSegment) => void): () => void;
+  start(sessionId: string): Promise<void>;
+  stop(): Promise<void>;
+  /** Feeds one recorder chunk to the ASR adapter. */
+  push(chunk: PcmChunk): void;
+}
+
+/** Persists the consent decision before the recorder is allowed to arm. */
+export interface ConsentPort {
+  grant(input: {
+    readonly sessionId: string;
+    readonly scopes: readonly ConsentScope[];
+    readonly granted: boolean;
+    readonly at: number;
+  }): Promise<void>;
+}
+
+/** Every dependency the live-session hook composes. */
+export interface LiveSessionDeps {
+  readonly recorder: RecorderLike;
+  readonly transcript: TranscriptFeed;
+  readonly translator: TranslatorLike;
+  readonly language: LanguageStoreLike;
+  readonly consent: ConsentPort;
+  readonly now?: () => number;
+  readonly sessionId?: string;
+  /** Human-readable ASR engine label for the header. */
+  readonly asrLabel?: string;
+  /** Optional connectivity probe; used to surface the offline state. */
+  readonly online?: () => boolean;
+  /** Optional forwarder for translation-mode changes. */
+  readonly setTranslationMode?: (mode: TranslationMode) => void;
+}
+
+/** Lane label helper re-exported for the view layer. */
+export type { TranslationLane };

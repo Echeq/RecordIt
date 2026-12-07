@@ -1,0 +1,261 @@
+/**
+ * Live provider: an OpenAI-compatible chat completion endpoint.
+ *
+ * The provider owns the API key and never exposes it to callers. Output is
+ * forced to JSON and validated with the shared LecturePack validator; any
+ * malformed response becomes a typed 502 instead of crashing the server.
+ */
+
+import { validateLecturePack, type LecturePackV1 } from "../domain/lecturepack";
+import type { ServerConfig } from "./config";
+import {
+  ApiError,
+  type StudyPackRequestBody,
+  type TranslateRequestBody,
+  type TranslationItem,
+} from "./contracts";
+
+/** Provider abstraction used by handlers so tests can inject a fake. */
+export interface Provider {
+  translate(input: TranslateRequestBody): Promise<TranslationItem[]>;
+  studyPack(input: StudyPackRequestBody): Promise<LecturePackV1>;
+}
+
+interface ChatCompletionChoice {
+  readonly message?: { readonly content?: unknown };
+}
+
+interface ChatCompletionResponse {
+  readonly choices?: readonly ChatCompletionChoice[];
+}
+
+const TRANSLATE_SYSTEM_PROMPT = [
+  "You are a professional Chinese to target-language translator for lecture transcripts.",
+  "Translate each Chinese segment faithfully and return only JSON.",
+  'The JSON shape is {"translations":[{"id":"<segment id>","text":"<translation>","confidence":<0..1>}]}.',
+  "Return exactly one entry per input segment, preserving the input ids and order.",
+  "Do not add commentary, explanations or extra keys.",
+].join(" ");
+
+const STUDY_PACK_SYSTEM_PROMPT = [
+  "You are a study-pack generator for Chinese lecture transcripts.",
+  "Return only one JSON object matching LecturePack JSON v1 exactly.",
+  'Top-level keys: "schemaVersion" (always "LecturePack JSON v1"), "session", "summary", "glossary", "dates", "flashcards", "quiz", "offTopic", "provenance".',
+  '"session" must copy the provided session and add "sourceLanguage":"zh".',
+  '"summary" has "text" and 3-5 "keyPoints".',
+  '"glossary" has 5 entries with "term","zh","en", optional "es", and non-empty "segmentIds".',
+  '"dates" has 0-2 entries with "label","value","kind" ("exam"|"deadline"|"other") and non-empty "segmentIds".',
+  '"flashcards" has exactly 12 entries with "id","front","back" and non-empty "segmentIds".',
+  '"quiz" has exactly 5 entries with "id","question","options" (exactly 4 strings), "answerIndex" (0-3) and non-empty "segmentIds".',
+  '"offTopic" has 0-1 entries with "id","text" and non-empty "segmentIds".',
+  '"provenance" is {"generator":"cloud","model":"<model name>","generatedAt":<epoch ms>}.',
+  "Every segmentIds value must reference ids that exist in the provided segments.",
+  "Do not add commentary or extra keys.",
+].join(" ");
+
+function extractContent(payload: unknown): string {
+  if (typeof payload !== "object" || payload === null) {
+    throw new ApiError(
+      502,
+      "invalid_provider_response",
+      "The provider returned a non-object response.",
+    );
+  }
+  const choices = (payload as ChatCompletionResponse).choices;
+  if (!Array.isArray(choices) || choices.length === 0) {
+    throw new ApiError(
+      502,
+      "invalid_provider_response",
+      "The provider returned no completion choices.",
+    );
+  }
+  const content = choices[0].message?.content;
+  if (typeof content !== "string" || content.trim().length === 0) {
+    throw new ApiError(
+      502,
+      "invalid_provider_response",
+      "The provider returned empty completion content.",
+    );
+  }
+  return content;
+}
+
+function parseJsonContent(content: string): unknown {
+  try {
+    return JSON.parse(content);
+  } catch {
+    throw new ApiError(
+      502,
+      "invalid_provider_response",
+      "The provider returned content that is not valid JSON.",
+    );
+  }
+}
+
+/** Live OpenAI-compatible provider. */
+export class OpenAiProvider implements Provider {
+  private readonly config: ServerConfig;
+
+  constructor(config: ServerConfig) {
+    this.config = config;
+  }
+
+  private async complete(
+    system: string,
+    user: string,
+    maxTokens: number,
+  ): Promise<unknown> {
+    const apiKey = this.config.openaiApiKey;
+    if (apiKey === undefined) {
+      throw new ApiError(
+        500,
+        "provider_not_configured",
+        "The live provider is not configured with a server-side key.",
+      );
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`${this.config.openaiBaseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: this.config.openaiModel,
+          temperature: 0,
+          max_tokens: maxTokens,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: user },
+          ],
+        }),
+      });
+    } catch {
+      throw new ApiError(
+        502,
+        "provider_unavailable",
+        "The translation provider could not be reached.",
+      );
+    }
+
+    if (!response.ok) {
+      throw new ApiError(
+        502,
+        "provider_error",
+        `The translation provider returned HTTP ${response.status}.`,
+      );
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new ApiError(
+        502,
+        "invalid_provider_response",
+        "The provider returned a response that is not valid JSON.",
+      );
+    }
+
+    return parseJsonContent(extractContent(payload));
+  }
+
+  async translate(input: TranslateRequestBody): Promise<TranslationItem[]> {
+    const content = await this.complete(
+      TRANSLATE_SYSTEM_PROMPT,
+      JSON.stringify({
+        targetLang: input.targetLang,
+        segments: input.segments,
+      }),
+      2000,
+    );
+
+    if (
+      typeof content !== "object" ||
+      content === null ||
+      !Array.isArray((content as { translations?: unknown }).translations)
+    ) {
+      throw new ApiError(
+        502,
+        "invalid_provider_response",
+        "The provider translation payload has no translations array.",
+      );
+    }
+
+    const raw = (content as { translations: unknown[] }).translations;
+    const byId = new Map<string, TranslationItem>();
+    for (const entry of raw) {
+      if (typeof entry !== "object" || entry === null) {
+        throw new ApiError(
+          502,
+          "invalid_provider_response",
+          "A provider translation entry is not an object.",
+        );
+      }
+      const candidate = entry as {
+        id?: unknown;
+        text?: unknown;
+        confidence?: unknown;
+      };
+      if (typeof candidate.id !== "string" || typeof candidate.text !== "string") {
+        throw new ApiError(
+          502,
+          "invalid_provider_response",
+          "A provider translation entry is missing id or text.",
+        );
+      }
+      const confidence =
+        typeof candidate.confidence === "number" &&
+        candidate.confidence >= 0 &&
+        candidate.confidence <= 1
+          ? candidate.confidence
+          : 1;
+      byId.set(candidate.id, {
+        id: candidate.id,
+        text: candidate.text,
+        lane: "cloud",
+        confidence,
+      });
+    }
+
+    const translations = input.segments.map((segment) => {
+      const match = byId.get(segment.id);
+      if (match === undefined) {
+        throw new ApiError(
+          502,
+          "invalid_provider_response",
+          `The provider omitted translation for segment ${segment.id}.`,
+        );
+      }
+      return match;
+    });
+
+    return translations;
+  }
+
+  async studyPack(input: StudyPackRequestBody): Promise<LecturePackV1> {
+    const content = await this.complete(
+      STUDY_PACK_SYSTEM_PROMPT,
+      JSON.stringify({
+        session: input.session,
+        segments: input.segments,
+        model: this.config.openaiModel,
+      }),
+      4000,
+    );
+
+    const validation = validateLecturePack(content);
+    if (!validation.ok) {
+      throw new ApiError(
+        502,
+        "invalid_provider_response",
+        "The provider study pack failed schema validation.",
+        validation.errors,
+      );
+    }
+    return validation.value;
+  }
+}

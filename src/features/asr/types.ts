@@ -1,0 +1,68 @@
+/**
+ * ASR feature types.
+ *
+ * The ASR layer is deliberately hardware-agnostic: every adapter implements
+ * `AsrAdapter` and is selected at runtime by `selector.ts`. Only the adapter
+ * modules import native packages, and they do so lazily so unit tests can run
+ * in Node without a device.
+ */
+
+import type { PcmChunk } from "../recorder/types";
+
+/** Where transcript text came from. Mirrors the domain `SegmentSource` subset. */
+export type AsrSource = "on_device" | "mock";
+
+/** Concrete adapter implementation chosen by the selector. */
+export type AsrKind =
+  | "mock"
+  | "ios26"
+  | "iosLegacy"
+  | "androidSherpa"
+  | "unsupported";
+
+/** Static capabilities advertised by an adapter. */
+export interface AsrCapabilities {
+  readonly interim: boolean;
+  readonly continuous: boolean;
+  readonly onDevice: boolean;
+  readonly language: "zh";
+}
+
+/** One recognition result before domain finalization. */
+export interface RawSegment {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly text: string;
+  readonly confidence: number;
+  readonly isFinal: boolean;
+}
+
+/** Callbacks supplied by the consumer when an adapter starts. */
+export interface AsrStartOptions {
+  readonly sessionId: string;
+  readonly language: "zh";
+  readonly onPartial: (segment: RawSegment) => void;
+  readonly onFinal: (segment: RawSegment) => void;
+  readonly onError: (error: Error) => void;
+}
+
+/** Common contract for every ASR engine. */
+export interface AsrAdapter {
+  readonly name: string;
+  readonly source: AsrSource;
+  capabilities(): AsrCapabilities;
+  start(options: AsrStartOptions): Promise<void>;
+  push(chunk: PcmChunk): Promise<void> | void;
+  stop(): Promise<void>;
+  dispose(): void;
+}
+
+/** Result of the platform/OS based selector. */
+export interface AsrSelection {
+  readonly kind: AsrKind;
+  readonly supported: boolean;
+  readonly source: AsrSource | null;
+  /** `null` when the platform is unsupported (the selector never throws). */
+  readonly adapter: AsrAdapter | null;
+  readonly reason: string;
+}

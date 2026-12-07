@@ -3,11 +3,23 @@ node_modules/
 
 # Build output
 dist/
+web-build/
+
+# Expo generated files
+.expo/
+.expo-shared/
 
 # Local environment files (keep .env.example tracked)
 .env
 .env.*
 !.env.example
+
+# Signing credentials
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
 
 # OS and editor files
 .DS_Store
