@@ -59,6 +59,20 @@ the development client with `npx expo prebuild` and `npx expo run:ios` /
 `npx expo run:android` (or an EAS build). A Metro reload does not apply native
 changes, and Expo Go is unsupported.
 
+## Development workflow
+
+Use `scripts/dev.sh` to run the Expo dev server and the companion proxy
+together, with PID files, logs, and health checks:
+
+```sh
+./scripts/dev.sh up --mock
+./scripts/dev.sh status
+./scripts/dev.sh down
+```
+
+See [scripts/README.md](scripts/README.md) for commands, ports, examples, and
+safety notes.
+
 ## Demo mode
 
 ```sh
