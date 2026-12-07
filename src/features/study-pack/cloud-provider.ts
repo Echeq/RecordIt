@@ -45,7 +45,8 @@ interface ProxySession {
   readonly durationMs: number;
   readonly platform: "ios" | "android";
   readonly asrEngine: string;
-  readonly targetLanguage: "en" | "es";
+  readonly sourceLanguage: "zh" | "en";
+  readonly targetLanguage: "en" | "es" | "zh";
 }
 
 interface ProxyRequestBody {
@@ -79,6 +80,7 @@ function buildSession(session: Session, ctx: ProviderContext): ProxySession {
     durationMs,
     platform: session.platform,
     asrEngine: session.asrEngine,
+    sourceLanguage: ctx.sourceLanguage ?? "zh",
     targetLanguage: ctx.targetLanguage,
   };
 }

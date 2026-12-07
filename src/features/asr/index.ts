@@ -4,6 +4,7 @@ export type {
   AsrAdapter,
   AsrCapabilities,
   AsrKind,
+  AsrLanguage,
   AsrSelection,
   AsrSource,
   AsrStartOptions,

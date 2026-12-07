@@ -5,9 +5,11 @@
  * marketing pages never load them. Mock mode is fully deterministic.
  */
 
-import type { RawSegment } from "@/features/asr";
+import type { AsrLanguage, RawSegment } from "@/features/asr";
 import type { PcmChunk } from "@/features/recorder";
-import type { TranslationMode } from "@/features/translation";
+import type { LanguagePair } from "@/features/recordit/pairs";
+import { pairSource, pairTarget } from "@/features/recordit/pairs";
+import type { TargetLang, TranslationMode } from "@/features/translation";
 
 import { createMockLiveDeps } from "./mock-deps";
 import type { LiveSessionDeps, TranscriptFeed } from "./ports";
@@ -15,17 +17,34 @@ import type { LiveSessionDeps, TranscriptFeed } from "./ports";
 const TODO_HARDWARE_NOTE =
   "Native recorder, ASR and translation are imported lazily here.";
 
-let cached: Promise<LiveSessionDeps> | null = null;
+const cached = new Map<string, Promise<LiveSessionDeps>>();
 
 function isMockMode(): boolean {
   return process.env.EXPO_PUBLIC_MOCK_MODE === "true";
+}
+
+/** Source language code for a pair, e.g. "zh" for "Chinese". */
+function sourceCode(pair: LanguagePair): AsrLanguage {
+  return pairSource(pair) === "English" ? "en" : "zh";
+}
+
+/** Target language code for a pair, e.g. "es" for "Spanish". */
+function targetCode(pair: LanguagePair): TargetLang {
+  const target = pairTarget(pair);
+  if (target === "Spanish") {
+    return "es";
+  }
+  if (target === "Chinese") {
+    return "zh";
+  }
+  return "en";
 }
 
 function createTranscriptFeed(
   adapter: {
     start(options: {
       sessionId: string;
-      language: "zh";
+      language?: AsrLanguage;
       onPartial: (segment: RawSegment) => void;
       onFinal: (segment: RawSegment) => void;
       onError: (error: Error) => void;
@@ -34,6 +53,7 @@ function createTranscriptFeed(
     stop(): Promise<void>;
   } | null,
   reason: string,
+  source: AsrLanguage,
 ): TranscriptFeed {
   const listeners = new Set<(segment: RawSegment) => void>();
   const emit = (segment: RawSegment): void => {
@@ -55,7 +75,7 @@ function createTranscriptFeed(
       }
       await adapter.start({
         sessionId,
-        language: "zh",
+        language: source,
         onPartial: emit,
         onFinal: emit,
         onError: () => {
@@ -75,7 +95,10 @@ function createTranscriptFeed(
   };
 }
 
-async function buildRealDeps(): Promise<LiveSessionDeps> {
+async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
+  const source = sourceCode(pair);
+  const target = targetCode(pair);
+
   const [
     recorderFeature,
     asrFeature,
@@ -110,7 +133,7 @@ async function buildRealDeps(): Promise<LiveSessionDeps> {
   }
 
   const selection = asrFeature.selectAsrForDevice(false);
-  const transcript = createTranscriptFeed(selection.adapter, selection.reason);
+  const transcript = createTranscriptFeed(selection.adapter, selection.reason, source);
 
   let journal: string | null = null;
 
@@ -178,13 +201,14 @@ async function buildRealDeps(): Promise<LiveSessionDeps> {
     },
     mode: () => modeRef.current,
     online: () => true,
+    sourceLanguage: source,
   });
 
   return {
     recorder,
     transcript,
     translator,
-    language: translationFeature.createLanguageState("en"),
+    language: translationFeature.createLanguageState(target),
     consent: {
       async grant({ sessionId, scopes, granted, at }) {
         await repos.consents.createConsent({
@@ -200,8 +224,8 @@ async function buildRealDeps(): Promise<LiveSessionDeps> {
     now: () => Date.now(),
     sessionId: `session-${Date.now().toString(36)}`,
     asrLabel: selection.supported
-      ? `On-device Chinese ASR (${selection.kind})`
-      : "Chinese ASR unavailable",
+      ? `${source.toUpperCase()} → ${target.toUpperCase()} on-device ASR (${selection.kind})`
+      : `${source.toUpperCase()} → ${target.toUpperCase()} ASR unavailable`,
     online: () => true,
     setTranslationMode(mode) {
       modeRef.current = mode;
@@ -210,21 +234,27 @@ async function buildRealDeps(): Promise<LiveSessionDeps> {
 }
 
 /**
- * Loads the live-session dependencies once per process.
+ * Loads the live-session dependencies once per pair per process.
  *
  * Set `EXPO_PUBLIC_MOCK_MODE=true` to run the deterministic demo pipeline.
  */
-export function createLiveSessionDeps(): Promise<LiveSessionDeps> {
-  if (cached === null) {
-    const pending = isMockMode()
-      ? Promise.resolve(createMockLiveDeps())
-      : buildRealDeps();
-    cached = pending.catch((error: unknown) => {
-      cached = null;
-      throw error;
-    });
+export function createLiveSessionDeps(
+  pair: LanguagePair = "zh-es",
+): Promise<LiveSessionDeps> {
+  const cachedDeps = cached.get(pair);
+  if (cachedDeps !== undefined) {
+    return cachedDeps;
   }
-  return cached;
+
+  const pending = isMockMode()
+    ? Promise.resolve(createMockLiveDeps(pair))
+    : buildRealDeps(pair);
+  const tracked = pending.catch((error: unknown) => {
+    cached.delete(pair);
+    throw error;
+  });
+  cached.set(pair, tracked);
+  return tracked;
 }
 
 /** Exposed for screens/tests that need to know which pipeline is active. */

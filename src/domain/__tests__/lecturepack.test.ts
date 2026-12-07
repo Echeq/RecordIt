@@ -46,6 +46,25 @@ describe("LecturePack JSON v1", () => {
     }
   });
 
+  it("accepts sourceLanguage en and targetLanguage zh", () => {
+    const value = cloneValue();
+    const session = objectSection(value, "session");
+    session.sourceLanguage = "en";
+    session.targetLanguage = "zh";
+    const result = validateLecturePack(value);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.session.sourceLanguage).toBe("en");
+      expect(result.value.session.targetLanguage).toBe("zh");
+    }
+  });
+
+  it("accepts a pack that omits the optional sourceLanguage", () => {
+    const value = cloneValue();
+    delete objectSection(value, "session").sourceLanguage;
+    expect(validateLecturePack(value).ok).toBe(true);
+  });
+
   it("rejects a schema version mismatch", () => {
     const value = cloneValue();
     value.schemaVersion = "LecturePack JSON v0";

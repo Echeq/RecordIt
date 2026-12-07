@@ -63,10 +63,10 @@ function navigateToTab(key: TabKey): void {
       router.push("/");
       break;
     case "notes":
-      router.push("/study");
+      router.push("/notes");
       break;
     case "tools":
-      router.push("/demo");
+      router.push("/tools");
       break;
     case "me":
       router.push("/me");

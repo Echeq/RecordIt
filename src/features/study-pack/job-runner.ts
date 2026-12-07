@@ -219,6 +219,7 @@ export async function runStudyPackJob(
   const ctx: ProviderContext = {
     session,
     language: "zh",
+    sourceLanguage: session.sourceLanguage ?? "zh",
     targetLanguage: session.targetLanguage,
   };
 

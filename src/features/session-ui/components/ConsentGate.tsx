@@ -97,9 +97,10 @@ export function ConsentGate({
       </View>
 
       <Text style={styles.body}>
-        Everyone in the room must agree to be recorded. Recording and
-        transcription stay on this device. Cloud translation and cloud summary
-        are optional and only send transcript text.
+        Record a Chinese or English lecture. Everyone in the room must agree to
+        be recorded. Recording and transcription stay on this device. Cloud
+        translation and cloud summary are optional and only send transcript
+        text.
       </Text>
 
       <View style={styles.lanes}>
@@ -136,7 +137,7 @@ export function ConsentGate({
         <CheckboxRow
           testID="consent-transcribe"
           label="Transcribe the lecture"
-          description="Chinese speech is turned into text by the on-device speech model."
+          description="Chinese or English speech is turned into text by the on-device speech model."
           required
           checked={transcribe}
           onToggle={() => setTranscribe((value) => !value)}

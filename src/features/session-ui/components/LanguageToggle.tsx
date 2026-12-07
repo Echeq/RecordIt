@@ -26,6 +26,26 @@ export function LanguageToggle({
   onChange,
   disabled = false,
 }: LanguageToggleProps): JSX.Element {
+  if (value !== "en" && value !== "es") {
+    return (
+      <View
+        accessibilityRole="tablist"
+        accessibilityLabel="Translation language"
+        style={styles.track}
+      >
+        <View
+          accessibilityRole="tab"
+          accessibilityLabel="Chinese translation"
+          accessibilityState={{ selected: true, disabled: true }}
+          testID="lang-zh"
+          style={[styles.segment, styles.segmentSelected, styles.segmentDisabled]}
+        >
+          <Text style={[styles.label, styles.labelSelected]}>ZH</Text>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View
       accessibilityRole="tablist"

@@ -14,7 +14,9 @@ import {
   createLanguageState,
   createTranslationCoordinator,
   laneLabel,
+  TranslationUnavailableError,
 } from "../state";
+import { isSupportedPair } from "../types";
 import type {
   TargetLang,
   TranslationEngine,
@@ -341,19 +343,58 @@ describe("translation coordinator", () => {
   });
 });
 
+describe("language pairs", () => {
+  it("supports zh->en, zh->es and en->zh but rejects en->es", () => {
+    expect(isSupportedPair("zh", "en")).toBe(true);
+    expect(isSupportedPair("zh", "es")).toBe(true);
+    expect(isSupportedPair("en", "zh")).toBe(true);
+    expect(isSupportedPair("en", "es")).toBe(false);
+  });
+
+  it("translates en->zh with the mock engine and rejects en->es", async () => {
+    const repo = new MemoryTranslationRepository();
+    const mock = createMockEngine();
+    const coordinator = createTranslationCoordinator({
+      mlkit: null,
+      cloud: null,
+      mock,
+      repo,
+      sourceLanguage: "en",
+      forceMock: true,
+    });
+
+    const result = await coordinator.translateSegment(segment("seg1"), "zh");
+    expect(result).toMatchObject({
+      lang: "zh",
+      text: "[ZH] 源文本-seg1",
+      lane: "mock",
+    });
+
+    await expect(
+      coordinator.translateSegment(segment("seg2"), "es"),
+    ).rejects.toBeInstanceOf(TranslationUnavailableError);
+    expect(mock.calls).toBe(1);
+    expect(coordinator.getStatus()).toBe("error");
+  });
+});
+
 describe("mock engine", () => {
   it("is deterministic per target language", async () => {
     const mock = createMockEngine();
     expect(mock.lane).toBe("mock");
-    await expect(mock.translate("你好", "en")).resolves.toEqual({
+    await expect(mock.translate("你好", "en", "zh")).resolves.toEqual({
       text: "[EN] 你好",
       confidence: 1,
     });
-    await expect(mock.translate("你好", "es")).resolves.toEqual({
+    await expect(mock.translate("你好", "es", "zh")).resolves.toEqual({
       text: "[ES] 你好",
       confidence: 1,
     });
-    expect(mock.calls).toBe(2);
+    await expect(mock.translate("hello", "zh", "en")).resolves.toEqual({
+      text: "[ZH] hello",
+      confidence: 1,
+    });
+    expect(mock.calls).toBe(3);
   });
 
   it("injects failures for the first N calls", async () => {

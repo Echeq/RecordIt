@@ -19,8 +19,11 @@ export type SessionStatus =
 /** Mobile platform that captured the session. */
 export type Platform = "ios" | "android";
 
+/** Language of the classroom audio a session transcribes. */
+export type SourceLanguage = "zh" | "en";
+
 /** Language a translated lane targets. */
-export type TargetLanguage = "en" | "es";
+export type TargetLanguage = "en" | "es" | "zh";
 
 /** Progress of the post-class study pack generator. */
 export type PackStatus = "none" | "queued" | "running" | "complete" | "failed";
@@ -35,6 +38,8 @@ export interface Session {
   readonly platform: Platform;
   /** Identifier of the ASR engine used, for example `apple-on-device`. */
   readonly asrEngine: string;
+  /** Source transcript language; defaults to `"zh"` when omitted. */
+  readonly sourceLanguage?: SourceLanguage;
   readonly targetLanguage: TargetLanguage;
   readonly audioPath?: string;
   readonly durationMs?: number;

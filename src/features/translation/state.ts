@@ -20,7 +20,11 @@ import {
   LatencyTracker,
   decideEngine,
 } from "./policy";
+import {
+  isSupportedPair,
+} from "./types";
 import type {
+  SourceLang,
   TargetLang,
   TranslationEngine,
   TranslationMode,
@@ -65,6 +69,8 @@ export interface TranslationCoordinatorOptions {
   readonly userWantsHighQuality?: boolean | (() => boolean);
   /** Demo escape hatch: bypass the policy and use the mock engine. */
   readonly forceMock?: boolean | (() => boolean);
+  /** Language of the transcript being translated. Defaults to `"zh"`. */
+  readonly sourceLanguage?: SourceLang;
 }
 
 /** Public coordinator surface. */
@@ -181,12 +187,13 @@ function translationId(segmentId: string, lang: TargetLang): string {
 async function engineCapabilities(
   engine: TranslationEngine | null,
   lang: TargetLang,
+  source: SourceLang = "zh",
 ): Promise<{ hasModel: boolean; supportsPair: boolean }> {
   if (!engine) {
     return { hasModel: false, supportsPair: false };
   }
   try {
-    const caps = await engine.capabilities(lang);
+    const caps = await engine.capabilities(lang, source);
     return { hasModel: caps.hasModel, supportsPair: caps.supportsPair };
   } catch {
     return { hasModel: false, supportsPair: false };
@@ -210,6 +217,7 @@ export function createTranslationCoordinator(
   const onlineOption = options.online ?? true;
   const highQualityOption = options.userWantsHighQuality ?? false;
   const forceMockOption = options.forceMock ?? false;
+  const sourceLanguage = options.sourceLanguage ?? "zh";
 
   const latencyTracker = new LatencyTracker();
   const confidenceTracker = new ConfidenceTracker();
@@ -262,7 +270,7 @@ export function createTranslationCoordinator(
     finalStatus: TranslationStatus,
   ): Promise<TranslationResult> => {
     const started = clock();
-    const output = await engine.translate(segment.zh, lang);
+    const output = await engine.translate(segment.zh, lang, sourceLanguage);
     latencyTracker.record(Math.max(0, clock() - started));
     confidenceTracker.record(output.confidence);
     const result = await persist(
@@ -283,6 +291,16 @@ export function createTranslationCoordinator(
     }
   };
 
+  const assertPair = (lang: TargetLang): void => {
+    if (!isSupportedPair(sourceLanguage, lang)) {
+      setStatus("error");
+      throw new TranslationUnavailableError(
+        "error",
+        `Unsupported language pair ${sourceLanguage}->${lang}`,
+      );
+    }
+  };
+
   const cloudAllowed = async (sessionId: string): Promise<boolean> => {
     const consent = await resolveConsent(
       consentProvider,
@@ -297,6 +315,7 @@ export function createTranslationCoordinator(
     lang: TargetLang,
   ): Promise<TranslationResult> => {
     assertFinal(segment);
+    assertPair(lang);
     setStatus("translating");
 
     if (resolveValue(forceMockOption)) {
@@ -304,13 +323,15 @@ export function createTranslationCoordinator(
     }
 
     const [caps, consent, online] = await Promise.all([
-      engineCapabilities(mlkit, lang),
+      engineCapabilities(mlkit, lang, sourceLanguage),
       resolveConsent(consentProvider, "translation_cloud", segment.sessionId),
       Promise.resolve(resolveValue(onlineOption)),
     ]);
 
     const decision = decideEngine({
       mode: resolveValue(modeOption),
+      sourceLanguage,
+      targetLanguage: lang,
       hasOnDeviceModel: caps.hasModel,
       supportsPair: caps.supportsPair,
       p95LatencyMs: latencyTracker.p95(),
@@ -374,6 +395,7 @@ export function createTranslationCoordinator(
     lang: TargetLang,
   ): Promise<TranslationResult> => {
     assertFinal(segment);
+    assertPair(lang);
     setStatus("translating");
 
     if (!cloud) {

@@ -9,6 +9,7 @@ import { DegradedBanner } from "../components/DegradedBanner";
 import { DualLane } from "../components/DualLane";
 import { LanguageToggle } from "../components/LanguageToggle";
 import { RecordingIndicator } from "../components/RecordingIndicator";
+import { createMockLiveDeps } from "../mock-deps";
 import type { DegradedReason, TranscriptRow } from "../types";
 
 const noop = (): void => undefined;
@@ -101,6 +102,22 @@ describe("LanguageToggle", () => {
     expect(
       view.getByTestId("lang-en").props.accessibilityState.selected,
     ).toBe(false);
+  });
+});
+
+describe("createMockLiveDeps", () => {
+  it("maps en-zh to the Chinese target lane and an EN → ZH label", () => {
+    const deps = createMockLiveDeps("en-zh");
+
+    expect(deps.language.get()).toBe("zh");
+    expect(deps.asrLabel).toContain("EN → ZH");
+  });
+
+  it("keeps zh-es on the Spanish target lane", () => {
+    const deps = createMockLiveDeps("zh-es");
+
+    expect(deps.language.get()).toBe("es");
+    expect(deps.asrLabel).toContain("ZH → ES");
   });
 });
 

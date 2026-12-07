@@ -6,7 +6,10 @@
  * `state.ts` supplies the live values.
  */
 
+import { isSupportedPair } from "./types";
 import type {
+  SourceLang,
+  TargetLang,
   TranslationMode,
   TranslationResult,
   TranslationStatus,
@@ -18,6 +21,10 @@ export type EngineChoice = "on_device" | "cloud" | "none";
 /** Inputs for one engine decision. */
 export interface EngineDecisionInput {
   readonly mode: TranslationMode;
+  /** Source language of the transcript. Defaults to `"zh"`. */
+  readonly sourceLanguage?: SourceLang;
+  /** Target language requested. Defaults to `"en"`. */
+  readonly targetLanguage?: TargetLang;
   readonly hasOnDeviceModel: boolean;
   readonly supportsPair: boolean;
   readonly p95LatencyMs: number;
@@ -105,6 +112,17 @@ function noEngineDecision(
  *   consent + connectivity allow, then falls back to on-device best effort.
  */
 export function decideEngine(input: EngineDecisionInput): EngineDecision {
+  const sourceLanguage = input.sourceLanguage ?? "zh";
+  const targetLanguage = input.targetLanguage ?? "en";
+
+  if (!isSupportedPair(sourceLanguage, targetLanguage)) {
+    return {
+      engine: "none",
+      reason: `unsupported language pair ${sourceLanguage}->${targetLanguage}`,
+      status: "error",
+    };
+  }
+
   if (input.mode === "on_device_only") {
     return onDeviceReady(input)
       ? onDeviceDecision("on-device only mode with a ready pair")

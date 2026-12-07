@@ -9,6 +9,12 @@ web-build/
 .expo/
 .expo-shared/
 
+# native prebuild output (Expo CNG)
+/ios/
+/android/
+*.xcworkspace
+*.xcodeproj
+
 # Local environment files (keep .env.example tracked)
 .env
 .env.*

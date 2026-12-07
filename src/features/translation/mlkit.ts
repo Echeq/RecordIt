@@ -13,7 +13,9 @@
  * The wrapper adapts that surface to the small `TranslationEngine` contract.
  */
 
+import { isSupportedPair } from "./types";
 import type {
+  SourceLang,
   TargetLang,
   TranslationCapabilities,
   TranslationEngine,
@@ -65,26 +67,32 @@ function codeOf(error: unknown): string | undefined {
  * from `capabilities()` when a model is absent. */
 export function createMlKitEngine(): TranslationEngine {
   let modulePromise: Promise<MlKitModule | null> | null = null;
-  const capabilityCache = new Map<TargetLang, TranslationCapabilities>();
+  const capabilityCache = new Map<string, TranslationCapabilities>();
 
   const getModule = (): Promise<MlKitModule | null> => {
     modulePromise ??= loadMlKit();
     return modulePromise;
   };
 
-  const targetCode = (
+  const languageCode = (
     module: MlKitModule,
-    target: TargetLang,
+    language: SourceLang | TargetLang,
   ): MlKitLanguage => {
-    return target === "es"
-      ? module.TranslateLanguage.SPANISH
-      : module.TranslateLanguage.ENGLISH;
+    if (language === "es") return module.TranslateLanguage.SPANISH;
+    if (language === "zh") return module.TranslateLanguage.CHINESE;
+    return module.TranslateLanguage.ENGLISH;
   };
 
   const capabilities = async (
     target: TargetLang = "en",
+    source: SourceLang = "zh",
   ): Promise<TranslationCapabilities> => {
-    const cached = capabilityCache.get(target);
+    if (!isSupportedPair(source, target)) {
+      return unavailable();
+    }
+
+    const cacheKey = `${source}:${target}`;
+    const cached = capabilityCache.get(cacheKey);
     if (cached) {
       return cached;
     }
@@ -95,20 +103,21 @@ export function createMlKitEngine(): TranslationEngine {
     }
 
     try {
-      const sourceReady = await module.isModelDownloaded(
-        module.TranslateLanguage.CHINESE,
-      );
-      // English is built in, so its model never needs a download.
+      // English ships inside the SDK; other languages need a download.
+      const sourceReady =
+        source === "en"
+          ? true
+          : await module.isModelDownloaded(languageCode(module, source));
       const targetReady =
         target === "en"
           ? true
-          : await module.isModelDownloaded(targetCode(module, target));
+          : await module.isModelDownloaded(languageCode(module, target));
       const result: TranslationCapabilities = {
         hasModel: sourceReady,
         supportsPair: sourceReady && targetReady,
         onDevice: sourceReady && targetReady,
       };
-      capabilityCache.set(target, result);
+      capabilityCache.set(cacheKey, result);
       return result;
     } catch {
       return unavailable();
@@ -119,7 +128,11 @@ export function createMlKitEngine(): TranslationEngine {
     name: "mlkit-on-device",
     lane: "on_device",
     capabilities,
-    async translate(text: string, target: TargetLang): Promise<TranslationOutput> {
+    async translate(
+      text: string,
+      target: TargetLang,
+      source: SourceLang = "zh",
+    ): Promise<TranslationOutput> {
       const module = await getModule();
       if (!module) {
         throw new MlKitTranslationError(
@@ -131,8 +144,8 @@ export function createMlKitEngine(): TranslationEngine {
       try {
         const translated = await module.translate({
           text,
-          from: module.TranslateLanguage.CHINESE,
-          to: targetCode(module, target),
+          from: languageCode(module, source),
+          to: languageCode(module, target),
         });
         // ML Kit does not expose a confidence score; on-device output is
         // treated as high confidence unless the model is missing.

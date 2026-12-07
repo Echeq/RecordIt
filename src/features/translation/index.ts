@@ -3,6 +3,7 @@
  */
 
 export type {
+  SourceLang,
   TargetLang,
   TranslationCapabilities,
   TranslationEngine,
@@ -12,6 +13,7 @@ export type {
   TranslationResult,
   TranslationStatus,
 } from "./types";
+export { isSupportedPair } from "./types";
 
 export {
   ConfidenceTracker,

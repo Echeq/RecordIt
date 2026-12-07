@@ -133,7 +133,12 @@ function buildQuiz(
 export function stubTranslate(
   input: TranslateRequestBody,
 ): TranslationItem[] {
-  const prefix = input.targetLang === "es" ? "[ES] " : "[EN] ";
+  const prefix =
+    input.targetLang === "es"
+      ? "[ES] "
+      : input.targetLang === "zh"
+        ? "[ZH] "
+        : "[EN] ";
   return input.segments.map((segment) => ({
     id: segment.id,
     text: prefix + segment.zh,
@@ -164,7 +169,7 @@ export function stubStudyPack(
       durationMs: input.session.durationMs,
       platform: input.session.platform,
       asrEngine: input.session.asrEngine,
-      sourceLanguage: "zh",
+      sourceLanguage: input.session.sourceLanguage ?? "zh",
       targetLanguage: input.session.targetLanguage,
     },
     summary: {

@@ -6,15 +6,18 @@
  * unit tests can run in Node without a device or a server.
  */
 
+/** Language the source transcript is written in. */
+export type SourceLang = "zh" | "en";
+
 /** Language a translated lane targets. English is the default lane. */
-export type TargetLang = "en" | "es";
+export type TargetLang = "en" | "es" | "zh";
 
 /** Where a translation result came from. Mirrors the domain lane union. */
 export type TranslationLane = "on_device" | "cloud" | "mock";
 
 /** Static capabilities an engine advertises for one target language. */
 export interface TranslationCapabilities {
-  /** Whether the source (Chinese) model is available on this device. */
+  /** Whether the source model is available on this device. */
   readonly hasModel: boolean;
   /** Whether source -> target is fully servable offline. */
   readonly supportsPair: boolean;
@@ -39,9 +42,29 @@ export interface TranslationEngine {
    */
   capabilities(
     target?: TargetLang,
+    source?: SourceLang,
   ): TranslationCapabilities | Promise<TranslationCapabilities>;
-  translate(text: string, target: TargetLang): Promise<TranslationOutput>;
+  translate(
+    text: string,
+    target: TargetLang,
+    source?: SourceLang,
+  ): Promise<TranslationOutput>;
   dispose?(): void | Promise<void>;
+}
+
+/** Pairs the product supports: zh->en, zh->es and en->zh. */
+const SUPPORTED_PAIRS: ReadonlySet<string> = new Set([
+  "zh:en",
+  "zh:es",
+  "en:zh",
+]);
+
+/** Whether `source` can be translated into `target`. */
+export function isSupportedPair(
+  source: SourceLang,
+  target: TargetLang,
+): boolean {
+  return SUPPORTED_PAIRS.has(`${source}:${target}`);
 }
 
 /** A persisted translation result returned by the coordinator. */

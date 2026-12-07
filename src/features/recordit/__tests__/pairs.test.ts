@@ -1,0 +1,73 @@
+import { describe, expect, it } from "@jest/globals";
+
+import {
+  PAIR_OPTIONS,
+  isLanguagePair,
+  pairLabel,
+  pairSource,
+  pairTarget,
+  type LanguagePair,
+} from "@/features/recordit/pairs";
+
+const PAIRS: readonly LanguagePair[] = ["zh-es", "zh-en", "en-zh"];
+
+describe("PAIR_OPTIONS", () => {
+  it("lists exactly the three supported pairs in order", () => {
+    expect(PAIR_OPTIONS).toHaveLength(3);
+    expect(PAIR_OPTIONS.map((option) => option.id)).toEqual([...PAIRS]);
+  });
+
+  it("gives every pair a unique label and a non-empty description", () => {
+    const labels = PAIR_OPTIONS.map((option) => option.label);
+    expect(new Set(labels).size).toBe(PAIR_OPTIONS.length);
+    PAIR_OPTIONS.forEach((option) => {
+      expect(option.description.length).toBeGreaterThan(0);
+      expect(option.source.length).toBeGreaterThan(0);
+      expect(option.target.length).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe("pair helpers", () => {
+  it("returns the source and target language for every pair", () => {
+    expect(pairSource("zh-es")).toBe("Chinese");
+    expect(pairTarget("zh-es")).toBe("Spanish");
+
+    expect(pairSource("zh-en")).toBe("Chinese");
+    expect(pairTarget("zh-en")).toBe("English");
+
+    expect(pairSource("en-zh")).toBe("English");
+    expect(pairTarget("en-zh")).toBe("Chinese");
+  });
+
+  it("returns the display label for every pair", () => {
+    expect(pairLabel("zh-es")).toBe("Chinese → Spanish");
+    expect(pairLabel("zh-en")).toBe("Chinese → English");
+    expect(pairLabel("en-zh")).toBe("English → Chinese");
+  });
+});
+
+describe("isLanguagePair", () => {
+  it("accepts every supported pair id", () => {
+    PAIRS.forEach((pair) => {
+      expect(isLanguagePair(pair)).toBe(true);
+    });
+  });
+
+  it("rejects unsupported or non-string values", () => {
+    const invalid: readonly unknown[] = [
+      "zh-fr",
+      "zh",
+      "ZH-ES",
+      "",
+      null,
+      undefined,
+      1,
+      {},
+      ["zh-es"],
+    ];
+    invalid.forEach((value) => {
+      expect(isLanguagePair(value)).toBe(false);
+    });
+  });
+});

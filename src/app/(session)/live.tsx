@@ -1,5 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Link, Stack, router } from "expo-router";
+import { Link, Stack, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -13,6 +13,11 @@ import {
 
 import { createLiveSessionDeps } from "@/features/session-ui/default-deps";
 import type { LiveSessionDeps } from "@/features/session-ui/ports";
+import {
+  isLanguagePair,
+  pairLabel,
+  pairSource,
+} from "@/features/recordit/pairs";
 import { ConsentGate } from "@/features/session-ui/components/ConsentGate";
 import { DegradedBanner } from "@/features/session-ui/components/DegradedBanner";
 import { DualLane } from "@/features/session-ui/components/DualLane";
@@ -25,6 +30,7 @@ import type {
 } from "@/features/session-ui/types";
 import {
   Card,
+  Pill,
   PrimaryButton,
   Screen,
   colors,
@@ -39,6 +45,10 @@ function messageOf(error: unknown): string {
 }
 
 export default function LiveSessionScreen() {
+  const params = useLocalSearchParams<{ pair?: string | string[] }>();
+  const rawPair = Array.isArray(params.pair) ? params.pair[0] : params.pair;
+  const pair = isLanguagePair(rawPair) ? rawPair : "zh-es";
+
   const [deps, setDeps] = useState<LiveSessionDeps | null>(null);
   const [loadError, setLoadError] = useState<string | undefined>();
   const [consent, setConsent] = useState<ConsentSelection | null>(null);
@@ -48,7 +58,7 @@ export default function LiveSessionScreen() {
   useEffect(() => {
     mounted.current = true;
 
-    createLiveSessionDeps()
+    createLiveSessionDeps(pair)
       .then((next) => {
         if (mounted.current) {
           setDeps(next);
@@ -63,7 +73,7 @@ export default function LiveSessionScreen() {
     return () => {
       mounted.current = false;
     };
-  }, [attempt]);
+  }, [attempt, pair]);
 
   const session = useLiveSession(deps);
   const busy = session.status === "stopping";
@@ -84,7 +94,7 @@ export default function LiveSessionScreen() {
   const confirmDelete = (): void => {
     Alert.alert(
       "Delete this session?",
-      "The audio file, Chinese transcript and translations will be removed from this device.",
+      "The audio file, transcript and translations will be removed from this device.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -147,9 +157,7 @@ export default function LiveSessionScreen() {
         </Link>
         <View style={styles.headerText}>
           <Text style={styles.headerTitle}>Live session</Text>
-          <Text style={styles.headerSubtitle}>
-            Chinese transcript on top, translated lane underneath.
-          </Text>
+          <Text style={styles.headerSubtitle}>{pairLabel(pair)}</Text>
         </View>
         <View style={styles.headerSpacer} />
       </View>
@@ -195,15 +203,19 @@ export default function LiveSessionScreen() {
           />
 
           <View style={styles.toolbar}>
-            <LanguageToggle
-              value={session.targetLang}
-              disabled={busy}
-              onChange={(lang) => {
-                if (lang !== session.targetLang) {
-                  session.actions.toggleLang();
-                }
-              }}
-            />
+            {pairSource(pair) === "zh" ? (
+              <LanguageToggle
+                value={session.targetLang}
+                disabled={busy}
+                onChange={(lang) => {
+                  if (lang !== session.targetLang) {
+                    session.actions.toggleLang();
+                  }
+                }}
+              />
+            ) : (
+              <Pill label="ZH" variant="neutral" testID="lang-static-zh" />
+            )}
             <Text style={styles.asrLabel}>{session.asrLabel}</Text>
           </View>
 

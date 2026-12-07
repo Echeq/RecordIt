@@ -107,13 +107,14 @@ export function createIosLegacyAdapter(): AsrAdapter {
   const startSegment = (): void => {
     if (!speech || !running) return;
     segmentStartedAt = Date.now();
+    const language = options?.language ?? "zh";
     const onDevice =
       typeof speech.supportsOnDeviceRecognition === "function"
         ? speech.supportsOnDeviceRecognition()
         : true;
     try {
       speech.start({
-        lang: "zh-CN",
+        lang: language === "en" ? "en-US" : "zh-CN",
         continuous: true,
         interimResults: true,
         addsPunctuation: true,

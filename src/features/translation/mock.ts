@@ -1,9 +1,9 @@
 /**
  * Deterministic mock engine for tests and the demo replay.
  *
- * Output is always `"[EN] " + text` or `"[ES] " + text` with confidence `1`
- * and lane `"mock"`. Latency and failures are injectable so callers can
- * exercise slow or failing paths without a network or a device.
+ * Output is always `"[EN] " + text`, `"[ES] " + text` or `"[ZH] " + text`
+ * with confidence `1` and lane `"mock"`. Latency and failures are injectable so
+ * callers can exercise slow or failing paths without a network or a device.
  */
 
 import type {
@@ -70,7 +70,8 @@ export function createMockEngine(
         await wait(latencyMs);
       }
 
-      const prefix = target === "es" ? "[ES] " : "[EN] ";
+      const prefix =
+        target === "es" ? "[ES] " : target === "zh" ? "[ZH] " : "[EN] ";
       return { text: `${prefix}${text}`, confidence: 1 };
     },
   };

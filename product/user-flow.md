@@ -1,14 +1,16 @@
 # Two-Lane Live — User Flow
 
 This is the implemented user flow for the MVP, including the degraded and
-recovery branches. The node count is 14, inside the 15-node limit.
+recovery branches. The node count is 15, at the 15-node limit.
 
 ```mermaid
-%% Node count: 14 nodes (A-N), limit 15.
+%% Node count: 15 nodes (A-N plus O), limit 15.
 flowchart TD
   A([App open]) --> B[Schedule tab]
   B -->|Record a lecture| C[Consent gate]
-  B -->|Open demo| N[Demo replay]
+  B -->|Tools > RecordIt| O[RecordIt hub]
+  O -->|Record now| C
+  O -->|Open demo| N[Demo replay]
   C -->|Granted| D[Preflight checks]
   C -->|Denied| L[Degraded: no processing]
   D -->|Fail| L
@@ -35,23 +37,36 @@ microphone or network.
 ## Screen map
 
 The prototype is the running app. A four-tab bottom bar holds the main
-destinations, and the live session and study pack are pushed screens above it:
+destinations, and the RecordIt screens, live session, demo and study pack are
+pushed screens above it:
 
-- **Schedule** — today's date and week strip, a Record a lecture action, and
-  recent study packs. Recording pushes the live session.
-- **Notes** — study packs. The tab opens the most recent pack or an empty state
-  that points back to Schedule.
-- **Tools** — demo replay, failure-state previews, and diagnostics. Demo replay
-  pushes the fixture run and its generated study pack.
-- **Me** — profile summary, data-handling and privacy notes, and app
+- **Schedule** (`/`) — today's date and week strip, a Record a lecture action,
+  and recent study packs. Recording pushes the live session.
+- **Notes** (`/notes`) — a blank social feed placeholder. There are no accounts
+  and no posts: the screen shows "You haven't followed github.com/ECHEQ/" and
+  open space. Study packs do not appear here.
+- **Tools** (`/tools`) — the app catalog. RecordIt is the only active app and
+  opens the RecordIt hub; Lab, iXuanxiu, 1037.wiki, 1037.life and Badminton with
+  You are shown muted and disabled.
+- **Me** (`/me`) — profile summary, data-handling and privacy notes, and app
   information.
 
 Pushed screens:
 
+- **RecordIt hub** (`/recordit`) — Record now, Saved, and a small Demo &
+  diagnostics link. It is the only entry point to the demo.
+- **Record now** (`/recordit/record`) — choose Chinese → Spanish,
+  Chinese → English, or English → Chinese, then start the live session. The
+  default pair is Chinese → Spanish.
+- **Saved** (`/recordit/saved`) — the latest completed study pack with its
+  session id, date and provenance, or an empty state that returns to pair
+  selection.
 - **Consent + Live** — consent gate followed by recorder controls, the Chinese
   transcript, one translated lane, and degraded banners.
 - **Study pack** — summary, glossary, dates, flashcards, quiz, off-topic items,
   citations, and export.
+- **Demo** (`/demo`) — fixture replay and preflight checks, reachable only from
+  the RecordIt hub.
 
-The live and study-pack routes sit above the tab bar, so the bar keeps its
-place while the user records or reads a pack.
+The RecordIt, live and study-pack routes sit above the tab bar, so the bar keeps
+its place while the user records or reads a pack.

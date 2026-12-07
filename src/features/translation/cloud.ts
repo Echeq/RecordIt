@@ -3,11 +3,12 @@
  *
  * Calls `POST {baseUrl}/v1/translate` with the exact request shape documented
  * in `src/server/README.md`. It never sends audio, provider keys or any field
- * the server does not understand: only `targetLang`, `segments` and the cloud
- * translation consent flag.
+ * the server does not understand: only `sourceLang`, `targetLang`, `segments`
+ * and the cloud translation consent flag.
  */
 
 import type {
+  SourceLang,
   TargetLang,
   TranslationCapabilities,
   TranslationEngine,
@@ -84,6 +85,7 @@ export function createCloudEngine(
     async translate(
       text: string,
       target: TargetLang,
+      source: SourceLang = "zh",
     ): Promise<TranslationOutput> {
       const started = now();
       let response: Response;
@@ -92,6 +94,7 @@ export function createCloudEngine(
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
+            sourceLang: source,
             targetLang: target,
             segments: [{ id: "segment", zh: text }],
             consent: { cloudTranslation: true },

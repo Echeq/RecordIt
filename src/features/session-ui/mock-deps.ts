@@ -9,11 +9,10 @@
 import { createMemoryRepositories } from "@/domain/memory";
 import type { Segment } from "@/domain/types";
 import type { RawSegment } from "@/features/asr";
-import {
-  createRecorderService,
-  type PcmChunk,
-  type RecorderPort,
-} from "@/features/recorder";
+import { createRecorderService } from "@/features/recorder/service";
+import type { PcmChunk, RecorderPort } from "@/features/recorder/types";
+import type { LanguagePair } from "@/features/recordit/pairs";
+import { pairSource, pairTarget } from "@/features/recordit/pairs";
 import { createLanguageState } from "@/features/translation";
 import type {
   TargetLang,
@@ -22,6 +21,21 @@ import type {
 } from "@/features/translation";
 
 import type { LiveSessionDeps, TranscriptFeed } from "./ports";
+
+function sourceCode(pair: LanguagePair): "zh" | "en" {
+  return pairSource(pair) === "English" ? "en" : "zh";
+}
+
+function targetCode(pair: LanguagePair): TargetLang {
+  const target = pairTarget(pair);
+  if (target === "Spanish") {
+    return "es";
+  }
+  if (target === "Chinese") {
+    return "zh";
+  }
+  return "en";
+}
 
 interface ScriptEntry {
   readonly startMs: number;
@@ -180,7 +194,11 @@ function createMockTranscript(): TranscriptFeed {
 }
 
 /** Builds a fully deterministic dependency set for demo mode and tests. */
-export function createMockLiveDeps(): LiveSessionDeps {
+export function createMockLiveDeps(
+  pair: LanguagePair = "zh-es",
+): LiveSessionDeps {
+  const source = sourceCode(pair);
+  const target = targetCode(pair);
   const repos = createMemoryRepositories();
   const now = (): number => Date.now();
   const sessionId = `mock-${now().toString(36)}`;
@@ -225,7 +243,9 @@ export function createMockLiveDeps(): LiveSessionDeps {
       segment: Segment,
       lang: TargetLang,
     ): Promise<TranslationResult> {
-      const text = `${lang === "es" ? "[ES]" : "[EN]"} ${segment.zh}`;
+      const prefix =
+        lang === "es" ? "[ES]" : lang === "zh" ? "[ZH]" : "[EN]";
+      const text = `${prefix} ${segment.zh}`;
       const createdAt = now();
       await repos.translations.upsertTranslation({
         id: `${segment.id}:${lang}`,
@@ -264,7 +284,7 @@ export function createMockLiveDeps(): LiveSessionDeps {
     recorder,
     transcript: createMockTranscript(),
     translator,
-    language: createLanguageState("en"),
+    language: createLanguageState(target),
     consent: {
       async grant({ sessionId: target, scopes, granted, at }) {
         await repos.consents.createConsent({
@@ -279,7 +299,7 @@ export function createMockLiveDeps(): LiveSessionDeps {
     },
     now,
     sessionId,
-    asrLabel: "Mock Chinese ASR",
+    asrLabel: `${source.toUpperCase()} → ${target.toUpperCase()} on-device ASR`,
     online: () => true,
   };
 }

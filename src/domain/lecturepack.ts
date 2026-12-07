@@ -21,8 +21,9 @@ export interface LecturePackSession {
   readonly durationMs: number;
   readonly platform: "ios" | "android";
   readonly asrEngine: string;
-  readonly sourceLanguage: "zh";
-  readonly targetLanguage: "en" | "es";
+  /** Source transcript language; older packs omit it and default to `"zh"`. */
+  readonly sourceLanguage?: "zh" | "en";
+  readonly targetLanguage: "en" | "es" | "zh";
 }
 
 /** Study pack summary. */
@@ -231,6 +232,19 @@ function readEnum<T extends string>(
   return value as T;
 }
 
+function readOptionalEnum<T extends string>(
+  obj: Obj,
+  key: string,
+  base: string,
+  allowed: readonly T[],
+  errors: string[],
+): T | undefined {
+  if (obj[key] === undefined) {
+    return undefined;
+  }
+  return readEnum(obj, key, base, allowed, errors);
+}
+
 function readArray(
   obj: Obj,
   key: string,
@@ -311,10 +325,9 @@ function validateSession(value: unknown, errors: string[]): void {
       "durationMs",
       "platform",
       "asrEngine",
-      "sourceLanguage",
       "targetLanguage",
     ],
-    ["title"],
+    ["title", "sourceLanguage"],
     errors,
   );
   readString(obj, "id", "session", errors);
@@ -324,17 +337,8 @@ function validateSession(value: unknown, errors: string[]): void {
   readNumber(obj, "durationMs", "session", errors);
   readEnum(obj, "platform", "session", ["ios", "android"], errors);
   readString(obj, "asrEngine", "session", errors);
-  const sourceLanguage = readEnum(
-    obj,
-    "sourceLanguage",
-    "session",
-    ["zh"],
-    errors,
-  );
-  if (sourceLanguage !== undefined && sourceLanguage !== "zh") {
-    errors.push('session.sourceLanguage: expected "zh"');
-  }
-  readEnum(obj, "targetLanguage", "session", ["en", "es"], errors);
+  readOptionalEnum(obj, "sourceLanguage", "session", ["zh", "en"], errors);
+  readEnum(obj, "targetLanguage", "session", ["en", "es", "zh"], errors);
 }
 
 function validateSummary(value: unknown, errors: string[]): void {

@@ -121,9 +121,10 @@ export default function StudyPackRoute() {
   const onTabSelect = useCallback((key: TabKey): void => {
     switch (key) {
       case "notes":
+        router.push("/notes");
         return;
       case "tools":
-        router.push("/demo");
+        router.push("/tools");
         return;
       case "me":
         router.push("/me");

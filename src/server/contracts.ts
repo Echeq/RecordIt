@@ -8,8 +8,11 @@
 
 import type { LecturePackV1 } from "../domain/lecturepack";
 
+/** Languages a transcript can be written in. */
+export type SourceLang = "zh" | "en";
+
 /** Languages the proxy can translate into. */
-export type TargetLang = "en" | "es";
+export type TargetLang = "en" | "es" | "zh";
 
 /** One Chinese transcript segment sent for translation. */
 export interface TranslateSegmentInput {
@@ -19,6 +22,8 @@ export interface TranslateSegmentInput {
 
 /** Request body for POST /v1/translate. */
 export interface TranslateRequestBody {
+  /** Source language of `segments`. Defaults to `"zh"`. */
+  readonly sourceLang?: SourceLang;
   readonly targetLang: TargetLang;
   readonly segments: readonly TranslateSegmentInput[];
   readonly consent: { readonly cloudTranslation: true };
@@ -46,6 +51,8 @@ export interface StudyPackSessionInput {
   readonly durationMs: number;
   readonly platform: "ios" | "android";
   readonly asrEngine: string;
+  /** Source transcript language. Defaults to `"zh"`. */
+  readonly sourceLanguage?: SourceLang;
   readonly targetLanguage: TargetLang;
 }
 
@@ -258,6 +265,29 @@ function readEnum<T extends string>(
   return value as T;
 }
 
+function readOptionalEnum<T extends string>(
+  obj: Obj,
+  key: string,
+  base: string,
+  allowed: readonly T[],
+  errors: string[],
+): T | undefined {
+  if (obj[key] === undefined) {
+    return undefined;
+  }
+  return readEnum(obj, key, base, allowed, errors);
+}
+
+const SUPPORTED_PAIRS: ReadonlySet<string> = new Set([
+  "zh:en",
+  "zh:es",
+  "en:zh",
+]);
+
+function isSupportedPair(source: SourceLang, target: TargetLang): boolean {
+  return SUPPORTED_PAIRS.has(`${source}:${target}`);
+}
+
 function readArray(
   obj: Obj,
   key: string,
@@ -349,15 +379,18 @@ export function validateTranslateBody(
     body,
     "",
     ["targetLang", "segments"],
-    ["consent"],
+    ["consent", "sourceLang"],
     errors,
   );
 
+  const sourceLang =
+    readOptionalEnum(body, "sourceLang", "", ["zh", "en"] as const, errors) ??
+    "zh";
   const targetLang = readEnum(
     body,
     "targetLang",
     "",
-    ["en", "es"] as const,
+    ["en", "es", "zh"] as const,
     errors,
   );
 
@@ -383,6 +416,11 @@ export function validateTranslateBody(
   }
 
   const consentState = readConsent(body.consent, "cloudTranslation", errors);
+  if (targetLang !== undefined && !isSupportedPair(sourceLang, targetLang)) {
+    errors.push(
+      `sourceLang: unsupported language pair ${sourceLang}->${targetLang}`,
+    );
+  }
   if (errors.length > 0) {
     return fail(400, "validation_error", errors);
   }
@@ -398,6 +436,7 @@ export function validateTranslateBody(
   return {
     ok: true,
     value: {
+      sourceLang,
       targetLang,
       segments,
       consent: { cloudTranslation: true },
@@ -429,7 +468,7 @@ function readSession(
       "asrEngine",
       "targetLanguage",
     ],
-    ["title"],
+    ["title", "sourceLanguage"],
     errors,
   );
   const id = readString(value, "id", "session", errors);
@@ -445,13 +484,31 @@ function readSession(
     errors,
   );
   const asrEngine = readString(value, "asrEngine", "session", errors);
+  const sourceLanguage = readOptionalEnum(
+    value,
+    "sourceLanguage",
+    "session",
+    ["zh", "en"] as const,
+    errors,
+  );
   const targetLanguage = readEnum(
     value,
     "targetLanguage",
     "session",
-    ["en", "es"] as const,
+    ["en", "es", "zh"] as const,
     errors,
   );
+
+  if (
+    targetLanguage !== undefined &&
+    !isSupportedPair(sourceLanguage ?? "zh", targetLanguage)
+  ) {
+    errors.push(
+      `session.sourceLanguage: unsupported language pair ${
+        sourceLanguage ?? "zh"
+      }->${targetLanguage}`,
+    );
+  }
 
   if (
     startedAt !== undefined &&
@@ -481,6 +538,7 @@ function readSession(
     durationMs,
     platform,
     asrEngine,
+    ...(sourceLanguage !== undefined ? { sourceLanguage } : {}),
     targetLanguage,
   };
 }

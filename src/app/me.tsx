@@ -50,10 +50,10 @@ export default function MeScreen() {
       case "me":
         return;
       case "notes":
-        router.push("/study");
+        router.push("/notes");
         return;
       case "tools":
-        router.push("/demo");
+        router.push("/tools");
         return;
       case "schedule":
         router.push("/");

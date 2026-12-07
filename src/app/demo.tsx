@@ -101,9 +101,10 @@ export default function DemoScreen() {
   const onTabSelect = useCallback((key: TabKey): void => {
     switch (key) {
       case "tools":
+        router.push("/tools");
         return;
       case "notes":
-        router.push("/study");
+        router.push("/notes");
         return;
       case "me":
         router.push("/me");
@@ -128,8 +129,8 @@ export default function DemoScreen() {
         <View style={styles.titleRow}>
           <IconTile icon="build-outline" tone="coral" size={44} iconSize={24} />
           <LargeTitle
-            title="Tools"
-            subtitle="Demo and diagnostics"
+            title="Demo"
+            subtitle="Replay and diagnostics"
             style={styles.title}
           />
           <View style={styles.demoBadge}>

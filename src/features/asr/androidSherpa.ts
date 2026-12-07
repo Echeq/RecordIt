@@ -11,6 +11,7 @@ import type { PcmChunk } from "../recorder/types";
 import type {
   AsrAdapter,
   AsrCapabilities,
+  AsrLanguage,
   AsrStartOptions,
 } from "./types";
 
@@ -30,6 +31,8 @@ export type SherpaOnlineModelType =
 export interface AndroidSherpaOptions {
   /** Model location; defaults to a streaming Chinese zipformer asset. */
   readonly modelPath?: SherpaModelPath;
+  /** Per-language model overrides, keyed by source language. */
+  readonly models?: Partial<Record<AsrLanguage, SherpaModelPath>>;
   readonly modelType?: SherpaOnlineModelType;
   readonly decodingMethod?: "greedy_search" | "modified_beam_search";
   readonly numThreads?: number;
@@ -78,6 +81,22 @@ const DEFAULT_MODEL: SherpaModelPath = {
   type: "asset",
   path: "models/sherpa-onnx-streaming-zipformer-zh",
 };
+
+const DEFAULT_ENGLISH_MODEL: SherpaModelPath = {
+  type: "asset",
+  path: "models/sherpa-onnx-streaming-zipformer-en",
+};
+
+function resolveModelPath(
+  language: AsrLanguage,
+  options: AndroidSherpaOptions,
+): SherpaModelPath {
+  return (
+    options.modelPath ??
+    options.models?.[language] ??
+    (language === "en" ? DEFAULT_ENGLISH_MODEL : DEFAULT_MODEL)
+  );
+}
 
 function pcm16ToFloat32(data: Uint8Array): Float32Array {
   const sampleCount = Math.floor(data.byteLength / 2);
@@ -148,14 +167,27 @@ export function createAndroidSherpaAdapter(
     },
     async start(startOptionsArg: AsrStartOptions): Promise<void> {
       startOptions = startOptionsArg;
+      const language = startOptionsArg.language ?? "zh";
+      const modelPath = resolveModelPath(language, options);
+      const configuredModel =
+        options.modelPath ?? options.models?.[language];
       try {
         const stt = await loadSherpaModule();
-        engine = await stt.createStreamingSTT(initOptions);
+        engine = await stt.createStreamingSTT({ ...initOptions, modelPath });
         stream = await engine.createStream();
         segmentStartMs = 0;
         lastPartial = "";
       } catch (error) {
-        const reason = error instanceof Error ? error : new Error(String(error));
+        const detail =
+          error instanceof Error ? error.message : String(error);
+        const reason =
+          language === "en" && configuredModel === undefined
+            ? new Error(
+                `English ASR model is unavailable at "${modelPath.path}". ` +
+                  "Add the asset or pass AndroidSherpaOptions.models.en or " +
+                  `AndroidSherpaOptions.modelPath. ${detail}`,
+              )
+            : new Error(detail);
         startOptions?.onError(reason);
         throw reason;
       }

@@ -420,6 +420,11 @@ export function useLiveSession(
   }, []);
 
   const toggleLang = useCallback((): void => {
+    // en→zh has a single supported target lane: the control must not switch
+    // the target to en/es, which would be an unsupported pair.
+    if (langRef.current === "zh") {
+      return;
+    }
     depsRef.current?.language.toggle();
   }, []);
 

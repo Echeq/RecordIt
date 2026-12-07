@@ -98,14 +98,15 @@ export function createIos26Adapter(): AsrAdapter {
     },
     async start(startOptions: AsrStartOptions): Promise<void> {
       options = startOptions;
+      const lang = startOptions.language ?? "zh";
       try {
         const api = await loadApi();
         if (api.prepare) {
-          await api.prepare("zh");
+          await api.prepare(lang);
         }
 
         const streamOptions: AppleStreamOptions = {
-          language: "zh",
+          language: lang,
           sampleRate: 16000,
           encoding: "int16",
           onResult: (result) => {

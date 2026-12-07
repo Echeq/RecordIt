@@ -16,7 +16,9 @@ import type { Segment, Session } from "../../domain/types";
 export interface ProviderContext {
   readonly session: Session;
   readonly language: "zh";
-  readonly targetLanguage: "en" | "es";
+  /** Source transcript language; defaults to `"zh"`. */
+  readonly sourceLanguage?: "zh" | "en";
+  readonly targetLanguage: "en" | "es" | "zh";
 }
 
 /** Extra context available only while reducing. */

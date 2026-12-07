@@ -29,19 +29,27 @@ interface ChatCompletionResponse {
   readonly choices?: readonly ChatCompletionChoice[];
 }
 
-const TRANSLATE_SYSTEM_PROMPT = [
-  "You are a professional Chinese to target-language translator for lecture transcripts.",
-  "Translate each Chinese segment faithfully and return only JSON.",
-  'The JSON shape is {"translations":[{"id":"<segment id>","text":"<translation>","confidence":<0..1>}]}.',
-  "Return exactly one entry per input segment, preserving the input ids and order.",
-  "Do not add commentary, explanations or extra keys.",
-].join(" ");
+const TRANSLATE_SYSTEM_PROMPT = (
+  sourceLang: string,
+  targetLang: string,
+): string =>
+  [
+    `You are a professional ${languageName(sourceLang)} to ${languageName(
+      targetLang,
+    )} translator for lecture transcripts.`,
+    `Translate each ${languageName(
+      sourceLang,
+    )} segment faithfully and return only JSON.`,
+    'The JSON shape is {"translations":[{"id":"<segment id>","text":"<translation>","confidence":<0..1>}]}.',
+    "Return exactly one entry per input segment, preserving the input ids and order.",
+    "Do not add commentary, explanations or extra keys.",
+  ].join(" ");
 
 const STUDY_PACK_SYSTEM_PROMPT = [
-  "You are a study-pack generator for Chinese lecture transcripts.",
+  "You are a study-pack generator for lecture transcripts in the request's source language.",
   "Return only one JSON object matching LecturePack JSON v1 exactly.",
   'Top-level keys: "schemaVersion" (always "LecturePack JSON v1"), "session", "summary", "glossary", "dates", "flashcards", "quiz", "offTopic", "provenance".',
-  '"session" must copy the provided session and add "sourceLanguage":"zh".',
+  '"session" must copy the provided session, including its "sourceLanguage" (default "zh") and "targetLanguage".',
   '"summary" has "text" and 3-5 "keyPoints".',
   '"glossary" has 5 entries with "term","zh","en", optional "es", and non-empty "segmentIds".',
   '"dates" has 0-2 entries with "label","value","kind" ("exam"|"deadline"|"other") and non-empty "segmentIds".',
@@ -52,6 +60,12 @@ const STUDY_PACK_SYSTEM_PROMPT = [
   "Every segmentIds value must reference ids that exist in the provided segments.",
   "Do not add commentary or extra keys.",
 ].join(" ");
+
+function languageName(language: string): string {
+  if (language === "en") return "English";
+  if (language === "es") return "Spanish";
+  return "Chinese";
+}
 
 function extractContent(payload: unknown): string {
   if (typeof payload !== "object" || payload === null) {
@@ -164,9 +178,11 @@ export class OpenAiProvider implements Provider {
   }
 
   async translate(input: TranslateRequestBody): Promise<TranslationItem[]> {
+    const sourceLang = input.sourceLang ?? "zh";
     const content = await this.complete(
-      TRANSLATE_SYSTEM_PROMPT,
+      TRANSLATE_SYSTEM_PROMPT(sourceLang, input.targetLang),
       JSON.stringify({
+        sourceLang,
         targetLang: input.targetLang,
         segments: input.segments,
       }),

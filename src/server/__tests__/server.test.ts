@@ -162,6 +162,27 @@ describe("POST /v1/translate", () => {
       .translations;
     expect(translations[0].text).toBe("[ES] 今天讲线性代数");
   });
+
+  it("accepts en->zh and returns the Chinese prefix", async () => {
+    const body = translateBody();
+    body.sourceLang = "en";
+    body.targetLang = "zh";
+    body.segments = [{ id: "seg-1", zh: "hello world" }];
+    const result = await handleTranslate(body, stubDeps());
+    expect(result.status).toBe(200);
+    const translations = (result.body as { translations: { text: string }[] })
+      .translations;
+    expect(translations[0].text).toBe("[ZH] hello world");
+  });
+
+  it("rejects the unsupported en->es pair with 400", async () => {
+    const body = translateBody();
+    body.sourceLang = "en";
+    body.targetLang = "es";
+    const result = await handleTranslate(body, stubDeps());
+    expect(result.status).toBe(400);
+    expect(result.body).toMatchObject({ error: { code: "validation_error" } });
+  });
 });
 
 describe("POST /v1/study-pack", () => {

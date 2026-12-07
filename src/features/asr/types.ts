@@ -12,6 +12,9 @@ import type { PcmChunk } from "../recorder/types";
 /** Where transcript text came from. Mirrors the domain `SegmentSource` subset. */
 export type AsrSource = "on_device" | "mock";
 
+/** Language the classroom audio is transcribed in. */
+export type AsrLanguage = "zh" | "en";
+
 /** Concrete adapter implementation chosen by the selector. */
 export type AsrKind =
   | "mock"
@@ -25,7 +28,9 @@ export interface AsrCapabilities {
   readonly interim: boolean;
   readonly continuous: boolean;
   readonly onDevice: boolean;
-  readonly language: "zh";
+  readonly language: AsrLanguage;
+  /** Languages this adapter can be asked to transcribe. */
+  readonly languages?: readonly AsrLanguage[];
 }
 
 /** One recognition result before domain finalization. */
@@ -40,7 +45,8 @@ export interface RawSegment {
 /** Callbacks supplied by the consumer when an adapter starts. */
 export interface AsrStartOptions {
   readonly sessionId: string;
-  readonly language: "zh";
+  /** Source language to recognize. Defaults to `"zh"`. */
+  readonly language?: AsrLanguage;
   readonly onPartial: (segment: RawSegment) => void;
   readonly onFinal: (segment: RawSegment) => void;
   readonly onError: (error: Error) => void;

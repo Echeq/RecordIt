@@ -242,7 +242,7 @@ function buildSession(
     durationMs,
     platform: session.platform,
     asrEngine: session.asrEngine,
-    sourceLanguage: "zh",
+    sourceLanguage: ctx.sourceLanguage ?? "zh",
     targetLanguage: ctx.targetLanguage,
   };
 }
