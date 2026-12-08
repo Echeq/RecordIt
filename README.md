@@ -6,6 +6,27 @@ English or Spanish lane, then turns the lecture into a study pack.
 Hackathon category: Campus Product — a product built from the perspective of
 university students' needs.
 
+## Status
+
+Shipped: the Expo web demo served by the distroless container (web + proxy on
+port 8080), with a supported native Android/iOS development build; the
+Hustoday-style shell; in-browser Local Whisper; Cloud AI providers; admin-token
+settings; pause/resume/stop; the loading screen; and demo replay.
+
+**Not yet shipped:** live-session study-pack generation. The pipeline,
+`LecturePack JSON v1`, citations and the local extractive fallback exist, but a
+real recording does not generate a pack yet. "View study pack" and "Saved" only
+show a pack produced by demo replay. Hustoday code integration, cross-session
+memory and accounts are also still pending.
+
+## Browser support
+
+Tested: recent **Brave (Chromium) desktop on Linux** (Local Whisper, microphone,
+loading/start/pause/stop, Cloud proxy stub). Every other browser — Chrome,
+Edge, Firefox, Safari (macOS/iOS), Chrome Android, Samsung Internet, Opera and
+other mobile browsers — is **untested**; do not claim support. See
+[docs/browsers.md](docs/browsers.md) for constraints and the test checklist.
+
 ## What the MVP does
 
 - Records a Chinese-taught lecture with one tap, after a consent gate.
@@ -13,9 +34,10 @@ university students' needs.
 - Translates finalized segments on device with ML Kit, best effort, into the
   selected English or Spanish lane. A toggle retargets finalized rows; the two
   lanes are never shown at the same time.
-- Generates a post-class study pack: summary with key points, Chinese/English/
-  Spanish glossary, exam dates and key information, 10-20 flashcards, a
-  5-question quiz, and an off-topic bucket with segment citations.
+- Generates a post-class study pack through demo replay today: summary with key
+  points, Chinese/English/Spanish glossary, exam dates and key information,
+  10-20 flashcards, a 5-question quiz, and an off-topic bucket with segment
+  citations. Live-session pack generation is not wired yet.
 - Exports the finished pack as `LecturePack JSON v1`.
 - Recovers from iOS 18-25 recognizer restarts, app kills, and cloud failures;
   the study-pack job is resumable and falls back to a local extractive provider.
@@ -288,6 +310,8 @@ untouched scaffold for a future integration and is not used by the MVP.
   security notes.
 - [Container image](docs/container.md) — distroless web demo image, build/run
   commands, healthcheck and native-module limitations.
+- [Browser support](docs/browsers.md) — what is tested, what is untested, known
+  constraints and the promotion checklist.
 
 ## Development build
 

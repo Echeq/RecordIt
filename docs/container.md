@@ -69,7 +69,9 @@ The browser path uses in-memory repositories, so a session lives only for the
 tab and is gone on reload. Transcription quality and latency depend on the
 configured Whisper model and the provider round trip, not on the browser's
 speech service; Chrome-family browsers are still the reliable choice for
-`MediaRecorder`.
+`MediaRecorder`. Only Brave (Chromium) desktop on Linux has been tested — see
+[browsers.md](browsers.md) for the tested surface, the untested list and the
+checklist to promote a browser.
 
 Those native paths require an Expo development build on a supported device.
 Build the Android app with `npm run build:android` or the iOS app with

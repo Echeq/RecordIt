@@ -1,7 +1,10 @@
 # Two-Lane Live — Product Requirements
 
-Status: approved for the 7-day hackathon build. This document describes what is
-implemented and shipped; anything not listed under "In scope" is out of scope.
+This document describes the product as it ships today. Anything not listed under
+"Shipped" or "In scope" is either explicitly out of scope or still pending. The
+primary demo is the **Expo web app** served by the distroless container (web +
+companion proxy on port 8080); a native Android/iOS development build is
+supported, but the web path is the demo.
 
 ## Problem
 
@@ -21,138 +24,200 @@ Students need help in the moment (following the lecture) and after class
 
 No other user segments, personas, or usage numbers are claimed.
 
+## Status
+
+| Area | State | Notes |
+| --- | --- | --- |
+| Web demo | Shipped | Expo web export plus the companion proxy in one distroless container on port 8080. `http://localhost:8080` is the demo entry point. |
+| Native build | Supported | Android/iOS development build via Expo; not the demo path. |
+| App shell | Shipped | Hustoday-style four-tab shell: Schedule, Notes, Tools, Me. Schedule and Notes are the same empty placeholder. |
+| RecordIt | Shipped | Lives in Tools; hub has Record now, Saved and Settings. |
+| Language pairs | Shipped | Chinese → English, Chinese → Spanish (For Foreign Students), English → Chinese (For Chinese Students, default). |
+| Local mode | Shipped | In-browser Whisper with vendored engine and models (Balanced ~50 MB, Accurate ~250 MB), model selector in Settings. |
+| Loading screen | Shipped | Engine/model/mic/warm-up steps, progress, dismissible device warning, and `Error-<description>` bounce back to pair selection. |
+| Live session | Shipped | Instant start (mic pre-acquired, pipeline warmed), pause/resume, stop with hard timeouts. |
+| Cloud AI | Shipped | Translation calls through the proxy to an OpenAI-compatible provider; providers OpenAI, DeepSeek, PPIO (`zai-org/glm-5.3-flash`) and Generic. The study-pack endpoint exists, but live-session wiring is pending. |
+| Settings auth | Shipped | Admin token protects POST/DELETE; GET status is public. |
+| Demo replay | Shipped | Deterministic replay of a fixture lecture with the local extractive provider. |
+| Live-session study pack | **Not yet shipped** | The pipeline, `LecturePack JSON v1`, citations, local extractive fallback and demo replay exist, but a real recording does not generate a pack yet. "View study pack" and "Saved" only show a pack produced by demo replay. |
+| Hustoday code integration | **Not yet shipped** | The app borrows the visual shell only; no Hustoday code is integrated. |
+| Cross-session memory | **Not yet shipped** | Each session is independent; no learner profile or history. |
+| Accounts / cloud sync | **Not yet shipped** | No login, no server-side history. |
+
 ## Product
 
-Two-Lane Live is a consented, one-tap lecture recorder with two simultaneous
-reading lanes and a post-class study pack:
+Two-Lane Live is a consented, one-tap lecture recorder inside a Hustoday-style
+web shell. The working app lives under **Tools → RecordIt**; Schedule and Notes
+are placeholders ("You haven't followed github.com/ECHEQ/"), and Me holds
+profile and privacy copy.
 
-1. The student accepts a consent gate, passes preflight checks, and starts
-   recording with one tap.
-2. The Chinese transcript appears live, segment by segment. Each finalized
-   segment gets a translation in the selected target lane, English or Spanish.
-   The lane is switched with a toggle; the two translations are never shown at
-   the same time.
-3. After the lecture, a post-class job turns the finalized transcript into a
-   study pack: a summary with key points, a Chinese/English/Spanish glossary,
-   exam dates and key information, flashcards, a quiz, and an off-topic bucket.
-4. Every generated item cites the transcript segments it came from, and the
-   whole pack exports as `LecturePack JSON v1`.
+The flow is:
 
-## In scope (MUST)
+1. **Record now** in the RecordIt hub.
+2. Choose a language pair, grouped **For Chinese Students** (English → Chinese,
+   the default) and **For Foreign Students** (Chinese → English, Chinese →
+   Spanish).
+3. A **loading screen** prepares the engine and model, acquires the microphone
+   and warms the pipeline, showing step progress and a dismissible device
+   warning. Failures show briefly and bounce back to pair selection with an
+   `Error-<description>` banner.
+4. Accept the **consent** gate.
+5. A **live session** shows the transcript and the translated lane, with
+   pause/resume and stop.
+6. **Saved / study pack** shows the latest pack. Today that pack comes from demo
+   replay only; live-session generation is pending.
 
-- A consent gate that records the scopes the student grants before any
-  microphone or transcript processing starts.
-- One-tap recording with pause, resume, and stop, plus a visible recording
-  indicator and elapsed time.
-- Live Chinese transcript built from finalized ASR segments, with interim text
-  shown while a segment is still being recognized.
-- One live target lane, English or Spanish, applied to finalized segments. A
-  language toggle retargets already-finalized rows.
-- A post-class study pack containing:
-  - a summary with 3-5 key points;
-  - a glossary with Chinese, English, and Spanish entries;
-  - exam dates and key information;
-  - 10-20 flashcards;
-  - exactly 5 quiz questions, each with four options;
-  - an off-topic bucket whose items cite transcript segments.
-- Segment-level citations on generated items, and export of the finished pack as
-  `LecturePack JSON v1` through the system share sheet.
-- Offline demo replay of a fixture lecture, clearly marked with a persistent
-  DEMO badge and using no microphone, ASR, or network.
-- Recovery paths: iOS 18-25 recognizer restarts with transcript stitching, a
-  resumable idempotent study-pack job, and a local extractive pack generator
-  when the cloud path is unavailable.
-- Visible consent, degraded-state, and pack-provenance labels.
+Two processing modes are selectable in Settings:
+
+- **Local (on-device):** in-browser Whisper; the engine and models ship with the
+  app origin. Audio never leaves the device. Compute runs on the user's hardware.
+- **Cloud AI:** translation and study packs go through the companion proxy to an
+  OpenAI-compatible provider. With the OpenAI provider, audio can also be
+  transcribed server-side; for DeepSeek, PPIO and Generic providers audio
+  transcription stays local because those endpoints are chat-only.
+
+Provider presets are **OpenAI**, **DeepSeek**, **PPIO**
+(`zai-org/glm-5.3-flash`) and **Generic (custom base URL)**. Keys are set at
+runtime in Settings and held in proxy memory (optionally mirrored to this
+browser's `localStorage`).
+
+## In scope (what ships)
+
+- The Expo web demo served by the distroless container (web + proxy, port 8080),
+  with a supported native Android/iOS development build.
+- Hustoday-style shell: Schedule, Notes, Tools, Me; RecordIt under Tools with
+  Record now, Saved and Settings.
+- Language-pair selection: Chinese → English, Chinese → Spanish, English →
+  Chinese (default).
+- Loading screen with engine/model/mic/warm-up steps, progress, a dismissible
+  device warning, a hard preparation timeout and an `Error-<description>`
+  bounce back to pair selection.
+- Consent gate before any microphone or transcript processing.
+- Live session with pause/resume and stop, plus visible elapsed time and error
+  states.
+- Local mode: in-browser Whisper (Transformers.js) with the engine and both
+  models vendored at the app origin, a model selector in Settings, 16 kHz
+  capture, a silence gate, repetition collapse, a Simplified-Chinese prompt, an
+  English prompt, ORT proxy worker, and a WebGPU probe that falls back to WASM.
+- Instant session start: the microphone is pre-acquired and the pipeline warmed
+  on the loading screen.
+- Cloud AI: translation and study-pack calls through the companion proxy to an
+  OpenAI-compatible provider, with the four provider presets.
+- Server ASR on `/v1/transcribe` for the OpenAI provider; generic providers
+  return `503 transcription_unsupported_provider`.
+- Admin-token-protected settings mutations; public GET status.
+- Demo replay, `LecturePack JSON v1`, citations and the local extractive
+  fallback (visible through demo replay).
+- Offline fixture replay with a persistent DEMO badge and no microphone, ASR or
+  network.
 
 ## Out of scope (CUT)
 
-- Simultaneous English and Spanish lanes. The app shows one target lane at a
-  time; the other language is reached only by toggling.
-- Any on-device LLM dependency. Study packs use the cloud provider or the local
-  extractive provider; no language model runs on the phone.
+- Hustoday code integration. The visual shell is a reference; no Hustoday code
+  is imported or wired.
+- Simultaneous English and Spanish lanes. One target lane is shown at a time;
+  the other language is reached only by selecting a different pair.
+- Any on-device LLM dependency. Cloud mode uses the provider; Local mode uses
+  in-browser Whisper and the local extractive study-pack provider.
 - Cross-session memory or a persistent learner profile. Each session is
   independent.
-- Hustoday or Bingyan Open Platform integration. The Bingyan client under
-  `src/bingyan` is untouched and unused by the MVP.
-- Speaker diarization, transcript editing, an iPad layout, and a web app.
-- iOS below 18 and Android below 13. Those versions are unsupported.
 - User accounts, cloud sync, and multi-device history.
+- Native-only processing as the only path. Web is the primary demo; native is
+  supported but not required.
+- Speaker diarization, transcript editing, and an iPad-specific layout.
 
 ## Processing policy
 
 | Stage | Where it runs | Behavior | Fallback |
 | --- | --- | --- | --- |
-| Audio capture | On device | The recorder captures PCM and writes a local audio journal. Raw audio never leaves the device. | Recorder journal and crash reconciliation keep the session state consistent. |
-| ASR | On device | iOS 26 uses Apple `SpeechAnalyzer`; Android uses the sherpa-onnx streaming Chinese model; iOS 18-25 uses `expo-speech-recognition` with 45-55 s restarts and tail stitching. | Acknowledge an unavailable engine and offer demo replay; never claim a transcript that was not produced. |
-| Translation | On device first | ML Kit translates finalized segments best effort. The policy keeps on-device output while its p95 stays within 2.5 s and confidence is healthy. | Cloud translation through the companion proxy, only with `translation_cloud` consent; otherwise stay on-device or show a degraded label. |
-| Study pack | Cloud by default | The companion proxy calls an OpenAI-compatible provider and returns a schema-validated `LecturePack JSON v1`. | If `summary_cloud` consent is denied, the proxy is unreachable, or provider output is invalid after retries, the local extractive provider builds the pack and provenance says `local_extractive`. |
-| Export | On device | The validated pack is serialized deterministically and shared as a JSON file. | Export failure is surfaced as a typed error; the pack stays on device. |
+| Audio capture | User's device | Web: `getUserMedia` + `MediaRecorder`, PCM through an `AudioContext` forced to 16 kHz. Native: `expo-audio` `AudioStream` with WAV parts. | HTTPS-or-localhost requirement on web; typed recorder errors on native. |
+| ASR | User's device, or proxy for OpenAI cloud mode | Web Local mode: in-browser Whisper with vendored engine/models. Native build: Apple Speech / sherpa-onnx adapters. Cloud AI + OpenAI: server Whisper via `/v1/transcribe`. | Local Whisper for non-OpenAI providers; typed `503` errors instead of a fake transcript. |
+| Translation | Proxy, or native on-device | Web: companion proxy calls the OpenAI-compatible chat provider. Native: ML Kit on-device first. | Declared lane remains visible; a failed cloud call surfaces a typed error rather than silently switching. |
+| Study pack | Proxy (pipeline shipped, live wiring pending) | The proxy and the local extractive provider implement `LecturePack JSON v1`; demo replay generates a valid pack today. A real recording does **not** generate one yet. | Demo replay pack; no live-session pack is claimed. |
+| Export | User's device | A validated pack serializes deterministically and is shared as a JSON file. | Export failure is a typed error; the pack stays on device. |
 
 Additional rules:
 
-- No raw audio upload. The proxy rejects request bodies containing `audio` or
-  `pcm` fields, and request bodies are capped at 2 MB of JSON.
-- Provider keys exist only in the server process. The app receives only
-  `EXPO_PUBLIC_API_BASE_URL`; it never receives a provider key.
-- Consent scopes are `asr` (required for any processing), `translation_cloud`,
-  and `summary_cloud`. A missing scope blocks that path rather than silently
-  enabling it.
-- The translation policy is explicit: on-device first, cloud only with consent
-  and connectivity, always labeled by lane.
+- Local mode never uploads audio. Cloud mode uploads only when the OpenAI
+  provider is selected for server transcription.
+- Provider keys exist only in the server process or the browser settings store;
+  the app never receives a key from the proxy.
+- Consent scopes gate the processing paths. A missing scope blocks that path
+  rather than silently enabling it.
 
-## Hardware gates
+## Security and settings
 
-These gates are run by the team on named physical devices. They are the release
-criteria for the live path; the demo replay is not a substitute for them. Day
-numbers assume a 7-day calendar with Day 7 reserved for buffer and submission
-freeze.
+- **Admin token.** Settings mutations require the admin token: `SETTINGS_TOKEN`
+  when set, otherwise an 8-character token generated at startup and printed
+  **once** in the podman logs. Enter it in **Settings → AI API → Admin token**;
+  it is stored in this tab's `sessionStorage` and sent as `x-settings-token`.
+- **Public status, locked writes.** `GET /v1/settings` is public and returns only
+  the status projection. `POST` and `DELETE` return **401** with
+  `settings_locked` without a valid token.
+- **Key storage.** The proxy keeps the provider key in memory, so a restart
+  clears it. The optional **Remember on this device** switch mirrors the key to
+  this browser's `localStorage`; leave it off to keep the key in memory for the
+  current tab only.
+- **Tunnel warning.** Use `localhost` or an HTTPS tunnel for the demo, and never
+  expose the proxy publicly as an open key endpoint. The admin token protects key
+  changes, but treat the proxy host as part of the processing boundary.
 
-| Gate | Day / deadline | Device | Pass condition | Fail action |
-| --- | --- | --- | --- | --- |
-| G0 | Day 1, end of day | iPhone 15 Pro or newer on iOS 26; Pixel 8/9 or Galaxy S24/S25 on Android 14+ | Development build installs and launches on both devices; a 30-minute screen-off capture completes without a crash or lost session. | Fix the build blocker; if it cannot be fixed by Day 2, submit the demo replay path and state the live path as unverified. |
-| G1 | Day 2, end of day | iPhone 15 Pro or newer, iOS 26 | A 60-minute Chinese lecture produces a continuous transcript with no unrecovered gap; ASR WER spot-check is at or below the 30-35% gate. | Cap the live demo at 20 minutes, keep the demo replay as the primary demo, and record the limitation. |
-| G2 | Day 3, end of day | Pixel 8/9 or Galaxy S24/S25, Android 14+ | A 30-minute Chinese lecture produces a continuous sherpa-onnx transcript without a crash; ASR WER spot-check is at or below the 30-35% gate. | Mark Android live capture experimental; demo on iOS and keep Android on fixture replay. |
-| G3 | Day 4, end of day | Both named devices | A 30-segment sample translates with usable English and Spanish output; translation p95 is at or below 2.5 s; each row shows its lane label. | Require cloud translation for the demo when consent and connectivity allow; otherwise show the on-device degraded label and lower the claim. |
-| G4 | Day 5, end of day | Both named devices | A 30-minute transcript produces a pack that passes `validateLecturePack`; every citation points at a real segment; counts match the schema. | Generate the pack with the local extractive provider, mark provenance `local_extractive`, and keep the cloud path out of the demo. |
-| G5 | Day 6, end of day | Both named devices | Airplane mode, an app kill during a session or pack job, and a forced cloud timeout all recover: transcript stitching resumes, the pack job resumes without duplicate provider calls, and the local fallback completes. | Disable the affected automatic path in the demo and document the manual recovery step. |
+## Hardware and device notes
+
+- **Demo devices.** Use a PC for Local mode; it transcribes comfortably. For a
+  phone demo, open the container through an HTTPS tunnel with **Cloud AI**, since
+  phone browsers — especially iPhone/Safari — are much slower at local compute.
+- Local transcription speed and quality depend on the device and the chosen
+  model: Accurate (`whisper-small`, ~250 MB) is best on a desktop, Balanced
+  (`whisper-base`, ~50 MB) or Cloud AI is safer on a phone.
+- The browser demo needs HTTPS or localhost for the microphone. A phone on plain
+  LAN HTTP loads the UI but never gets a mic prompt.
+
+### Release gates
+
+| Gate | Platform | Pass condition | Current state |
+| --- | --- | --- | --- |
+| Web demo | Brave (Chromium) on Linux desktop, localhost | Local Whisper, microphone, loading/start/pause/stop, Cloud proxy stub all work | Tested |
+| Web breadth | Chrome, Edge, Firefox, Safari, mobile browsers | Same flow as the web demo | **Not tested** — do not claim support |
+| Native Android | Android development build | Install, capture, ASR, pause/resume/stop | Supported, not demo-gated in this doc |
+| Native iOS | iOS development build | Install, capture, ASR, pause/resume/stop | Supported, not demo-gated in this doc |
+
+Browser support detail, including the exact tested surface and the checklist to
+promote another browser, is in [`docs/browsers.md`](../docs/browsers.md).
 
 ## Decisions
 
 - Expo SDK 58 with Expo Router, strict TypeScript, and Jest.
-- Development build only. Expo Go is unsupported because recording, ASR,
-  ML Kit translation, SQLite, and sharing are native modules.
+- Web is the primary demo, served by the distroless container; native
+  development builds are supported but not the demo path.
 - `LecturePack JSON v1` is the export seam. A future Hustoday integration can
   consume the pack without changing the capture pipeline.
-- 3 engineers and a 7-calendar-day build, with Day 7 reserved for buffer and
-  submission freeze.
 - A small local Node proxy is the only holder of provider keys.
-- On-device ASR and on-device translation are the default; the cloud is a
-  consent-gated enhancement, not a requirement for a usable session.
-
-The shipped interface uses a light Hustoday visual language: a light gray page
-background, white rounded cards, a coral primary color, and a four-tab bottom
-bar (Schedule, Notes, Tools, Me). This is a visual reference only; the Hustoday
-integration remains out of scope. Capture uses the `expo-audio` `AudioStream`
-for real int16 PCM and WAV files with background recording enabled, and
-pause/resume rotates file parts while `Session.audioPath` tracks the part being
-written.
+- Local transcription is the privacy-preserving default; Cloud AI is the
+  recommended path on low-end hardware and for phone demos.
 
 ## Success criteria
 
-- Demo replay produces a schema-valid `LecturePack JSON v1` on a clean install,
-  with no network and no microphone.
-- The live gate run meets the recorded thresholds: ASR WER spot-check at or
-  below 30-35%, translation p95 at or below 2.5 s, a schema-valid pack, and
-  working recovery for the G5 scenarios.
-- Consent, translation lane, degraded state, and pack provenance are visible in
-  the UI; a fixture run is never presented as a live lecture.
-- Local web transcription quality and latency follow the device and the chosen
-  model: a PC with the Accurate `whisper-small` model is fast and more accurate,
-  while phones, especially iPhone/Safari, are slower, and the Balanced
-  `whisper-base` model or Cloud AI is the safer choice on low-end hardware.
-  Cloud AI is the recommended fallback for low-end phones and phone demos.
+- The web demo records from the browser microphone over HTTPS or localhost,
+  completes the loading screen, starts the live session instantly, and pauses,
+  resumes and stops cleanly on the tested browser.
+- Local mode transcribes in the browser with the vendored engine and model, with
+  no CDN fetch, no key and no audio upload.
+- Cloud AI reaches the companion proxy, translates through the configured
+  provider, and reports a clear typed error when the proxy or provider is
+  unavailable.
+- Settings changes are locked without the admin token; GET status stays public
+  and never returns the key.
+- Demo replay produces a schema-valid `LecturePack JSON v1` with no network and
+  no microphone, and the UI marks it as demo.
+- The study-pack gap is stated honestly: live recordings do not generate a pack
+  yet, and "Saved" only shows a demo-replay pack.
+- Quality and latency follow the device and model. A PC with Accurate is fast;
+  phones, especially iPhone/Safari, are slower and should use Balanced or Cloud
+  AI.
 
 ## User flow
 
-The end-to-end flow, including degraded and recovery branches, is in
-[`user-flow.md`](./user-flow.md).
+The end-to-end flow, including the loading and error branches, is in
+[`user-flow.md`](./user-flow.md). Browser support is in
+[`docs/browsers.md`](../docs/browsers.md).
