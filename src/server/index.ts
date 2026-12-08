@@ -8,11 +8,21 @@
 export {
   DEFAULT_OPENAI_BASE_URL,
   DEFAULT_OPENAI_MODEL,
+  DEFAULT_OPENAI_TRANSCRIBE_MODEL,
   DEFAULT_PORT,
   loadConfig,
   type ServerConfig,
   type ServerEnv,
 } from "./config";
+export {
+  createCredentialStore,
+  type CredentialDefaults,
+  type CredentialSource,
+  type CredentialStore,
+  type CredentialUpdate,
+  type PublicCredentials,
+  type RuntimeCredentials,
+} from "./credentials";
 export {
   handleStudyPack,
   handleTranslate,

@@ -1,8 +1,25 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 
+import {
+  DEFAULT_AI_SETTINGS,
+  clearAiSettings,
+  fetchSettingsStatus,
+  loadAiSettings,
+  saveAiSettings,
+  syncAiSettingsToProxy,
+  type AiSettings,
+  type AiSettingsStatus,
+} from "@/features/recordit/ai-settings";
 import {
   getSettings,
   loadSettings,
@@ -14,6 +31,8 @@ import {
 } from "@/features/recordit/settings";
 import {
   LargeTitle,
+  Pill,
+  PrimaryButton,
   Screen,
   colors,
   layout,
@@ -42,13 +61,86 @@ const MODE_OPTIONS: readonly ModeOption[] = [
   },
 ];
 
-/** RecordIt settings: choose how translation and study packs are processed. */
+interface AiDraft {
+  readonly apiKey: string;
+  readonly baseUrl: string;
+  readonly chatModel: string;
+  readonly transcribeModel: string;
+  readonly remember: boolean;
+}
+
+/** Builds the form from stored settings; the key input always starts blank. */
+function draftFromSettings(settings: AiSettings): AiDraft {
+  return {
+    apiKey: "",
+    baseUrl: settings.baseUrl,
+    chatModel: settings.chatModel,
+    transcribeModel: settings.transcribeModel,
+    remember: settings.remember,
+  };
+}
+
+interface AiFieldProps {
+  readonly label: string;
+  readonly value: string;
+  readonly onChangeText: (value: string) => void;
+  readonly testID: string;
+  readonly placeholder?: string;
+  readonly secure?: boolean;
+  readonly keyboardType?: "default" | "url";
+  readonly hint?: string;
+}
+
+function AiField({
+  label,
+  value,
+  onChangeText,
+  testID,
+  placeholder,
+  secure = false,
+  keyboardType = "default",
+  hint,
+}: AiFieldProps) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType={keyboardType}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={colors.textTertiary}
+        secureTextEntry={secure}
+        style={styles.input}
+        testID={testID}
+        value={value}
+      />
+      {hint !== undefined ? <Text style={styles.fieldHint}>{hint}</Text> : null}
+    </View>
+  );
+}
+
+/** RecordIt settings: processing mode and the web AI proxy configuration. */
 export default function RecordItSettingsScreen() {
   const [settings, setLocalSettings] = useState<RecordItSettings>(() =>
     getSettings(),
   );
   const [saved, setSaved] = useState(false);
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [storedAi, setStoredAi] = useState<AiSettings>(() => loadAiSettings());
+  const [draft, setDraft] = useState<AiDraft>(() =>
+    draftFromSettings(loadAiSettings()),
+  );
+  const [proxyStatus, setProxyStatus] = useState<AiSettingsStatus | null>(null);
+  const [aiChecking, setAiChecking] = useState(true);
+  const [aiBusy, setAiBusy] = useState<"save" | "clear" | null>(null);
+  const [aiFeedback, setAiFeedback] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const unsubscribe = subscribe(setLocalSettings);
@@ -59,6 +151,43 @@ export default function RecordItSettingsScreen() {
         clearTimeout(savedTimer.current);
       }
     };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void fetchSettingsStatus().then((result) => {
+      if (!active) {
+        return;
+      }
+      if (result.kind === "ok") {
+        setProxyStatus(result.status);
+        setStatusError(null);
+      } else {
+        setProxyStatus(null);
+        setStatusError(result.error);
+      }
+      setAiChecking(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (feedbackTimer.current !== null) {
+        clearTimeout(feedbackTimer.current);
+      }
+    },
+    [],
+  );
+
+  const showFeedback = useCallback((message: string): void => {
+    setAiFeedback(message);
+    if (feedbackTimer.current !== null) {
+      clearTimeout(feedbackTimer.current);
+    }
+    feedbackTimer.current = setTimeout(() => setAiFeedback(null), 1800);
   }, []);
 
   const onBack = useCallback((): void => {
@@ -78,6 +207,86 @@ export default function RecordItSettingsScreen() {
     }
     savedTimer.current = setTimeout(() => setSaved(false), 1600);
   }, []);
+
+  const updateDraft = useCallback((patch: Partial<AiDraft>): void => {
+    setDraft((previous) => ({ ...previous, ...patch }));
+  }, []);
+
+  const onSaveAi = useCallback(async (): Promise<void> => {
+    if (aiBusy !== null) {
+      return;
+    }
+    const typedKey = draft.apiKey.trim();
+    const apiKey = typedKey.length > 0 ? typedKey : storedAi.apiKey;
+    if (apiKey.length === 0) {
+      setAiError("Enter an API key before saving.");
+      return;
+    }
+
+    setAiBusy("save");
+    setAiError(null);
+    setAiFeedback(null);
+
+    const next = saveAiSettings({
+      apiKey,
+      baseUrl: draft.baseUrl,
+      chatModel: draft.chatModel,
+      transcribeModel: draft.transcribeModel,
+      remember: draft.remember,
+    });
+    setStoredAi(next);
+
+    const result = await syncAiSettingsToProxy();
+    setAiBusy(null);
+
+    if (result.kind === "synced") {
+      setProxyStatus(result.status);
+      setStatusError(null);
+      updateDraft({ apiKey: "" });
+      showFeedback("Saved");
+      return;
+    }
+    if (result.kind === "skipped") {
+      setAiError("Enter an API key before saving.");
+      return;
+    }
+    setAiError(
+      `Saved on this device, but the proxy did not accept it: ${result.error}`,
+    );
+  }, [aiBusy, draft, showFeedback, storedAi.apiKey, updateDraft]);
+
+  const onClearAi = useCallback(async (): Promise<void> => {
+    if (aiBusy !== null) {
+      return;
+    }
+    setAiBusy("clear");
+    setAiError(null);
+    setAiFeedback(null);
+
+    const result = await clearAiSettings();
+    setStoredAi(DEFAULT_AI_SETTINGS);
+    setDraft(draftFromSettings(DEFAULT_AI_SETTINGS));
+
+    const refreshed = await fetchSettingsStatus();
+    setProxyStatus(refreshed.kind === "ok" ? refreshed.status : null);
+    setStatusError(refreshed.kind === "ok" ? null : refreshed.error);
+    setAiBusy(null);
+
+    if (result.kind === "cleared") {
+      showFeedback("Cleared");
+    } else {
+      setAiError(
+        `Cleared on this device, but the proxy did not confirm: ${result.error}`,
+      );
+    }
+  }, [aiBusy, showFeedback]);
+
+  const configured = proxyStatus?.configured === true;
+  const statusLabel = aiChecking
+    ? "Checking…"
+    : configured
+      ? "Configured"
+      : "Not configured";
 
   return (
     <View style={styles.root}>
@@ -140,6 +349,127 @@ export default function RecordItSettingsScreen() {
               </Pressable>
             );
           })}
+        </View>
+
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>AI API</Text>
+            <Pill
+              label={statusLabel}
+              size="sm"
+              testID="ai-status"
+              variant={configured ? "mint" : "neutral"}
+            />
+          </View>
+          <Text style={styles.sectionSubtitle}>
+            Used by the companion proxy for web transcription, translation and
+            study packs.
+          </Text>
+
+          <View style={styles.aiCard}>
+            <AiField
+              hint={
+                configured
+                  ? "Saved — enter a new key to replace"
+                  : undefined
+              }
+              label="API key"
+              onChangeText={(value) => updateDraft({ apiKey: value })}
+              placeholder="sk-..."
+              secure
+              testID="ai-api-key"
+              value={draft.apiKey}
+            />
+            <AiField
+              keyboardType="url"
+              label="Base URL"
+              onChangeText={(value) => updateDraft({ baseUrl: value })}
+              testID="ai-base-url"
+              value={draft.baseUrl}
+            />
+            <AiField
+              label="Chat model"
+              onChangeText={(value) => updateDraft({ chatModel: value })}
+              testID="ai-chat-model"
+              value={draft.chatModel}
+            />
+            <AiField
+              label="Transcription model"
+              onChangeText={(value) =>
+                updateDraft({ transcribeModel: value })
+              }
+              testID="ai-transcribe-model"
+              value={draft.transcribeModel}
+            />
+
+            <View style={styles.rememberRow}>
+              <View style={styles.rememberText}>
+                <Text style={styles.rememberLabel}>
+                  Remember on this device
+                </Text>
+                <Text style={styles.fieldHint}>
+                  Stores the key in this browser. Leave off to keep it in memory
+                  for this tab only.
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabel="Remember on this device"
+                onValueChange={(value) => updateDraft({ remember: value })}
+                testID="ai-remember"
+                value={draft.remember}
+              />
+            </View>
+
+            <View style={styles.actions}>
+              <PrimaryButton
+                fullWidth
+                label="Save"
+                loading={aiBusy === "save"}
+                onPress={() => void onSaveAi()}
+                style={styles.action}
+                testID="ai-save"
+              />
+              <PrimaryButton
+                fullWidth
+                label="Clear"
+                loading={aiBusy === "clear"}
+                onPress={() => void onClearAi()}
+                style={styles.action}
+                testID="ai-clear"
+                variant="secondary"
+              />
+            </View>
+
+            {aiFeedback !== null ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={styles.feedback}
+                testID="ai-feedback"
+              >
+                {aiFeedback}
+              </Text>
+            ) : null}
+            {aiError !== null ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={styles.error}
+                testID="ai-error"
+              >
+                {aiError}
+              </Text>
+            ) : null}
+            {statusError !== null && aiError === null ? (
+              <Text style={styles.fieldHint} testID="ai-status-error">
+                Could not reach the proxy settings endpoint. Start the proxy and
+                reopen this screen.
+              </Text>
+            ) : null}
+
+            <Text style={styles.securityNote}>
+              The proxy keeps the key in memory, so restarting it clears the key.
+              Use localhost or HTTPS, and never expose the proxy publicly.
+            </Text>
+          </View>
         </View>
 
         <View style={styles.status}>
@@ -235,6 +565,90 @@ const styles = StyleSheet.create({
   radioSelected: {
     backgroundColor: colors.coral,
     borderColor: colors.coral,
+  },
+  section: {
+    gap: spacing.sm,
+    marginTop: spacing.xl,
+  },
+  sectionHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  sectionTitle: {
+    ...typography.section,
+    color: colors.textPrimary,
+  },
+  sectionSubtitle: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+  aiCard: {
+    ...shadow,
+    backgroundColor: colors.surface,
+    borderColor: colors.separator,
+    borderRadius: radii.card,
+    borderWidth: 1.5,
+    gap: spacing.lg,
+    marginTop: spacing.xs,
+    padding: spacing.lg,
+  },
+  field: {
+    gap: spacing.xs,
+  },
+  fieldLabel: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontWeight: "600",
+  },
+  input: {
+    ...typography.body,
+    backgroundColor: colors.surfaceMuted,
+    borderColor: colors.separator,
+    borderRadius: radii.button,
+    borderWidth: 1,
+    color: colors.textPrimary,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  fieldHint: {
+    ...typography.caption,
+    color: colors.textTertiary,
+  },
+  rememberRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.md,
+  },
+  rememberText: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  rememberLabel: {
+    ...typography.body,
+    color: colors.textPrimary,
+  },
+  actions: {
+    flexDirection: "row",
+    gap: spacing.md,
+  },
+  action: {
+    flex: 1,
+  },
+  feedback: {
+    ...typography.caption,
+    color: colors.success,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  error: {
+    ...typography.caption,
+    color: colors.danger,
+    textAlign: "center",
+  },
+  securityNote: {
+    ...typography.caption,
+    color: colors.textTertiary,
   },
   status: {
     minHeight: spacing.xl,

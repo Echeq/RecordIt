@@ -68,10 +68,23 @@ study pack screens, and the proxy contract. It does not prove native behavior.
 
 ## Translation and summary provider
 
-The proxy runs with `STUB_MODE=true`, so `POST /v1/translate` and
+Open **RecordIt → Settings → AI API** in the web demo to configure the
+provider at runtime: paste an API key, optionally change the base URL, chat
+model and transcription model, then press **Save**. The browser posts to the
+proxy's `POST /v1/settings`, so no `-e OPENAI_API_KEY` is needed and the key is
+never returned to the client. **Clear** deletes it with `DELETE /v1/settings`.
+
+- The container keeps the key **in memory only**, so restarting it clears the
+  key. Reload the page after a restart to push a remembered key again.
+- **Remember on this device** is optional and stores the key in this browser's
+  `localStorage`; with it off the key lives only in memory for the current tab.
+- Use `localhost` or HTTPS and never expose the proxy publicly: anyone who can
+  reach it could use the configured key.
+
+The proxy runs with `STUB_MODE=true` by default, so `POST /v1/translate` and
 `POST /v1/study-pack` return deterministic stub output even though the browser
-sends real transcripts. To use a live provider, pass a key and disable stub
-mode at run time:
+sends real transcripts. You can still start it with a key from the environment
+and disable stub mode at run time instead:
 
 ```sh
 podman run -d --name bingyan-host -p 8080:8080 \
@@ -79,8 +92,8 @@ podman run -d --name bingyan-host -p 8080:8080 \
   bingyan-recordit:distroless
 ```
 
-Keep the key in the server process only; never bake it into the image or expose
-it as an `EXPO_PUBLIC_*` variable.
+Keep a key passed this way in the server process only; never bake it into the
+image or expose it as an `EXPO_PUBLIC_*` variable.
 
 ## Server transcription
 
@@ -94,14 +107,14 @@ typically about **5-8 s** from the start of that segment.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `OPENAI_API_KEY` | empty | Required for server transcription; also enables live translation and study packs when `STUB_MODE=false`. |
+| `OPENAI_API_KEY` | empty | Optional startup key for server transcription; also enables live translation and study packs when `STUB_MODE=false`. Settings → AI API is the runtime alternative. |
 | `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Speech-to-text model used by `/v1/transcribe`. |
 | `STUB_MODE` | `false` in the server, `true` in the image | Set to `false` together with a key for real translation and study packs. Stub mode never enables transcription. |
 
 Each uploaded segment is limited to **10 MB**; larger bodies are rejected by
-the proxy before any provider call. Without `OPENAI_API_KEY`,
-`POST /v1/transcribe` returns **503** with a typed error instead of a
-transcript:
+the proxy before any provider call. Without a key configured in Settings or
+via `OPENAI_API_KEY`, `POST /v1/transcribe` returns **503** with a typed error
+instead of a transcript:
 
 ```sh
 curl -s -o /tmp/tr.json -w "%{http_code}\n" \
@@ -110,7 +123,7 @@ curl -s -o /tmp/tr.json -w "%{http_code}\n" \
   --data-binary "dummy"
 # 503
 cat /tmp/tr.json
-# {"error":{"code":"transcription_unavailable","message":"Server transcription requires OPENAI_API_KEY. Set it on the proxy container."}}
+# {"error":{"code":"transcription_unavailable","message":"Server transcription requires an API key. Set it in the proxy settings."}}
 ```
 
 To enable server transcription, pass a key at run time (never bake it into the
@@ -195,7 +208,7 @@ $ curl -s -o /tmp/tr.json -w "%{http_code}\n" \
     --data-binary "dummy"
 503
 $ cat /tmp/tr.json
-{"error":{"code":"transcription_unavailable","message":"Server transcription requires OPENAI_API_KEY. Set it on the proxy container."}}
+{"error":{"code":"transcription_unavailable","message":"Server transcription requires an API key. Set it in the proxy settings."}}
 ```
 
 `GET /` returns the exported `index.html` (`<!doctype html>`, title

@@ -7,13 +7,30 @@
 
 import { describe, expect, it } from "@jest/globals";
 
-import { loadConfig } from "../config";
+import {
+  DEFAULT_OPENAI_BASE_URL,
+  DEFAULT_OPENAI_MODEL,
+  DEFAULT_OPENAI_TRANSCRIBE_MODEL,
+} from "../config";
 import {
   MAX_TRANSCRIBE_AUDIO_BYTES,
   type TranscribeRequestBody,
 } from "../contracts";
+import {
+  createCredentialStore,
+  type CredentialStore,
+} from "../credentials";
 import { handleTranscribe, type HandlerDeps } from "../handlers";
 import { OpenAiProvider, type Provider } from "../provider";
+
+function credentialStore(): CredentialStore {
+  return createCredentialStore({
+    apiKey: undefined,
+    baseUrl: DEFAULT_OPENAI_BASE_URL,
+    chatModel: DEFAULT_OPENAI_MODEL,
+    transcribeModel: DEFAULT_OPENAI_TRANSCRIBE_MODEL,
+  });
+}
 
 function fakeProvider(
   text = "你好",
@@ -37,8 +54,11 @@ function fakeProvider(
   return { provider, calls };
 }
 
-function deps(provider: Provider): HandlerDeps {
-  return { mode: "live", provider };
+function deps(
+  provider: Provider,
+  credentials: CredentialStore = credentialStore(),
+): HandlerDeps {
+  return { credentials, getMode: () => "live", provider };
 }
 
 function request(
@@ -115,11 +135,11 @@ describe("POST /v1/transcribe", () => {
   });
 
   it("returns 503 when the proxy has no OPENAI_API_KEY", async () => {
-    const config = loadConfig({});
-    expect(config.openaiApiKey).toBeUndefined();
+    const credentials = credentialStore();
+    expect(credentials.get().apiKey).toBe("");
     const result = await handleTranscribe(
       request(),
-      deps(new OpenAiProvider(config)),
+      deps(new OpenAiProvider(credentials), credentials),
     );
     expect(result.status).toBe(503);
     expect(result.body).toMatchObject({

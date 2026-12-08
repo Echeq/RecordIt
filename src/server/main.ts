@@ -18,6 +18,7 @@ import {
   errorBody,
   MAX_TRANSCRIBE_AUDIO_BYTES,
 } from "./contracts";
+import { createCredentialStore } from "./credentials";
 import {
   handleStudyPack,
   handleTranscribe,
@@ -53,7 +54,7 @@ function sendJson(
 
 function setCors(res: ServerResponse): void {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
   res.setHeader(
     "Access-Control-Allow-Headers",
     "content-type, x-language, x-consent",
@@ -248,7 +249,50 @@ async function route(
       methodNotAllowed(res, "GET");
       return;
     }
-    sendJson(res, 200, { ok: true, mode: deps.mode });
+    sendJson(res, 200, { ok: true, mode: deps.getMode() });
+    return;
+  }
+
+  if (pathname === "/v1/settings") {
+    if (req.method === "GET") {
+      sendJson(res, 200, deps.credentials.publicView());
+      return;
+    }
+
+    if (req.method === "DELETE") {
+      deps.credentials.clear();
+      sendJson(res, 200, deps.credentials.publicView());
+      return;
+    }
+
+    if (req.method === "POST") {
+      const read = await readJsonBody(req);
+      if (!read.ok) {
+        sendJson(res, read.error.status, read.error.toBody());
+        return;
+      }
+      try {
+        deps.credentials.set(read.value);
+      } catch (error) {
+        if (error instanceof ApiError) {
+          sendJson(res, error.status, error.toBody());
+        } else {
+          sendJson(
+            res,
+            500,
+            errorBody(
+              "internal_error",
+              "The server failed to process the request.",
+            ),
+          );
+        }
+        return;
+      }
+      sendJson(res, 200, deps.credentials.publicView());
+      return;
+    }
+
+    methodNotAllowed(res, "GET,POST,DELETE");
     return;
   }
 
@@ -312,10 +356,26 @@ async function route(
 
 /** Creates the configured HTTP server without starting it. */
 export function createBingyanServer(config: ServerConfig): Server {
-  const mode: ServerMode = config.stubMode ? "stub" : "live";
+  const credentials = createCredentialStore({
+    apiKey: config.openaiApiKey,
+    baseUrl: config.openaiBaseUrl,
+    chatModel: config.openaiModel,
+    transcribeModel: config.transcribeModel,
+  });
+
+  // A key entered in Settings always enables live mode. With no runtime key,
+  // STUB_MODE (and the absence of an env key) decides as before.
+  const getMode = (): ServerMode =>
+    credentials.get().source === "runtime"
+      ? "live"
+      : config.stubMode
+        ? "stub"
+        : "live";
+
   const deps: HandlerDeps = {
-    mode,
-    provider: new OpenAiProvider(config),
+    credentials,
+    getMode,
+    provider: new OpenAiProvider(credentials),
     ...(config.webRoot !== undefined ? { webRoot: config.webRoot } : {}),
   };
 

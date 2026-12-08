@@ -148,6 +148,21 @@ container; use a device development build for those. See
 [docs/container.md](docs/container.md) for commands, the healthcheck, image
 size and Podman notes.
 
+## Configure the AI provider (web)
+
+Open **RecordIt → Settings → AI API** in the web demo to set the API key, base
+URL, chat model and transcription model at runtime. **Save** pushes the key to
+the companion proxy's `POST /v1/settings`, so no `-e OPENAI_API_KEY` is needed;
+the key is never returned to the browser. **Clear** removes it with
+`DELETE /v1/settings`.
+
+- The proxy keeps the key **in memory only**, so restarting it clears the key.
+  Reload the page after a restart to push a remembered key again.
+- **Remember on this device** stores the key in this browser's `localStorage`.
+  Turn it off to keep the key in memory for the current tab only.
+- Use `localhost` or HTTPS, and never expose the proxy publicly: anyone who can
+  reach it could use the configured key.
+
 ## Project structure
 
 ```text

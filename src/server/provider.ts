@@ -7,7 +7,7 @@
  */
 
 import { validateLecturePack, type LecturePackV1 } from "../domain/lecturepack";
-import type { ServerConfig } from "./config";
+import type { CredentialStore } from "./credentials";
 import {
   ApiError,
   type StudyPackRequestBody,
@@ -113,10 +113,10 @@ function parseJsonContent(content: string): unknown {
 
 /** Live OpenAI-compatible provider. */
 export class OpenAiProvider implements Provider {
-  private readonly config: ServerConfig;
+  private readonly credentials: CredentialStore;
 
-  constructor(config: ServerConfig) {
-    this.config = config;
+  constructor(credentials: CredentialStore) {
+    this.credentials = credentials;
   }
 
   private async complete(
@@ -124,25 +124,27 @@ export class OpenAiProvider implements Provider {
     user: string,
     maxTokens: number,
   ): Promise<unknown> {
-    const apiKey = this.config.openaiApiKey;
-    if (apiKey === undefined) {
+    // Read on every request so a runtime key set through Settings takes
+    // effect without restarting the proxy.
+    const credentials = this.credentials.get();
+    if (credentials.apiKey.length === 0) {
       throw new ApiError(
         500,
         "provider_not_configured",
-        "The live provider is not configured with a server-side key.",
+        "The live provider is not configured with an API key.",
       );
     }
 
     let response: Response;
     try {
-      response = await fetch(`${this.config.openaiBaseUrl}/chat/completions`, {
+      response = await fetch(`${credentials.baseUrl}/chat/completions`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          authorization: `Bearer ${apiKey}`,
+          authorization: `Bearer ${credentials.apiKey}`,
         },
         body: JSON.stringify({
-          model: this.config.openaiModel,
+          model: credentials.chatModel,
           temperature: 0,
           max_tokens: maxTokens,
           response_format: { type: "json_object" },
@@ -262,12 +264,12 @@ export class OpenAiProvider implements Provider {
     mimeType: string,
     language: "zh" | "en",
   ): Promise<{ text: string }> {
-    const apiKey = this.config.openaiApiKey;
-    if (apiKey === undefined) {
+    const credentials = this.credentials.get();
+    if (credentials.apiKey.length === 0) {
       throw new ApiError(
         503,
         "transcription_unavailable",
-        "Server transcription requires OPENAI_API_KEY. Set it on the proxy container.",
+        "Server transcription requires an API key. Set it in the proxy settings.",
       );
     }
 
@@ -279,17 +281,17 @@ export class OpenAiProvider implements Provider {
       new Blob([audioPart], { type: mimeType }),
       "segment.webm",
     );
-    form.append("model", this.config.transcribeModel);
+    form.append("model", credentials.transcribeModel);
     form.append("language", language);
     form.append("response_format", "json");
 
     let response: Response;
     try {
       response = await fetch(
-        `${this.config.openaiBaseUrl}/audio/transcriptions`,
+        `${credentials.baseUrl}/audio/transcriptions`,
         {
           method: "POST",
-          headers: { authorization: `Bearer ${apiKey}` },
+          headers: { authorization: `Bearer ${credentials.apiKey}` },
           body: form,
         },
       );
@@ -340,7 +342,7 @@ export class OpenAiProvider implements Provider {
       JSON.stringify({
         session: input.session,
         segments: input.segments,
-        model: this.config.openaiModel,
+        model: this.credentials.get().chatModel,
       }),
       4000,
     );

@@ -11,6 +11,15 @@ import {
   type LecturePackV1,
 } from "../../domain/lecturepack";
 import {
+  DEFAULT_OPENAI_BASE_URL,
+  DEFAULT_OPENAI_MODEL,
+  DEFAULT_OPENAI_TRANSCRIBE_MODEL,
+} from "../config";
+import {
+  createCredentialStore,
+  type CredentialStore,
+} from "../credentials";
+import {
   handleStudyPack,
   handleTranslate,
   type HandlerDeps,
@@ -74,6 +83,15 @@ function studyBody(): Record<string, unknown> {
   };
 }
 
+function credentialStore(): CredentialStore {
+  return createCredentialStore({
+    apiKey: undefined,
+    baseUrl: DEFAULT_OPENAI_BASE_URL,
+    chatModel: DEFAULT_OPENAI_MODEL,
+    transcribeModel: DEFAULT_OPENAI_TRANSCRIBE_MODEL,
+  });
+}
+
 function stubDeps(): HandlerDeps {
   const provider: Provider = {
     translate: async () => {
@@ -86,11 +104,19 @@ function stubDeps(): HandlerDeps {
       throw new Error("stub mode must not call the provider");
     },
   };
-  return { mode: "stub", provider };
+  return {
+    credentials: credentialStore(),
+    getMode: () => "stub",
+    provider,
+  };
 }
 
 function liveDeps(provider: Provider): HandlerDeps {
-  return { mode: "live", provider };
+  return {
+    credentials: credentialStore(),
+    getMode: () => "live",
+    provider,
+  };
 }
 
 describe("POST /v1/translate", () => {

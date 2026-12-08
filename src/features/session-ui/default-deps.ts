@@ -12,6 +12,7 @@ import type {
   RecorderFilePort,
   RecorderPort,
 } from "@/features/recorder";
+import { syncAiSettingsToProxy } from "@/features/recordit/ai-settings";
 import type { LanguagePair } from "@/features/recordit/pairs";
 import { pairSource, pairTarget } from "@/features/recordit/pairs";
 import { loadSettings } from "@/features/recordit/settings";
@@ -154,6 +155,18 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
   const source = sourceCode(pair);
   const target = targetCode(pair);
   const settings = await loadSettings();
+
+  // The proxy keeps the AI key in memory, so a restart (or a page reload
+  // against a restarted proxy) clears it. Re-push a remembered key before the
+  // translation and ASR adapters start making requests. Failures are ignored:
+  // on-device processing and the stub provider still work without a key.
+  if (isWeb) {
+    try {
+      await syncAiSettingsToProxy();
+    } catch {
+      // Settings sync must never block starting a session.
+    }
+  }
 
   const [recorderFeature, asrFeature, translationFeature] = await Promise.all([
     import("@/features/recorder"),

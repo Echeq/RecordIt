@@ -20,6 +20,7 @@ import {
   type TranslateRequestBody,
   type TranslationItem,
 } from "./contracts";
+import type { CredentialStore } from "./credentials";
 import { stubStudyPack, stubTranslate } from "./stub";
 import type { Provider } from "./provider";
 
@@ -28,7 +29,10 @@ export type ServerMode = "stub" | "live";
 
 /** Injected handler dependencies. */
 export interface HandlerDeps {
-  readonly mode: ServerMode;
+  /** Runtime credential store, used by the transport settings endpoints. */
+  readonly credentials: CredentialStore;
+  /** Resolves the current mode; a runtime key can switch it to live. */
+  readonly getMode: () => ServerMode;
   readonly provider: Provider;
   /**
    * Optional directory of an exported Expo web build, served by the transport
@@ -141,7 +145,7 @@ export async function handleTranslate(
   try {
     const input = parsed.value;
     const translations =
-      deps.mode === "stub"
+      deps.getMode() === "stub"
         ? stubTranslate(input)
         : assertTranslations(await deps.provider.translate(input), input);
     return { status: 200, body: { translations } };
@@ -242,7 +246,7 @@ export async function handleStudyPack(
   try {
     const input: StudyPackRequestBody = parsed.value;
     const candidate: unknown =
-      deps.mode === "stub"
+      deps.getMode() === "stub"
         ? stubStudyPack(input)
         : await deps.provider.studyPack(input);
 
