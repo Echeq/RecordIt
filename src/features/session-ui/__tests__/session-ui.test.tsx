@@ -510,3 +510,47 @@ describe("useLiveSession stop reliability", () => {
     expect(releaseMic).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("useLiveSession start reliability", () => {
+  it("bounds a wedged recorder start with a timeout, a force-stop and a retry hint", async () => {
+    const base = createMockLiveDeps("zh-es");
+    const forced: string[] = [];
+    const deps: LiveSessionDeps = {
+      ...base,
+      recorder: {
+        ...base.recorder,
+        // A `port.startRecording` that hangs forever on a slow device.
+        start: () => new Promise<boolean>(() => undefined),
+        forceStop: async () => {
+          forced.push("forced");
+        },
+      },
+    };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    jest.useFakeTimers();
+    try {
+      await act(async () => {
+        const starting = result.current.actions.start();
+        // Burn the entire recorder-start budget; the deferred start never
+        // resolves, so only the timeout can settle the await.
+        await jest.advanceTimersByTimeAsync(10_000);
+        await starting;
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+
+    // The wedged start must be torn down and the UI must leave "Starting…"
+    // with a retryable error instead of hanging forever.
+    expect(forced).toEqual(["forced"]);
+    expect(result.current.error).toContain(
+      "Recording start timed out on this device.",
+    );
+    expect(result.current.error).toContain(
+      "Try again, or use Cloud AI in Settings if your device is low-end.",
+    );
+    expect(result.current.degraded).toBe("recorder_error");
+    expect(result.current.transcriptionLoading).toBe(false);
+  });
+});

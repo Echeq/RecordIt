@@ -36,6 +36,16 @@ import { withTimeout } from "./with-timeout";
 const TRANSCRIPT_STOP_TIMEOUT_MS = 8_000;
 /** Hard budget for the recorder stop; Stop must never hang on the mic. */
 const RECORDER_STOP_TIMEOUT_MS = 5_000;
+/**
+ * Hard budget for the recorder start; the button must never stay on
+ * "Starting…" forever when `port.startRecording`/`acquireMicStream` wedges on
+ * a slow device (e.g. phone over an HTTPS tunnel).
+ */
+const RECORDER_START_TIMEOUT_MS = 10_000;
+const RECORDER_START_TIMEOUT_MESSAGE = "Recording start timed out on this device.";
+/** Retryable-error hint appended once to the timeout message. */
+const RECORDER_START_TIMEOUT_HINT =
+  " Try again, or use Cloud AI in Settings if your device is low-end.";
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -315,14 +325,32 @@ export function useLiveSession(
     setTranscriptionLoading(true);
 
     try {
-      const started = await active.recorder.start(sessionIdRef.current);
+      const started = await withTimeout(
+        active.recorder.start(sessionIdRef.current),
+        RECORDER_START_TIMEOUT_MS,
+        RECORDER_START_TIMEOUT_MESSAGE,
+      );
       if (!started) {
         setError(
           "Recording could not start. Check that consent was accepted and the microphone permission is granted.",
         );
       }
     } catch (cause) {
-      setError(messageOf(cause));
+      const message = messageOf(cause);
+      if (message === RECORDER_START_TIMEOUT_MESSAGE) {
+        // The recorder port wedged mid-start: force it back to a clean state
+        // so the retry is possible, and end the "Starting…" wait immediately
+        // with a retryable error instead of hanging forever.
+        try {
+          await active.recorder.forceStop?.();
+        } catch {
+          // Best effort: the timeout error below must still surface.
+        }
+        setTranscriptionLoading(false);
+        setError(`${message}${RECORDER_START_TIMEOUT_HINT}`);
+      } else {
+        setError(message);
+      }
       setDegraded("recorder_error");
     }
 
