@@ -87,6 +87,12 @@ export interface AsrAdapter {
    * reused, never created twice.
    */
   preload?(onProgress?: (percent: number, file?: string) => void): Promise<void>;
+  /**
+   * Runs one silent inference through the cached pipeline so the first real
+   * segment after `start()` skips the engine's cold start. Optional: must
+   * never throw — warmup is best-effort and `start()` reports real errors.
+   */
+  warmup?(): Promise<void>;
 }
 
 /** Result of the platform/OS based selector. */

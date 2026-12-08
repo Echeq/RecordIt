@@ -25,6 +25,12 @@ export interface ConsentGateProps {
    * proxy ASR mode (`EXPO_PUBLIC_WEB_ASR=server`).
    */
   webServerAsr?: boolean;
+  /**
+   * Whether cloud translation is actually available (cloud mode + a
+   * configured proxy provider). When true the cloud-translation checkbox
+   * starts checked; users still opt out by unticking it.
+   */
+  cloudConfigured?: boolean;
 }
 
 interface CheckboxRowProps {
@@ -79,11 +85,12 @@ export function ConsentGate({
   busy = false,
   initial,
   webServerAsr,
+  cloudConfigured,
 }: ConsentGateProps): JSX.Element {
   const [record, setRecord] = useState(initial?.record ?? false);
   const [transcribe, setTranscribe] = useState(initial?.transcribe ?? false);
   const [cloudTranslation, setCloudTranslation] = useState(
-    initial?.cloudTranslation ?? false,
+    initial?.cloudTranslation ?? (cloudConfigured ?? false),
   );
   const [cloudSummary, setCloudSummary] = useState(
     initial?.cloudSummary ?? false,

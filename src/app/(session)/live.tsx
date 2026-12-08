@@ -191,6 +191,7 @@ export default function LiveSessionScreen() {
           <ConsentGate
             onAccept={accept}
             busy={session.status === "armed" || active}
+            cloudConfigured={deps?.cloudConfigured ?? false}
           />
         </ScrollView>
       ) : (
@@ -227,12 +228,19 @@ export default function LiveSessionScreen() {
             </Text>
           ) : null}
 
-          {session.degraded !== undefined ? (
+          {session.degraded !== undefined &&
+          session.degraded !== "cloud_consent_denied" ? (
             <DegradedBanner
               reason={session.degraded}
               detail={session.error}
               onAction={handleDegradedAction}
             />
+          ) : null}
+
+          {session.degraded === "cloud_consent_denied" ? (
+            <Text style={styles.cloudHint} testID="cloud-translation-off-hint">
+              Cloud translation off — enable in Settings.
+            </Text>
           ) : null}
 
           {session.error !== undefined ? (
@@ -391,6 +399,10 @@ const styles = StyleSheet.create({
     textAlign: "right",
   },
   transcriptionLoading: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+  cloudHint: {
     ...typography.caption,
     color: colors.textSecondary,
   },

@@ -25,6 +25,10 @@ import {
   loadSettings,
   type ProcessingMode,
 } from "@/features/recordit/settings";
+import {
+  acquireMicStream,
+  releaseMicStream,
+} from "@/features/recorder/mic-stream";
 import type { TargetLang, TranslationMode } from "@/features/translation";
 
 import { createMockLiveDeps } from "./mock-deps";
@@ -134,6 +138,7 @@ function createTranscriptFeed(
     pause?(): void;
     resume?(): void;
     preload?(onProgress?: (percent: number, file?: string) => void): Promise<void>;
+    warmup?(): Promise<void>;
   } | null,
   reason: string,
   source: AsrLanguage,
@@ -200,16 +205,24 @@ function createTranscriptFeed(
       // resolve immediately: there is nothing to prepare before start().
       await adapter?.preload?.(onProgress);
     },
+    async warmup() {
+      // Feeds whose adapter has no warmup simply resolve: nothing to prime.
+      await adapter?.warmup?.();
+    },
   };
 }
 
 /**
  * Builds the `LiveSessionDeps.preloadEngine` hook for one transcript feed.
  *
- * On web the pre-flight loading screen awaits this before showing consent, so
- * the Whisper engine and model are ready when recording starts. On native the
- * engines load inside their own `start()` implementations, so preloading is
- * an instant no-op and the loading screen flashes briefly.
+ * On web the pre-flight loading screen awaits this before showing consent:
+ * the shared microphone stream is acquired first (the later recorder/Whisper
+ * start reuses it instantly), then the Whisper engine and model preload, then
+ * one silent warmup inference. Mic and preload failures propagate — the
+ * loading screen must show them — but a warmup rejection is swallowed: the
+ * engine is loaded either way and `start()` reports real errors. On native
+ * the engines load inside their own `start()` implementations, so preloading
+ * is an instant no-op and the mic is never touched.
  */
 export function createPreloadEngine(
   transcript: TranscriptFeed,
@@ -219,7 +232,9 @@ export function createPreloadEngine(
     return async () => undefined;
   }
   return async (onProgress) => {
+    await acquireMicStream();
     await transcript.preload?.(onProgress);
+    await transcript.warmup?.().catch(() => undefined);
   };
 }
 
@@ -278,12 +293,16 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
   // The provider decides whether Cloud AI may use server-side ASR: generic
   // OpenAI-compatible endpoints (e.g. DeepSeek) only serve chat, so cloud
   // mode keeps the local Whisper adapter while translation still uses the
-  // API. An unreachable proxy leaves the OpenAI default untouched.
+  // API. An unreachable proxy leaves the OpenAI default untouched. The whole
+  // status is hoisted: `configured` also drives the consent gate's default
+  // cloud-translation state.
   let aiProvider: AiProviderKind = "openai";
+  let settingsStatus: { readonly configured: boolean } = { configured: false };
   if (isWeb) {
     const statusResult = await fetchSettingsStatus();
     if (statusResult.kind === "ok") {
       aiProvider = parseAiProvider(statusResult.status.provider);
+      settingsStatus = statusResult.status;
     }
   }
 
@@ -529,6 +548,10 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
       modeRef.current = mode;
     },
     preloadEngine: createPreloadEngine(transcript, isWeb),
+    releaseMic: isWeb ? releaseMicStream : undefined,
+    cloudConfigured:
+      settings.processingMode === "cloud" &&
+      (isWeb ? settingsStatus.configured : true),
   };
 }
 

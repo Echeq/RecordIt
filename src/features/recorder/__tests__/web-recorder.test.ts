@@ -9,6 +9,7 @@ import {
 
 import type { PcmChunk, RecorderOptions } from "../types";
 import { createWebRecorderPort } from "../web-recorder";
+import { releaseMicStream } from "../mic-stream";
 
 interface FakeTrack {
   stop(): void;
@@ -124,6 +125,9 @@ function streamWith(stopTrack: () => void): FakeStream {
 
 describe("web recorder", () => {
   beforeEach(() => {
+    // The module-level mic cache persists across tests: start every test
+    // from a released state so getUserMedia counts are exact.
+    releaseMicStream();
     FakeMediaRecorder.last = null;
     FakeMediaRecorder.supported = true;
     setWindow({ isSecureContext: true });
@@ -131,6 +135,7 @@ describe("web recorder", () => {
   });
 
   afterEach(() => {
+    releaseMicStream();
     jest.useRealTimers();
     if (originalWindow !== undefined) {
       Object.defineProperty(globalThis, "window", originalWindow);
@@ -154,7 +159,7 @@ describe("web recorder", () => {
     }
   });
 
-  it("asks for microphone permission and releases the probe stream", async () => {
+  it("asks for microphone permission and keeps the shared stream open", async () => {
     const stopTrack = jest.fn();
     const getUserMedia = jest.fn(
       async (_constraints: {
@@ -177,7 +182,9 @@ describe("web recorder", () => {
         autoGainControl: true,
       },
     });
-    expect(stopTrack).toHaveBeenCalledTimes(1);
+    // The stream stays open for the immediately following startRecording;
+    // only releaseMicStream() may close it.
+    expect(stopTrack).not.toHaveBeenCalled();
   });
 
   it("throws the HTTPS message outside a secure context", async () => {
@@ -242,9 +249,11 @@ describe("web recorder", () => {
 
     expect(files).toEqual(["blob:test-recording"]);
     expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(stopTrack).toHaveBeenCalledTimes(1);
+    // The shared mic stream stays open across stop().
+    expect(stopTrack).not.toHaveBeenCalled();
 
     await expect(port.stop()).resolves.toBeUndefined();
+    expect(stopTrack).not.toHaveBeenCalled();
   });
 
   it("falls back to audio/webm when opus is unsupported", async () => {
@@ -262,7 +271,7 @@ describe("web recorder", () => {
     await port.stop();
   });
 
-  it("resolves stop and releases the mic when onstop never fires", async () => {
+  it("resolves stop and salvages the recording when onstop never fires", async () => {
     jest.useFakeTimers();
     const stopTrack = jest.fn();
     const getUserMedia = jest.fn(
@@ -292,8 +301,9 @@ describe("web recorder", () => {
     jest.advanceTimersByTime(2500);
     await expectation;
 
-    // The microphone was force-released despite the wedged recorder.
-    expect(stopTrack).toHaveBeenCalledTimes(1);
+    // The mic is shared: the wedged recorder stop must NOT close it. Only
+    // releaseMicStream() owns the mic lifetime now.
+    expect(stopTrack).not.toHaveBeenCalled();
     // Whatever was collected is salvaged as the recording file.
     expect(files).toEqual(["blob:salvaged"]);
     // The stale handler is detached so it cannot finalize a future session.
@@ -304,5 +314,34 @@ describe("web recorder", () => {
     expect(FakeMediaRecorder.last).not.toBe(recorder);
     expect(FakeMediaRecorder.last?.onstop).not.toBeNull();
     await port.stop();
+    expect(stopTrack).not.toHaveBeenCalled();
+  });
+
+  it("reuses one cached stream across repeated start/stop cycles", async () => {
+    const stopTrack = jest.fn();
+    const getUserMedia = jest.fn(
+      async (_constraints: { audio: true }) => streamWith(stopTrack),
+    );
+    setNavigator({ mediaDevices: { getUserMedia } });
+    setCreateObjectURL(jest.fn(() => "blob:cycle"));
+
+    const port = createWebRecorderPort();
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      await port.startRecording(OPTIONS);
+      await port.stop();
+    }
+
+    // One getUserMedia for all three cycles; tracks never stopped by stop().
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(stopTrack).not.toHaveBeenCalled();
+
+    // An explicit release closes it (track stop lands one microtask later),
+    // and the next start re-acquires.
+    releaseMicStream();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(stopTrack).toHaveBeenCalledTimes(1);
+    await port.startRecording(OPTIONS);
+    await port.stop();
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
   });
 });

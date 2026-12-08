@@ -46,6 +46,44 @@ describe("ConsentGate", () => {
       cloudSummary: false,
     });
   });
+
+  it("starts cloud translation checked when cloud is configured", async () => {
+    const onAccept = jest.fn();
+    const view = await render(
+      <ConsentGate onAccept={onAccept} cloudConfigured />,
+    );
+
+    await fireEvent.press(view.getByTestId("consent-record"));
+    await fireEvent.press(view.getByTestId("consent-transcribe"));
+    await fireEvent.press(view.getByTestId("consent-accept"));
+    expect(onAccept).toHaveBeenCalledWith({
+      record: true,
+      transcribe: true,
+      cloudTranslation: true,
+      cloudSummary: false,
+    });
+  });
+
+  it("an explicit initial selection overrides the cloudConfigured default", async () => {
+    const onAccept = jest.fn();
+    const view = await render(
+      <ConsentGate
+        onAccept={onAccept}
+        cloudConfigured
+        initial={{ cloudTranslation: false }}
+      />,
+    );
+
+    await fireEvent.press(view.getByTestId("consent-record"));
+    await fireEvent.press(view.getByTestId("consent-transcribe"));
+    await fireEvent.press(view.getByTestId("consent-accept"));
+    expect(onAccept).toHaveBeenCalledWith({
+      record: true,
+      transcribe: true,
+      cloudTranslation: false,
+      cloudSummary: false,
+    });
+  });
 });
 
 describe("RecordingIndicator", () => {
@@ -444,5 +482,31 @@ describe("useLiveSession stop reliability", () => {
     // The hung recorder stop must not stop the hook from reaching the
     // force-stop path: stop() resolves and the session leaves "stopping".
     expect(forced).toEqual(["forced"]);
+  });
+
+  it("releases the shared mic after the stop settles", async () => {
+    const base = createMockLiveDeps("zh-es");
+    const releaseMic = jest.fn<() => void>();
+    const deps: LiveSessionDeps = { ...base, releaseMic };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      await result.current.actions.stop();
+    });
+
+    expect(releaseMic).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the shared mic after deleting the session", async () => {
+    const base = createMockLiveDeps("zh-es");
+    const releaseMic = jest.fn<() => void>();
+    const deps: LiveSessionDeps = { ...base, releaseMic };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      await result.current.actions.deleteSession();
+    });
+
+    expect(releaseMic).toHaveBeenCalledTimes(1);
   });
 });

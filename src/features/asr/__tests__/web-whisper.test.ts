@@ -8,6 +8,7 @@ import {
 } from "@jest/globals";
 
 import type { RawSegment } from "../types";
+import { releaseMicStream } from "../../recorder/mic-stream";
 import {
   DEFAULT_TRANSFORMERS_CDN,
   DEFAULT_WEB_WHISPER_MODEL,
@@ -304,6 +305,10 @@ function samplesOf(length: number, value = 0.25): Float32Array {
 }
 
 beforeEach(() => {
+  // The adapter acquires the shared mic stream through the module-level
+  // cache: release it around every test so stream/track assertions stay
+  // exact despite installWeb() sharing one tracks array per test.
+  releaseMicStream();
   resetWebWhisperPipelineCache();
   FakeAudioContext.instances = [];
   FakeAudioContext.lastOptions = undefined;
@@ -314,6 +319,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  releaseMicStream();
   jest.useRealTimers();
   restoreGlobal("window", captured.window);
   restoreGlobal("navigator", captured.navigator);
@@ -792,7 +798,13 @@ describe("web whisper adapter", () => {
     expect(node?.disconnect).toHaveBeenCalled();
     expect(context?.gainDisconnect).toHaveBeenCalled();
     expect(fakeUrl.revoked).toHaveLength(1);
+    // Teardown disconnects the audio graph only: the shared mic stream stays
+    // open for the recorder. An explicit release is what stops the tracks.
     expect(installed.tracks).toHaveLength(1);
+    expect(installed.tracks[0]?.stopped).toBe(false);
+    releaseMicStream();
+    // Track stopping is scheduled on the settled acquisition promise.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     expect(installed.tracks[0]?.stopped).toBe(true);
 
     // Messages after stop are ignored.
@@ -856,9 +868,10 @@ describe("web whisper adapter", () => {
     expect(inferenceCalls).toBe(1);
 
     const stopping = adapter.stop();
-    // Teardown happens immediately, before the queue race settles: the mic
-    // must be released without waiting for the hung inference.
-    expect(installed.tracks[0]?.stopped).toBe(true);
+    // Teardown happens immediately, before the queue race settles: the audio
+    // graph is gone at once, but the shared mic stream stays open — only an
+    // explicit releaseMicStream() stops the track.
+    expect(installed.tracks[0]?.stopped).toBe(false);
     expect(context?.close).toHaveBeenCalled();
     expect(node?.disconnect).toHaveBeenCalled();
 
@@ -1807,5 +1820,92 @@ describe("web whisper pipeline preload", () => {
       }),
     ).resolves.toBeDefined();
     expect(attempts).toBe(2);
+  });
+
+  it("warmup() runs exactly one silent inference through the cached pipeline", async () => {
+    installWeb();
+    const transformers = installTransformers();
+    const adapter = createWebWhisperAdapter({
+      modelId: DEFAULT_WEB_WHISPER_MODEL,
+      device: "wasm",
+    });
+
+    await adapter.warmup?.();
+
+    // The pipeline was created once and primed with one 16 000-sample
+    // silence buffer through the serial queue; no mic was touched.
+    expect(transformers.created).toHaveLength(1);
+    expect(transformers.transcribed).toHaveLength(1);
+    expect(transformers.transcribed[0]?.audio).toEqual(new Float32Array(16_000));
+
+    // A second warmup reuses the same pipeline (no new creation) and feeds
+    // one more silence inference through the queue.
+    await adapter.warmup?.();
+    expect(transformers.created).toHaveLength(1);
+    expect(transformers.transcribed).toHaveLength(2);
+  });
+
+  it("warmup() shares the preloaded pipeline instead of recreating it", async () => {
+    installWeb();
+    const transformers = installTransformers();
+
+    await preloadWebWhisperPipeline({
+      modelId: DEFAULT_WEB_WHISPER_MODEL,
+      device: "wasm",
+    });
+    const adapter = createWebWhisperAdapter({
+      modelId: DEFAULT_WEB_WHISPER_MODEL,
+      device: "wasm",
+    });
+    await adapter.warmup?.();
+
+    expect(transformers.created).toHaveLength(1);
+    expect(transformers.transcribed).toHaveLength(1);
+  });
+
+  it("warmup() swallows pipeline creation failures", async () => {
+    installWeb();
+    defineGlobal("transformers", {
+      pipeline: jest.fn(async () => {
+        throw new Error("engine exploded");
+      }),
+    });
+    const adapter = createWebWhisperAdapter();
+
+    await expect(adapter.warmup?.()).resolves.toBeUndefined();
+  });
+
+  it("warmup() swallows a throwing inference and leaves the queue usable", async () => {
+    installWeb();
+    // Only the warm inference throws; later (real) inference succeeds.
+    let inferenceCalls = 0;
+    installTransformers(() => {
+      inferenceCalls += 1;
+      if (inferenceCalls === 1) {
+        throw new Error("inference exploded");
+      }
+      return { text: "你好世界" };
+    });
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await expect(adapter.warmup?.()).resolves.toBeUndefined();
+
+    // The queue still drains after the failed warm inference: a start +
+    // segment cycle transcribes normally.
+    const finals: RawSegment[] = [];
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: () => undefined,
+      }),
+    );
+    const node = FakeAudioWorkletNode.instances[0];
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
+    }
+    await drainQueue();
+    expect(finals).toHaveLength(1);
+    expect(finals[0]).toMatchObject({ text: "你好世界" });
+    await adapter.stop();
   });
 });

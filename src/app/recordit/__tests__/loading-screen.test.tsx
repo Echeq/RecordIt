@@ -21,6 +21,11 @@ jest.mock("@/features/session-ui/default-deps", () => ({
     mockCreateLiveSessionDeps(...args),
 }));
 
+const mockReleaseMicStream = jest.fn<() => void>();
+jest.mock("@/features/recorder/mic-stream", () => ({
+  releaseMicStream: () => mockReleaseMicStream(),
+}));
+
 // The loading screen runs inside a browser-ish JS runtime; give Jest a
 // localStorage stub so nothing in the dependency factory can crash on it.
 const localStorageStore = new Map<string, string>();
@@ -46,6 +51,7 @@ function instantDeps(): { preloadEngine: () => Promise<void> } {
 
 beforeEach(() => {
   mockReplace.mockClear();
+  mockReleaseMicStream.mockClear();
   mockCreateLiveSessionDeps.mockReset();
   mockParams = { pair: "zh-es" };
 });
@@ -151,5 +157,53 @@ describe("LoadingScreen", () => {
       });
     });
     expect(mockCreateLiveSessionDeps).not.toHaveBeenCalled();
+  });
+
+  it("releases the pre-acquired mic when unmounting without continuing", async () => {
+    // A preparation that never finishes: the mic stays pre-acquired while
+    // the screen is up (the engine factory owns the acquire in production).
+    mockCreateLiveSessionDeps.mockReturnValue(new Promise(() => undefined));
+    const view = await render(<LoadingScreen />);
+
+    expect(mockReleaseMicStream).not.toHaveBeenCalled();
+    view.unmount();
+    // Passive effect cleanups flush after the test body: wait for the
+    // release instead of asserting synchronously after unmount().
+    await waitFor(() => {
+      expect(mockReleaseMicStream).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("releases the mic on the error bounce path", async () => {
+    mockCreateLiveSessionDeps.mockRejectedValue(new Error("engine exploded"));
+    const view = await render(<LoadingScreen />);
+
+    await waitFor(() => {
+      expect(view.queryByTestId("loading-error")).toBeTruthy();
+    });
+    view.unmount();
+    await waitFor(() => {
+      expect(mockReleaseMicStream).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("keeps the mic stream open when continuing into /live", async () => {
+    mockCreateLiveSessionDeps.mockResolvedValue(instantDeps());
+    const view = await render(<LoadingScreen />);
+
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith({
+        pathname: "/live",
+        params: { pair: "zh-es" },
+      });
+    });
+    view.unmount();
+    // Give any pending cleanup a bounded chance to (wrongly) fire.
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+    });
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    // The stream was handed off to /live: it must survive the unmount.
+    expect(mockReleaseMicStream).not.toHaveBeenCalled();
   });
 });

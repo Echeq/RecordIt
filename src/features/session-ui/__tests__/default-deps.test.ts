@@ -1,4 +1,4 @@
-import { describe, expect, it, jest } from "@jest/globals";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 import type { TranscriptFeed } from "../ports";
 import {
@@ -8,8 +8,18 @@ import {
   webWhisperOptions,
 } from "../default-deps";
 
-/** Minimal feed double whose preload is observable. */
-function fakeFeed(preload?: TranscriptFeed["preload"]): TranscriptFeed {
+const mockAcquireMicStream = jest.fn<() => Promise<unknown>>();
+const mockReleaseMicStream = jest.fn<() => void>();
+jest.mock("@/features/recorder/mic-stream", () => ({
+  acquireMicStream: () => mockAcquireMicStream(),
+  releaseMicStream: () => mockReleaseMicStream(),
+}));
+
+/** Minimal feed double whose preload/warmup are observable. */
+function fakeFeed(
+  preload?: TranscriptFeed["preload"],
+  warmup?: TranscriptFeed["warmup"],
+): TranscriptFeed {
   return {
     subscribe() {
       return () => undefined;
@@ -27,6 +37,7 @@ function fakeFeed(preload?: TranscriptFeed["preload"]): TranscriptFeed {
       return undefined;
     },
     preload,
+    warmup,
   };
 }
 
@@ -97,6 +108,12 @@ describe("parseAiProvider", () => {
 });
 
 describe("createPreloadEngine", () => {
+  beforeEach(() => {
+    mockAcquireMicStream.mockReset();
+    mockReleaseMicStream.mockClear();
+    mockAcquireMicStream.mockResolvedValue({ getTracks: () => [] });
+  });
+
   it("delegates to the feed's preload on web and forwards progress", async () => {
     const preload = jest.fn<
       (onProgress?: (percent: number, file?: string) => void) => Promise<void>
@@ -115,16 +132,83 @@ describe("createPreloadEngine", () => {
     expect(preload).toHaveBeenLastCalledWith(onProgress);
   });
 
-  it("resolves without touching the feed on native", async () => {
-    const preload = jest.fn(async () => undefined);
-    const preloadEngine = createPreloadEngine(fakeFeed(preload), false);
+  it("on web runs mic → preload → warmup in that exact order", async () => {
+    const order: string[] = [];
+    mockAcquireMicStream.mockImplementation(async () => {
+      order.push("mic");
+      return { getTracks: () => [] };
+    });
+    const preload = jest.fn(async () => {
+      order.push("preload");
+    });
+    const warmup = jest.fn(async () => {
+      order.push("warmup");
+    });
 
-    await expect(preloadEngine()).resolves.toBeUndefined();
-    expect(preload).not.toHaveBeenCalled();
+    await createPreloadEngine(fakeFeed(preload, warmup), true)();
+
+    expect(order).toEqual(["mic", "preload", "warmup"]);
+    expect(mockAcquireMicStream).toHaveBeenCalledTimes(1);
   });
 
-  it("resolves when the feed has no preload at all", async () => {
-    const preloadEngine = createPreloadEngine(fakeFeed(undefined), true);
+  it("ignores a warmup rejection after a successful preload", async () => {
+    const preload = jest.fn(async () => undefined);
+    const warmup = jest.fn(async () => {
+      throw new Error("warmup exploded");
+    });
+
+    await expect(
+      createPreloadEngine(fakeFeed(preload, warmup), true)(),
+    ).resolves.toBeUndefined();
+    expect(warmup).toHaveBeenCalledTimes(1);
+  });
+
+  it("propagates a preload rejection and skips warmup", async () => {
+    const preload = jest.fn(async () => {
+      throw new Error("model failed");
+    });
+    const warmup = jest.fn(async () => undefined);
+
+    await expect(
+      createPreloadEngine(fakeFeed(preload, warmup), true)(),
+    ).rejects.toThrow("model failed");
+    expect(warmup).not.toHaveBeenCalled();
+  });
+
+  it("propagates a mic acquisition rejection before touching the engine", async () => {
+    mockAcquireMicStream.mockRejectedValue(
+      new Error("Microphone recording is not available in this browser."),
+    );
+    const preload = jest.fn(async () => undefined);
+    const warmup = jest.fn(async () => undefined);
+
+    await expect(
+      createPreloadEngine(fakeFeed(preload, warmup), true)(),
+    ).rejects.toThrow(
+      "Microphone recording is not available in this browser.",
+    );
+    expect(preload).not.toHaveBeenCalled();
+    expect(warmup).not.toHaveBeenCalled();
+  });
+
+  it("resolves without acquiring the mic or touching the feed on native", async () => {
+    const preload = jest.fn(async () => undefined);
+    const warmup = jest.fn(async () => undefined);
+
+    await expect(
+      createPreloadEngine(fakeFeed(preload, warmup), false)(),
+    ).resolves.toBeUndefined();
+
+    expect(mockAcquireMicStream).not.toHaveBeenCalled();
+    expect(preload).not.toHaveBeenCalled();
+    expect(warmup).not.toHaveBeenCalled();
+  });
+
+  it("resolves when the feed has no preload or warmup at all", async () => {
+    const preloadEngine = createPreloadEngine(fakeFeed(undefined, undefined), true);
     await expect(preloadEngine()).resolves.toBeUndefined();
+    // Even with nothing to prepare, the mic is pre-acquired so the later
+    // recorder start is instant.
+    expect(mockAcquireMicStream).toHaveBeenCalledTimes(1);
   });
 });

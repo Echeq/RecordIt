@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { createLiveSessionDeps } from "@/features/session-ui/default-deps";
 import { withTimeout } from "@/features/session-ui/with-timeout";
+import { releaseMicStream } from "@/features/recorder/mic-stream";
 import {
   aggregateProgress,
   loadingFailureMessage,
@@ -57,6 +58,9 @@ export default function LoadingScreen() {
 
   const filesRef = useRef<ProgressByFile>({});
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  // True once the screen committed to continuing into /live; when false the
+  // effect cleanup releases the pre-acquired mic stream.
+  const continuedRef = useRef(false);
 
   const clearTimers = useCallback((): void => {
     for (const timer of timersRef.current) {
@@ -101,6 +105,9 @@ export default function LoadingScreen() {
       }
       // Engine and model are ready; /live starts instantly from the cache.
       setSteps((current) => ({ ...current, model: true, ready: true }));
+      // The mic stays open across the replace: /live's recorder and Whisper
+      // adapter reuse the cached stream without a second permission prompt.
+      continuedRef.current = true;
       router.replace({ pathname: "/live", params: { pair } });
     };
 
@@ -127,6 +134,12 @@ export default function LoadingScreen() {
     return () => {
       cancelled = true;
       clearTimers();
+      // Bouncing anywhere except /live (error, invalid pair, unmount) means
+      // nobody consumes the pre-acquired mic stream: close it so the browser
+      // tab does not hold an open capture.
+      if (!continuedRef.current) {
+        releaseMicStream();
+      }
     };
   }, [pair, clearTimers]);
 

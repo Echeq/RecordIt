@@ -453,6 +453,13 @@ export function useLiveSession(
       } catch {
         // Best effort: the session must end regardless of port failures.
       }
+      // Both consumers are done: close the shared mic stream. The next
+      // session re-acquires it (a fresh permission prompt if needed).
+      try {
+        depsRef.current?.releaseMic?.();
+      } catch {
+        // Releasing the mic must never fail the stop.
+      }
     }
   }, []);
 
@@ -485,6 +492,13 @@ export function useLiveSession(
     setCloudConsent(false);
     setDegraded(undefined);
     setError(undefined);
+
+    // Deletion ends the session for good: close the shared mic stream too.
+    try {
+      depsRef.current?.releaseMic?.();
+    } catch {
+      // Releasing the mic must never fail the deletion.
+    }
   }, []);
 
   const toggleLang = useCallback((): void => {

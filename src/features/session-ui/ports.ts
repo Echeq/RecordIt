@@ -92,6 +92,12 @@ export interface TranscriptFeed {
   preload?(
     onProgress?: (percent: number, file?: string) => void,
   ): Promise<void>;
+  /**
+   * Runs one silent inference through the cached engine so the first real
+   * segment starts warm. Optional and best-effort: implementations swallow
+   * their own errors.
+   */
+  warmup?(): Promise<void>;
 }
 
 /** Persists the consent decision before the recorder is allowed to arm. */
@@ -128,6 +134,18 @@ export interface LiveSessionDeps {
   readonly preloadEngine?: (
     onProgress?: (percent: number, file?: string) => void,
   ) => Promise<void>;
+  /**
+   * Releases the shared microphone stream when the session fully ends.
+   * Optional: only the web build holds a browser mic stream; the recorder's
+   * stop and the ASR teardown deliberately keep it open for reuse.
+   */
+  readonly releaseMic?: () => void;
+  /**
+   * Whether cloud translation can actually run (cloud mode selected AND the
+   * proxy reports a configured provider). Drives the consent gate's default
+   * checkbox state.
+   */
+  readonly cloudConfigured?: boolean;
 }
 
 /** Lane label helper re-exported for the view layer. */

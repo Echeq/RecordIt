@@ -31,6 +31,7 @@ import type {
   AsrStartOptions,
   RawSegment,
 } from "./types";
+import { acquireMicStream, type MicStreamLike } from "../recorder/mic-stream";
 
 const TARGET_SAMPLE_RATE = 16_000;
 export const DEFAULT_WEB_WHISPER_SEGMENT_MS = 5_000;
@@ -139,41 +140,8 @@ export interface TransformersModuleLike {
   ): Promise<WhisperPipelineLike>;
 }
 
-interface MediaTrackLike {
-  stop(): void;
-}
-
-interface MediaStreamLike {
-  getTracks(): MediaTrackLike[];
-}
-
-interface AudioTrackConstraintsLike {
-  readonly echoCancellation?: boolean;
-  readonly noiseSuppression?: boolean;
-  readonly autoGainControl?: boolean;
-}
-
-interface MediaDevicesLike {
-  getUserMedia(constraints: {
-    audio: boolean | AudioTrackConstraintsLike;
-  }): Promise<MediaStreamLike>;
-}
-
-/**
- * Mic constraints applied to every capture in this app: the browser's own
- * echo cancellation, noise suppression and automatic gain control strip the
- * background noise that otherwise pushes Whisper into repetition loops.
- */
-const MIC_CONSTRAINTS: { readonly audio: AudioTrackConstraintsLike } = {
-  audio: {
-    echoCancellation: true,
-    noiseSuppression: true,
-    autoGainControl: true,
-  },
-};
-
 interface NavigatorLike {
-  mediaDevices?: MediaDevicesLike;
+  mediaDevices?: unknown;
   gpu?: unknown;
 }
 
@@ -228,7 +196,7 @@ interface AudioContextLike {
   readonly audioWorklet: AudioWorkletLike;
   resume?(): Promise<void>;
   close(): Promise<void>;
-  createMediaStreamSource(stream: MediaStreamLike): SourceNodeLike;
+  createMediaStreamSource(stream: MicStreamLike): SourceNodeLike;
   createGain(): GainNodeLike;
 }
 
@@ -297,16 +265,6 @@ function blobConstructor(): BlobConstructorLike | null {
 function urlHolder(): UrlHolderLike | null {
   const scope = globalThis as unknown as { URL?: UrlHolderLike };
   return scope.URL ?? null;
-}
-
-function stopTracks(stream: MediaStreamLike): void {
-  for (const track of stream.getTracks()) {
-    try {
-      track.stop();
-    } catch {
-      // Stopping an already-stopped track must stay idempotent.
-    }
-  }
 }
 
 function isFloat32Array(value: unknown): value is Float32Array {
@@ -1075,7 +1033,6 @@ export function createWebWhisperAdapter(
   let active = false;
   let callbacks: AsrStartOptions | null = null;
   let pipeline: WhisperPipelineLike | null = null;
-  let stream: MediaStreamLike | null = null;
   let context: AudioContextLike | null = null;
   let source: SourceNodeLike | null = null;
   let worklet: WorkletNodeLike | null = null;
@@ -1154,11 +1111,9 @@ export function createWebWhisperAdapter(
       }
     }
 
-    const currentStream = stream;
-    stream = null;
-    if (currentStream !== null) {
-      stopTracks(currentStream);
-    }
+    // The microphone stream is deliberately NOT released here: it is shared
+    // with the recorder through the `mic-stream` cache, and only the explicit
+    // `releaseMicStream()` closes it.
   }
 
   function transcribeBuffer(
@@ -1297,6 +1252,35 @@ export function createWebWhisperAdapter(
         onProgress,
       });
     },
+    async warmup() {
+      try {
+        const device =
+          options.device === undefined || options.device === "auto"
+            ? await detectWhisperDevice()
+            : options.device;
+        const current = await getOrCreateCachedPipeline({
+          modelId,
+          device,
+          cdnUrl: options.cdnUrl,
+          loadTimeoutMs,
+        });
+        // One silent inference through the serial queue: it compiles the
+        // ONNX session and primes the WASM worker, so the first real
+        // segment after start() does not pay the cold-start cost. Silence
+        // keeps the result empty and the timeline untouched.
+        const warmed = current;
+        queue = queue.then(async () => {
+          try {
+            await warmed(new Float32Array(TARGET_SAMPLE_RATE));
+          } catch {
+            // A failed warm inference must not poison the queue.
+          }
+        });
+        await queue;
+      } catch {
+        // Warmup is best-effort: start() reports real engine errors.
+      }
+    },
     async start(startOptions) {
       callbacks = startOptions;
       active = true;
@@ -1310,17 +1294,6 @@ export function createWebWhisperAdapter(
 
       const win = browserWindow();
       if (win === null || win.isSecureContext !== true) {
-        active = false;
-        startOptions.onError(
-          new Error(
-            "Microphone requires HTTPS or localhost. Open the app over HTTPS (tunnel) or on localhost.",
-          ),
-        );
-        return;
-      }
-
-      const devices = browserNavigator()?.mediaDevices;
-      if (devices === undefined) {
         active = false;
         startOptions.onError(
           new Error(
@@ -1363,9 +1336,12 @@ export function createWebWhisperAdapter(
         return;
       }
 
-      let nextStream: MediaStreamLike;
+      // The shared mic stream: cached from the pre-flight screen (or an
+      // earlier recorder start) and reused instantly here. A missing
+      // `navigator.mediaDevices` surfaces through the same catch below.
+      let nextStream: MicStreamLike;
       try {
-        nextStream = await devices.getUserMedia(MIC_CONSTRAINTS);
+        nextStream = await acquireMicStream();
       } catch (error) {
         active = false;
         const detail =
@@ -1376,10 +1352,9 @@ export function createWebWhisperAdapter(
         return;
       }
       if (!active) {
-        stopTracks(nextStream);
+        // Never release: the recorder may still be live on this shared stream.
         return;
       }
-      stream = nextStream;
 
       const ContextCtor = audioContextConstructor();
       const WorkletNodeCtor = audioWorkletNodeConstructor();

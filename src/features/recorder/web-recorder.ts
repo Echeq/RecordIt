@@ -8,6 +8,7 @@
  */
 
 import type { PcmChunk, RecorderOptions, RecorderPort } from "./types";
+import { acquireMicStream, type MicStreamLike } from "./mic-stream";
 
 const SECURE_CONTEXT_MESSAGE =
   "Microphone requires HTTPS or localhost. Open the app over HTTPS (tunnel) or on localhost.";
@@ -23,41 +24,8 @@ const STOP_TIMEOUT_MS = 2500;
 
 const MIME_CANDIDATES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
 
-interface MediaTrackLike {
-  stop(): void;
-}
-
-interface MediaStreamLike {
-  getTracks(): MediaTrackLike[];
-}
-
-interface AudioTrackConstraintsLike {
-  readonly echoCancellation?: boolean;
-  readonly noiseSuppression?: boolean;
-  readonly autoGainControl?: boolean;
-}
-
-interface MediaDevicesLike {
-  getUserMedia(constraints: {
-    audio: boolean | AudioTrackConstraintsLike;
-  }): Promise<MediaStreamLike>;
-}
-
-/**
- * Mic constraints applied to every capture in this app: the browser's own
- * echo cancellation, noise suppression and automatic gain control keep the
- * recorded audio clean.
- */
-const MIC_CONSTRAINTS: { readonly audio: AudioTrackConstraintsLike } = {
-  audio: {
-    echoCancellation: true,
-    noiseSuppression: true,
-    autoGainControl: true,
-  },
-};
-
 interface NavigatorLike {
-  mediaDevices?: MediaDevicesLike;
+  mediaDevices?: unknown;
 }
 
 interface WindowLike {
@@ -80,7 +48,7 @@ interface MediaRecorderLike {
 
 interface MediaRecorderConstructorLike {
   new (
-    stream: MediaStreamLike,
+    stream: MicStreamLike,
     options?: { mimeType?: string },
   ): MediaRecorderLike;
   isTypeSupported?(mimeType: string): boolean;
@@ -128,13 +96,13 @@ function assertSecureContext(): void {
   }
 }
 
-function stopTracks(stream: MediaStreamLike): void {
-  for (const track of stream.getTracks()) {
-    try {
-      track.stop();
-    } catch {
-      // A track that is already stopped must not break the caller.
-    }
+/**
+ * Throws the UNAVAILABLE_MESSAGE when this browser exposes no microphone API.
+ * The actual acquisition itself goes through the shared `mic-stream` cache.
+ */
+function assertMicAvailable(): void {
+  if (browserNavigator()?.mediaDevices === undefined) {
+    throw new Error(UNAVAILABLE_MESSAGE);
   }
 }
 
@@ -163,7 +131,6 @@ class WebRecorderPort implements RecorderPort {
   private readonly fileCallbacks = new Set<(filePath: string) => void>();
 
   private recorder: MediaRecorderLike | null = null;
-  private stream: MediaStreamLike | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private elapsedMs = 0;
   private basePath = "";
@@ -175,21 +142,17 @@ class WebRecorderPort implements RecorderPort {
 
   async requestPermission(): Promise<boolean> {
     assertSecureContext();
-    const devices = browserNavigator()?.mediaDevices;
-    if (devices === undefined) {
-      throw new Error(UNAVAILABLE_MESSAGE);
-    }
-    const stream = await devices.getUserMedia(MIC_CONSTRAINTS);
-    stopTracks(stream);
+    assertMicAvailable();
+    // Acquires (or reuses) the shared mic stream and deliberately keeps it
+    // open: the immediately following startRecording reuses it without a
+    // second getUserMedia round-trip. Only releaseMicStream() closes it.
+    await acquireMicStream();
     return true;
   }
 
   async startRecording(options: RecorderOptions): Promise<void> {
     assertSecureContext();
-    const devices = browserNavigator()?.mediaDevices;
-    if (devices === undefined) {
-      throw new Error(UNAVAILABLE_MESSAGE);
-    }
+    assertMicAvailable();
     const constructor = mediaRecorderConstructor();
     if (constructor === null) {
       throw new Error(UNAVAILABLE_MESSAGE);
@@ -205,17 +168,19 @@ class WebRecorderPort implements RecorderPort {
     this.basePath = options.filePath;
     this.mimeType = chooseMimeType(constructor);
 
-    const stream = await devices.getUserMedia(MIC_CONSTRAINTS);
+    // The shared mic stream: cached from the pre-flight screen (or the
+    // permission probe) and reused across start/stop cycles. It is never
+    // stopped here — releaseMicStream() owns the mic lifetime.
+    const stream: MicStreamLike = await acquireMicStream();
 
     let recorder: MediaRecorderLike;
     try {
       recorder = new constructor(stream, { mimeType: this.mimeType });
     } catch (error) {
-      stopTracks(stream);
+      // The stream stays open: it is shared and may serve the next attempt.
       throw error;
     }
 
-    this.stream = stream;
     this.recorder = recorder;
     this.stopPromise = new Promise<void>((resolve) => {
       this.resolveStop = resolve;
@@ -236,7 +201,6 @@ class WebRecorderPort implements RecorderPort {
       recorder.start();
     } catch (error) {
       this.clearTimer();
-      this.releaseStream();
       this.recorder = null;
       this.stopPromise = null;
       this.resolveStop = null;
@@ -319,9 +283,9 @@ class WebRecorderPort implements RecorderPort {
       }
     }
 
-    // On the timeout path this force-releases the tracks so the microphone
-    // really turns off even though onstop never fired.
-    this.releaseStream();
+    // The shared mic stream deliberately stays open across stop(): the ASR
+    // adapter may still be draining audio, and the next session start must
+    // begin instantly from the warm stream. releaseMicStream() closes it.
     this.recorder = null;
     this.stopPromise = null;
     this.resolveStop = null;
@@ -400,13 +364,6 @@ class WebRecorderPort implements RecorderPort {
 
     for (const callback of this.fileCallbacks) {
       callback(objectUrl);
-    }
-  }
-
-  private releaseStream(): void {
-    if (this.stream !== null) {
-      stopTracks(this.stream);
-      this.stream = null;
     }
   }
 
