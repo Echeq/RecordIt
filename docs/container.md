@@ -9,16 +9,16 @@ review artifact, not a substitute for the mobile app.
 - The static Expo web build (`expo export --platform web`) at `/app/web`,
   served by the Node process with SPA fallback: `/tools`, `/recordit/saved`
   and other client routes return `index.html`.
-- The compiled companion proxy at `/app/server/server/main.js`, with the
-  deterministic stub provider forced on:
+- The compiled companion proxy at `/app/server/server/main.js`:
   - `GET /health` → `{"ok":true,"mode":"stub"}`
-  - `POST /v1/translate`
-  - `POST /v1/study-pack`
+  - `POST /v1/translate` and `POST /v1/study-pack` (deterministic stub by
+    default)
+  - `POST /v1/transcribe` (server-side Whisper; always live, needs a key)
 - The web app is built with `EXPO_PUBLIC_MOCK_MODE=false`, so the browser uses
   the **real microphone** (`navigator.mediaDevices.getUserMedia` /
-  `MediaRecorder`) and the browser **Web Speech** API
-  (`SpeechRecognition` / `webkitSpeechRecognition`). No mock replay is wired
-  into the container build.
+  `MediaRecorder`) and posts each 5 s WebM/Opus segment to the companion proxy
+  for server-side transcription. Server ASR is the default web path; no mock
+  replay or browser Web Speech API is wired into the container build.
 - `WEB_ROOT=/app/web`, `PORT=8080`, `STUB_MODE=true`, `NODE_ENV=production`.
 
 ## Microphone needs HTTPS or localhost
@@ -30,10 +30,10 @@ Browsers expose the microphone only in a **secure context**: HTTPS or
 > Microphone requires HTTPS or localhost. Open the app over HTTPS (tunnel) or
 > on localhost.
 
-The static page, `/health` and the stub proxy still work over LAN HTTP; only
-the microphone and Web Speech capture are blocked. To test recording on a
-phone, terminate a tunnel in front of the local port and open the tunnel URL
-instead:
+The static page, `/health` and the proxy still work over LAN HTTP; only the
+microphone (and therefore recording and transcription) is blocked. To test
+recording on a phone, terminate a tunnel in front of the local port and open
+the tunnel URL instead:
 
 ```sh
 cloudflared tunnel --url http://localhost:8080
@@ -54,8 +54,10 @@ no:
 - native SQLite, sharing, or other Expo native modules.
 
 The browser path uses in-memory repositories, so a session lives only for the
-tab and is gone on reload. Web Speech quality and availability depend on the
-browser (Chrome-family is the reliable choice; Firefox/Safari support varies).
+tab and is gone on reload. Transcription quality and latency depend on the
+configured Whisper model and the provider round trip, not on the browser's
+speech service; Chrome-family browsers are still the reliable choice for
+`MediaRecorder`.
 
 Those native paths require an Expo development build on a supported device.
 Build the Android app with `npm run build:android` or the iOS app with
@@ -79,6 +81,57 @@ podman run -d --name bingyan-host -p 8080:8080 \
 
 Keep the key in the server process only; never bake it into the image or expose
 it as an `EXPO_PUBLIC_*` variable.
+
+## Server transcription
+
+The web build records with `MediaRecorder` in **5 s segments** and posts each
+closed segment to `POST /v1/transcribe` with `content-type: audio/webm`,
+`x-language: zh` or `en`, and `x-consent: true`. The proxy owns the provider
+key and calls the OpenAI-compatible audio transcription endpoint; the browser
+never sees a secret. Segments are transcribed in recording order and have no
+interim text, so a final transcript row appears after each segment round trip,
+typically about **5-8 s** from the start of that segment.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | empty | Required for server transcription; also enables live translation and study packs when `STUB_MODE=false`. |
+| `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Speech-to-text model used by `/v1/transcribe`. |
+| `STUB_MODE` | `false` in the server, `true` in the image | Set to `false` together with a key for real translation and study packs. Stub mode never enables transcription. |
+
+Each uploaded segment is limited to **10 MB**; larger bodies are rejected by
+the proxy before any provider call. Without `OPENAI_API_KEY`,
+`POST /v1/transcribe` returns **503** with a typed error instead of a
+transcript:
+
+```sh
+curl -s -o /tmp/tr.json -w "%{http_code}\n" \
+  -X POST http://127.0.0.1:8080/v1/transcribe \
+  -H "content-type: audio/webm" -H "x-language: zh" -H "x-consent: true" \
+  --data-binary "dummy"
+# 503
+cat /tmp/tr.json
+# {"error":{"code":"transcription_unavailable","message":"Server transcription requires OPENAI_API_KEY. Set it on the proxy container."}}
+```
+
+To enable server transcription, pass a key at run time (never bake it into the
+image or an `EXPO_PUBLIC_*` variable):
+
+```sh
+podman run -d --name bingyan-host -p 8080:8080 \
+  -e OPENAI_API_KEY="$OPENAI_API_KEY" \
+  -e STUB_MODE=false \
+  bingyan-recordit:distroless
+```
+
+`STUB_MODE=false` is only needed for real translation and study packs;
+transcription itself reads `OPENAI_API_KEY` directly. The current host can
+stay running without a key (`/health` still reports stub mode) until the key
+is supplied.
+
+**Privacy:** each audio segment leaves the browser to the proxy container and
+then to the transcription provider. Record only with participant consent, and
+treat the proxy host as part of the processing boundary. Keep the key in the
+server process; it is never returned to the client or logged.
 
 ## Build and run
 
@@ -135,6 +188,14 @@ $ curl -fsS -o /dev/null -w "%{http_code} %{content_type}\n" http://192.168.1.9:
 
 $ podman inspect --format '{{.State.Health.Status}}' bingyan-host
 healthy
+
+$ curl -s -o /tmp/tr.json -w "%{http_code}\n" \
+    -X POST http://127.0.0.1:8080/v1/transcribe \
+    -H "content-type: audio/webm" -H "x-language: zh" -H "x-consent: true" \
+    --data-binary "dummy"
+503
+$ cat /tmp/tr.json
+{"error":{"code":"transcription_unavailable","message":"Server transcription requires OPENAI_API_KEY. Set it on the proxy container."}}
 ```
 
 `GET /` returns the exported `index.html` (`<!doctype html>`, title
@@ -147,13 +208,14 @@ of an image without running it (distroless has no shell):
 ```sh
 podman create --name tmp-inspect bingyan-recordit:distroless
 podman cp tmp-inspect:/app/web ./tmp-web
-grep -R "getUserMedia" -n ./tmp-web/_expo/static/js | head
-grep -R "SpeechRecognition" -n ./tmp-web/_expo/static/js | head
+grep -R "Web server transcription" -n ./tmp-web/_expo/static/js | head
+grep -R "x-consent" -n ./tmp-web/_expo/static/js | head
 podman rm tmp-inspect && rm -rf ./tmp-web
 ```
 
-Both greps hit the web bundle: `getUserMedia` in the web recorder port and
-`SpeechRecognition` in the Web Speech adapter.
+Both greps hit the web bundle: `Web server transcription (Whisper)` is the
+default web ASR label, and `x-consent` appears in the `/v1/transcribe` upload
+adapter. `getUserMedia` remains in the web recorder port.
 
 ## Image size
 

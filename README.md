@@ -23,7 +23,9 @@ university students' needs.
 
 ASR runs on device (Apple on iOS 26, sherpa-onnx on Android). Translation runs
 on device first; the cloud is a consent-gated fallback through a local proxy.
-No raw audio is uploaded, and provider keys exist only in the server process.
+On mobile no raw audio is uploaded; the web demo's server ASR sends 5 s audio
+segments to the proxy and then the transcription provider. Provider keys exist
+only in the server process.
 The MVP has no Hustoday or Bingyan integration; the pack export is the seam for
 a future one.
 
@@ -89,8 +91,9 @@ safety notes.
 
 Schedule (`/`) and Notes (`/notes`) are placeholder screens; the working flows
 start in the Tools tab (`/tools`) under **RecordIt**. In the browser, recording
-uses the real microphone and the Web Speech API, which need **HTTPS or
-localhost**; see [Container demo](#container-demo-web-only) for the tunnel note.
+uses the real microphone and server-side Whisper through the companion proxy,
+which need **HTTPS or localhost**; see
+[Container demo](#container-demo-web-only) for the tunnel note.
 
 ```sh
 EXPO_PUBLIC_MOCK_MODE=true npm run start
@@ -103,7 +106,7 @@ screen, where citations and export work the same way as for a live session.
 
 ## Container demo (web only)
 
-The Expo web export and the stub companion proxy can run together in one
+The Expo web export and the companion proxy can run together in one
 distroless Podman image:
 
 ```sh
@@ -113,11 +116,11 @@ npm run container:run
 ```
 
 The container build sets `EXPO_PUBLIC_MOCK_MODE=false`, so the web demo records
-from the real browser microphone (`getUserMedia`) and transcribes with the
-browser Web Speech API (`SpeechRecognition`); it is no longer a mock replay.
-Recording needs **HTTPS or localhost** because browsers block the microphone on
-plain LAN HTTP. Open `http://localhost:8080` on the host, or put a tunnel in
-front for a phone:
+from the real browser microphone (`getUserMedia` / `MediaRecorder`) and
+transcribes with server-side Whisper: each 5 s segment goes to the proxy's
+`POST /v1/transcribe`. Recording needs **HTTPS or localhost** because browsers
+block the microphone on plain LAN HTTP. Open `http://localhost:8080` on the
+host, or put a tunnel in front for a phone:
 
 ```sh
 cloudflared tunnel --url http://localhost:8080
@@ -125,13 +128,25 @@ cloudflared tunnel --url http://localhost:8080
 ngrok http 8080
 ```
 
-Translation and study-pack generation still call the stub proxy inside the
-image unless you run the container with `STUB_MODE=false` and
-`OPENAI_API_KEY`. URL-only SPA routes and `/health` work over LAN HTTP; only
-the microphone prompt is blocked. On-device native ASR, ML Kit translation and
-native SQLite remain unavailable in the container; use a device development
-build for those. See [docs/container.md](docs/container.md) for commands, the
-healthcheck, image size and Podman notes.
+Without a key the host still starts and `/health` works, but transcription
+returns `503 transcription_unavailable`. To enable transcription, live
+translation and live study packs, run the container with a key and stub mode
+off (placeholders only — never commit a real key):
+
+```sh
+podman run -d --name bingyan-host -p 8080:8080 \
+  -e OPENAI_API_KEY="<your-key>" \
+  -e STUB_MODE=false \
+  bingyan-recordit:distroless
+```
+
+`/v1/transcribe` needs `OPENAI_API_KEY`; `STUB_MODE=false` is what makes
+translation and study packs call the live provider too. URL-only SPA routes and
+`/health` work over LAN HTTP; only the microphone prompt is blocked. On-device
+native ASR, ML Kit translation and native SQLite remain unavailable in the
+container; use a device development build for those. See
+[docs/container.md](docs/container.md) for commands, the healthcheck, image
+size and Podman notes.
 
 ## Project structure
 

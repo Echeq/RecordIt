@@ -11,7 +11,7 @@ moves through it, how to run it, and how to verify the live path on hardware.
 | `src/ui/` | Hustoday-style design system: light-theme tokens for color, spacing, radii, typography, and shadow, plus presentation-only components such as `Screen`, `Card`, `ListRow`, `PrimaryButton`, `SegmentedTabs`, `BottomTabBar`, and `Badge`. It holds no business logic, navigation, storage, or network calls. |
 | `src/domain/` | Persistence- and transport-agnostic models: session, segment, consent, translation, job, and study-pack types; typed errors; the `LecturePack JSON v1` schema and validator; repository interfaces; SQLite and in-memory implementations; and append-only migrations. |
 | `src/features/recorder/` | Recorder state machine, recorder service, crash journal and launch reconciliation, the `expo-audio` adapter built on `AudioStream` for native, and the browser adapter built on `navigator.mediaDevices.getUserMedia` + `MediaRecorder`: real int16 PCM plus a WAV file per part on native, a `blob:` object URL on web. Background recording, pause/resume part rotation, and `onRecordingFileChanged` keep `Session.audioPath` current. |
-| `src/features/asr/` | Runtime ASR adapters and selection: Apple on-device for iOS 26, `expo-speech-recognition` for iOS 18-25 with 45-55 s restarts, sherpa-onnx for Android, the browser `SpeechRecognition` / `webkitSpeechRecognition` adapter on web, a mock adapter, the pure selector, and finalization plus text stitching. |
+| `src/features/asr/` | Runtime ASR adapters and selection: Apple on-device for iOS 26, `expo-speech-recognition` for iOS 18-25 with 45-55 s restarts, sherpa-onnx for Android, the browser `SpeechRecognition` / `webkitSpeechRecognition` adapter, the default web server-ASR adapter that posts 5 s segments to `/v1/transcribe`, a mock adapter, the pure selector, and finalization plus text stitching. |
 | `src/features/translation/` | ML Kit on-device engine, cloud engine through the proxy, mock engine, the pure engine-selection policy, and the coordinator that persists lane-tagged translations. |
 | `src/features/study-pack/` | Transcript chunker, reducer, local extractive provider, cloud provider, and the resumable idempotent job runner. |
 | `src/features/session-ui/` | Live-session view model and components: consent gate, recording indicator, dual lane, language toggle, and degraded banner. |
@@ -82,8 +82,9 @@ tests and the demo replay. Both satisfy the same interfaces, so the pipeline
 above is identical in both modes.
 
 On the web build the pipeline swaps only its edges: the recorder port uses
-`navigator.mediaDevices.getUserMedia` + `MediaRecorder`, ASR is the browser
-`SpeechRecognition` / `webkitSpeechRecognition` adapter, translation calls the
+`navigator.mediaDevices.getUserMedia` + `MediaRecorder`, ASR is server-side
+Whisper through `POST /v1/transcribe` (5 s segments) with the browser
+`SpeechRecognition` adapter kept as an alternative, translation calls the
 same-origin proxy because a browser has no ML Kit, and the repositories are the
 in-memory implementations (no SQLite in the tab, so a session ends on reload).
 
@@ -149,8 +150,9 @@ and iOS toolchains; this repository does not run them from its scripts.
 | `EXPO_PUBLIC_MOCK_MODE` | `false` | App | Replay recorded fixtures instead of calling the API when `true`. |
 | `PORT` | `8787` | Server | HTTP listen port for the proxy. |
 | `STUB_MODE` | `false` | Server | Force the deterministic offline stub provider when `true`. Without an `OPENAI_API_KEY` the stub also turns on automatically. |
-| `OPENAI_API_KEY` | empty | Server only | Provider key for live translation and study packs. Never commit it and never send it to the app. |
+| `OPENAI_API_KEY` | empty | Server only | Provider key for live translation, study packs and `/v1/transcribe`. Never commit it and never send it to the app. |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Server | Chat completion model used by the live provider. |
+| `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Server | Speech-to-text model used by `POST /v1/transcribe`. |
 | `BINGYAN_API_KEY` | empty | Server only, future | Reserved for a future Bingyan/Hustoday integration. The MVP does not read it. |
 
 ## Runbook
@@ -166,6 +168,8 @@ and iOS toolchains; this repository does not run them from its scripts.
 | Screen lock stops capture | The installed build lacks the background audio mode or foreground microphone service, or the OS suspended the app | Confirm the client was rebuilt after the config change; keep the recording session and Android notification visible, and disable battery optimization for the app on Android. Reopen the session, check elapsed time and `Session.audioPath`, and do not start a second recorder. |
 | Recording stopped or partial file | Pause/resume rotated to a new WAV part, an interruption killed the stream, or the app was killed mid-session | Check `Session.audioPath`: it points at the current part. Earlier `<stem>-partN.wav` files stay on device. If the stream died, the recorder reports a typed error; stop the session so the journal reconciles, then start a new one. Do not move or edit parts while a session is active. |
 | ASR unavailable | Unsupported OS, missing engine, or denied microphone/speech permission | Check the selector result and permissions; offer demo replay. Do not fabricate a transcript. |
+| `transcription_unavailable` (503) | The web proxy has no `OPENAI_API_KEY`, so server-side Whisper is disabled | Restart the container with `-e OPENAI_API_KEY=<your-key>`. `STUB_MODE=true` does not enable transcription; keep the key in the server process and never expose it as `EXPO_PUBLIC_*`. |
+| `Transcription: network request failed` in the browser | The proxy container is stopped, not reachable on the page origin, or the provider request failed | Server ASR is the default web path: confirm `GET /health` on the same origin, then check the container logs and that `OPENAI_API_KEY` reaches the server. Do not fall back to browser Web Speech; a transcript failure should surface as a typed error. |
 | Translation model missing | ML Kit language pair not downloaded, or the device cannot download it | Start the model download, switch to cloud mode when consent and connectivity allow, or keep the degraded on-device label. |
 | Cloud consent denied | `translation_cloud` or `summary_cloud` scope was not granted | Stay on-device for translation and use the local extractive pack. Explain the limitation in the banner. |
 | Offline | No network while the cloud lane is selected | Keep on-device lanes running; the cloud lane resumes when connectivity returns. |
