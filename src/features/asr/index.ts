@@ -72,13 +72,17 @@ export {
   decimateChunk,
   detectWhisperDevice,
   downsampleTo16k,
+  preloadWebWhisperPipeline,
+  resetWebWhisperPipelineCache,
   whisperLanguage,
 } from "./web-whisper";
 export type {
   TransformersEnvLike,
   TransformersModuleLike,
   WebWhisperOptions,
+  WebWhisperPreloadOptions,
   WhisperPipelineLike,
+  WhisperPipelineOptions,
 } from "./web-whisper";
 
 export { selectAsrAdapter, selectAsrForDevice } from "./selector";

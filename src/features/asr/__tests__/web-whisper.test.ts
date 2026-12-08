@@ -24,6 +24,8 @@ import {
   detectWhisperDevice,
   downsampleTo16k,
   onnxWasmConfig,
+  preloadWebWhisperPipeline,
+  resetWebWhisperPipelineCache,
   segmentRms,
   trimSilenceEdges,
   whisperLanguage,
@@ -302,6 +304,7 @@ function samplesOf(length: number, value = 0.25): Float32Array {
 }
 
 beforeEach(() => {
+  resetWebWhisperPipelineCache();
   FakeAudioContext.instances = [];
   FakeAudioContext.lastOptions = undefined;
   FakeAudioWorkletNode.instances = [];
@@ -1674,5 +1677,135 @@ describe("web whisper pause/resume", () => {
 
     expect(() => adapter.resume!()).not.toThrow();
     expect(() => adapter.pause!()).not.toThrow();
+  });
+});
+
+describe("web whisper pipeline preload", () => {
+  it("creates the pipeline once across preloads and start, and start still transcribes", async () => {
+    installWeb();
+    const transformers = installTransformers();
+
+    await preloadWebWhisperPipeline({
+      modelId: DEFAULT_WEB_WHISPER_MODEL,
+      device: "wasm",
+    });
+    await preloadWebWhisperPipeline({
+      modelId: DEFAULT_WEB_WHISPER_MODEL,
+      device: "wasm",
+    });
+
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({
+      modelId: DEFAULT_WEB_WHISPER_MODEL,
+      device: "wasm",
+      segmentMs: 5000,
+    });
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    // Two preloads + one start share a single cached creation.
+    expect(transformers.created).toHaveLength(1);
+    expect(transformers.created[0]).toEqual({
+      task: "automatic-speech-recognition",
+      modelId: DEFAULT_WEB_WHISPER_MODEL,
+      options: { dtype: "q8", device: "wasm" },
+    });
+
+    const node = FakeAudioWorkletNode.instances[0];
+    expect(node?.name).toBe("recordit-pcm-tap");
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
+    }
+    await drainQueue();
+
+    expect(errors).toHaveLength(0);
+    expect(finals).toHaveLength(1);
+    expect(finals[0]).toMatchObject({
+      text: "你好世界",
+      confidence: 0.85,
+      isFinal: true,
+      startMs: 0,
+      endMs: 5000,
+    });
+    // No second pipeline creation happened during transcription either.
+    expect(transformers.created).toHaveLength(1);
+
+    await adapter.stop();
+  });
+
+  it("forwards model download progress through the creation callback", async () => {
+    installWeb();
+    const created: { options?: { progress_callback?: unknown } }[] = [];
+    const updates: { percent: number; file?: string }[] = [];
+    defineGlobal("transformers", {
+      pipeline: jest.fn(
+        async (
+          _task: string,
+          _modelId: string,
+          options?: { progress_callback?: (data: unknown) => void },
+        ): Promise<unknown> => {
+          created.push({ options });
+          // The loader reports the same file twice with rising progress.
+          options?.progress_callback?.({
+            status: "progress",
+            file: "model.onnx",
+            progress: 40,
+          });
+          options?.progress_callback?.({
+            status: "progress",
+            file: "model.onnx",
+            progress: 100,
+          });
+          return async () => ({ text: "你好世界" });
+        },
+      ),
+    });
+
+    await preloadWebWhisperPipeline({
+      modelId: DEFAULT_WEB_WHISPER_MODEL,
+      device: "wasm",
+      onProgress: (percent, file) => updates.push({ percent, file }),
+    });
+
+    expect(created).toHaveLength(1);
+    expect(created[0]?.options?.progress_callback).toBeDefined();
+    expect(updates).toEqual([
+      { percent: 40, file: "model.onnx" },
+      { percent: 100, file: "model.onnx" },
+    ]);
+  });
+
+  it("evicts a failed creation so a retry can attempt a fresh load", async () => {
+    installWeb();
+    let attempts = 0;
+    defineGlobal("transformers", {
+      pipeline: jest.fn(async (): Promise<unknown> => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error("transient load failure");
+        }
+        return async () => ({ text: "你好世界" });
+      }),
+    });
+
+    await expect(
+      preloadWebWhisperPipeline({
+        modelId: DEFAULT_WEB_WHISPER_MODEL,
+        device: "wasm",
+      }),
+    ).rejects.toThrow("transient load failure");
+
+    await expect(
+      preloadWebWhisperPipeline({
+        modelId: DEFAULT_WEB_WHISPER_MODEL,
+        device: "wasm",
+      }),
+    ).resolves.toBeDefined();
+    expect(attempts).toBe(2);
   });
 });

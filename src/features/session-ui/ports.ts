@@ -83,6 +83,15 @@ export interface TranscriptFeed {
   pause?(): void;
   /** Resumes transcription after `pause()`. */
   resume?(): void;
+  /**
+   * Loads the engine and model before `start()` so the first session starts
+   * fast. Optional: feeds whose adapter loads lazily inside `start()` simply
+   * omit it. `onProgress` receives `(percent, file)` pairs while a model
+   * downloads. Must be idempotent with `start()`.
+   */
+  preload?(
+    onProgress?: (percent: number, file?: string) => void,
+  ): Promise<void>;
 }
 
 /** Persists the consent decision before the recorder is allowed to arm. */
@@ -110,6 +119,15 @@ export interface LiveSessionDeps {
   readonly online?: () => boolean;
   /** Optional forwarder for translation-mode changes. */
   readonly setTranslationMode?: (mode: TranslationMode) => void;
+  /**
+   * Pre-loads the ASR engine and model before the session screen mounts so
+   * the first start is fast. Optional: when omitted the engine loads lazily
+   * inside `start()`. `onProgress` receives `(percent, file)` pairs while a
+   * model downloads, for the pre-flight loading screen.
+   */
+  readonly preloadEngine?: (
+    onProgress?: (percent: number, file?: string) => void,
+  ) => Promise<void>;
 }
 
 /** Lane label helper re-exported for the view layer. */

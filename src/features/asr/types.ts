@@ -79,6 +79,14 @@ export interface AsrAdapter {
    * advancing monotonically; the paused duration counts as untranscribed time.
    */
   resume?(): void;
+  /**
+   * Loads the engine and model before `start()` so the first session starts
+   * fast. Optional: adapters that already load lazily inside `start()` may
+   * omit it. `onProgress` receives `(percent, file)` pairs while a model
+   * downloads. Must be idempotent with `start()`: a preloaded engine is
+   * reused, never created twice.
+   */
+  preload?(onProgress?: (percent: number, file?: string) => void): Promise<void>;
 }
 
 /** Result of the platform/OS based selector. */

@@ -1,8 +1,9 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { decodeLoadingFailure } from "@/features/recordit/loading";
 import {
   pairsForAudience,
   type LanguagePair,
@@ -36,6 +37,12 @@ const SECTIONS: readonly PairSection[] = [
 /** Pair selection before a RecordIt session starts. */
 export default function RecordNowScreen() {
   const [pair, setPair] = useState<LanguagePair>(DEFAULT_PAIR);
+  const params = useLocalSearchParams<{ error?: string | string[] }>();
+  const rawError = Array.isArray(params.error) ? params.error[0] : params.error;
+  // The loading screen bounces back with `Error-<encoded message>`; decode it
+  // so the banner shows the original, readable failure.
+  const loadError =
+    rawError !== undefined ? decodeLoadingFailure(rawError) : undefined;
 
   const onBack = useCallback((): void => {
     if (router.canGoBack()) {
@@ -46,7 +53,9 @@ export default function RecordNowScreen() {
   }, []);
 
   const onStart = useCallback((): void => {
-    router.push({ pathname: "/live", params: { pair } });
+    // The pre-flight loading screen prepares the engine/model, then advances
+    // to the live session — or bounces back here with an `Error-…` param.
+    router.replace({ pathname: "/recordit/loading", params: { pair } });
   }, [pair]);
 
   return (
@@ -74,6 +83,15 @@ export default function RecordNowScreen() {
             title="Record now"
           />
         </View>
+
+        {loadError !== undefined ? (
+          <View style={styles.errorBanner} testID="record-error">
+            <Ionicons name="warning-outline" size={20} color={colors.danger} />
+            <Text style={styles.errorBannerText}>
+              Error-{loadError}
+            </Text>
+          </View>
+        ) : null}
 
         <View accessibilityRole="radiogroup" style={styles.sections}>
           {SECTIONS.map((section) => (
@@ -171,6 +189,24 @@ const styles = StyleSheet.create({
   },
   sections: {
     marginTop: spacing.sm,
+  },
+  errorBanner: {
+    alignItems: "center",
+    backgroundColor: colors.coralSurface,
+    borderColor: colors.danger,
+    borderRadius: radii.card,
+    borderWidth: 1.5,
+    flexDirection: "row",
+    gap: spacing.sm,
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  errorBannerText: {
+    ...typography.caption,
+    color: colors.danger,
+    flexShrink: 1,
+    fontWeight: "700",
   },
   section: {
     marginTop: spacing.sm,

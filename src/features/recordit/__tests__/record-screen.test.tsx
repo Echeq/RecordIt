@@ -5,6 +5,7 @@ import RecordNowScreen from "@/app/recordit/record";
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
+let mockParams: Record<string, string | undefined> = {};
 
 jest.mock("expo-router", () => ({
   router: {
@@ -13,11 +14,14 @@ jest.mock("expo-router", () => ({
     back: () => mockBack(),
     canGoBack: () => true,
   },
+  useLocalSearchParams: () => mockParams,
 }));
 
 describe("Record now pair cards", () => {
   beforeEach(() => {
     mockPush.mockClear();
+    mockReplace.mockClear();
+    mockParams = {};
   });
 
   it("renders the Chinese and foreign student sections", async () => {
@@ -50,26 +54,42 @@ describe("Record now pair cards", () => {
     ).toBe(false);
   });
 
-  it("starts the live session with the selected pair", async () => {
+  it("routes through the pre-flight loading screen with the selected pair", async () => {
     const view = await render(<RecordNowScreen />);
 
     await fireEvent.press(view.getByTestId("pair-zh-es"));
     await fireEvent.press(view.getByTestId("record-start"));
 
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: "/live",
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: "/recordit/loading",
       params: { pair: "zh-es" },
     });
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it("starts with the default English → Chinese pair without a tap", async () => {
+  it("routes with the default English → Chinese pair without a tap", async () => {
     const view = await render(<RecordNowScreen />);
 
     await fireEvent.press(view.getByTestId("record-start"));
 
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: "/live",
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: "/recordit/loading",
       params: { pair: "en-zh" },
     });
+  });
+
+  it("decodes a loading failure param into a red banner above the pairs", async () => {
+    mockParams = { error: "Error-Engine%20exploded" };
+    const view = await render(<RecordNowScreen />);
+
+    const banner = view.getByTestId("record-error");
+    expect(banner).toBeTruthy();
+    expect(view.getByText("Error-Engine exploded")).toBeTruthy();
+  });
+
+  it("shows no banner without an error param", async () => {
+    const view = await render(<RecordNowScreen />);
+
+    expect(view.queryByTestId("record-error")).toBeNull();
   });
 });

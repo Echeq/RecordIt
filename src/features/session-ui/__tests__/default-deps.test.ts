@@ -1,10 +1,34 @@
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 
+import type { TranscriptFeed } from "../ports";
 import {
+  createPreloadEngine,
   parseAiProvider,
   selectWebAsrMode,
   webWhisperOptions,
 } from "../default-deps";
+
+/** Minimal feed double whose preload is observable. */
+function fakeFeed(preload?: TranscriptFeed["preload"]): TranscriptFeed {
+  return {
+    subscribe() {
+      return () => undefined;
+    },
+    subscribeError() {
+      return () => undefined;
+    },
+    async start() {
+      return undefined;
+    },
+    async stop() {
+      return undefined;
+    },
+    push() {
+      return undefined;
+    },
+    preload,
+  };
+}
 
 describe("webWhisperOptions", () => {
   it("wires the local model choice onto the vendored model id", () => {
@@ -69,5 +93,38 @@ describe("parseAiProvider", () => {
     expect(parseAiProvider(undefined)).toBe("openai");
     expect(parseAiProvider("")).toBe("openai");
     expect(parseAiProvider("unknown")).toBe("openai");
+  });
+});
+
+describe("createPreloadEngine", () => {
+  it("delegates to the feed's preload on web and forwards progress", async () => {
+    const preload = jest.fn<
+      (onProgress?: (percent: number, file?: string) => void) => Promise<void>
+    >(async () => undefined);
+    const preloadEngine = createPreloadEngine(fakeFeed(preload), true);
+
+    await preloadEngine();
+    expect(preload).toHaveBeenCalledTimes(1);
+    expect(preload).toHaveBeenLastCalledWith(undefined);
+
+    const onProgress = (percent: number, file?: string): void => {
+      void percent;
+      void file;
+    };
+    await preloadEngine(onProgress);
+    expect(preload).toHaveBeenLastCalledWith(onProgress);
+  });
+
+  it("resolves without touching the feed on native", async () => {
+    const preload = jest.fn(async () => undefined);
+    const preloadEngine = createPreloadEngine(fakeFeed(preload), false);
+
+    await expect(preloadEngine()).resolves.toBeUndefined();
+    expect(preload).not.toHaveBeenCalled();
+  });
+
+  it("resolves when the feed has no preload at all", async () => {
+    const preloadEngine = createPreloadEngine(fakeFeed(undefined), true);
+    await expect(preloadEngine()).resolves.toBeUndefined();
   });
 });

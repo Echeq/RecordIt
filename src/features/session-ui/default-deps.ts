@@ -133,6 +133,7 @@ function createTranscriptFeed(
     stop(): Promise<void>;
     pause?(): void;
     resume?(): void;
+    preload?(onProgress?: (percent: number, file?: string) => void): Promise<void>;
   } | null,
   reason: string,
   source: AsrLanguage,
@@ -194,6 +195,31 @@ function createTranscriptFeed(
     resume() {
       adapter?.resume?.();
     },
+    async preload(onProgress) {
+      // Feeds whose adapter has no preload (web-speech, web-server, mock)
+      // resolve immediately: there is nothing to prepare before start().
+      await adapter?.preload?.(onProgress);
+    },
+  };
+}
+
+/**
+ * Builds the `LiveSessionDeps.preloadEngine` hook for one transcript feed.
+ *
+ * On web the pre-flight loading screen awaits this before showing consent, so
+ * the Whisper engine and model are ready when recording starts. On native the
+ * engines load inside their own `start()` implementations, so preloading is
+ * an instant no-op and the loading screen flashes briefly.
+ */
+export function createPreloadEngine(
+  transcript: TranscriptFeed,
+  isWeb: boolean,
+): (onProgress?: (percent: number, file?: string) => void) => Promise<void> {
+  if (!isWeb) {
+    return async () => undefined;
+  }
+  return async (onProgress) => {
+    await transcript.preload?.(onProgress);
   };
 }
 
@@ -502,6 +528,7 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     setTranslationMode(mode) {
       modeRef.current = mode;
     },
+    preloadEngine: createPreloadEngine(transcript, isWeb),
   };
 }
 

@@ -119,11 +119,23 @@ export interface WhisperPipelineLike {
   ): Promise<unknown>;
 }
 
+/**
+ * Options forwarded to the engine's `pipeline()` factory. `progress_callback`
+ * receives Transformers.js loader events while the model downloads — entries
+ * shaped `{ status: "progress", file, progress }` — so the pre-flight loading
+ * screen can show a live percentage.
+ */
+export interface WhisperPipelineOptions {
+  readonly dtype?: string;
+  readonly device?: string;
+  readonly progress_callback?: (data: unknown) => void;
+}
+
 export interface TransformersModuleLike {
   pipeline(
     task: string,
     modelId: string,
-    options?: { readonly dtype?: string; readonly device?: string },
+    options?: WhisperPipelineOptions,
   ): Promise<WhisperPipelineLike>;
 }
 
@@ -850,6 +862,34 @@ async function importFreshEngineModule(
 }
 
 /**
+ * Wraps the raw Transformers.js loader callback so only model-download
+ * progress survives: entries `{ status: "progress", file, progress }` become
+ * `(percent, file)` pairs for the pre-flight loading screen.
+ */
+function pipelineProgressHandler(
+  onProgress: (percent: number, file?: string) => void,
+): (data: unknown) => void {
+  return (data: unknown) => {
+    if (data === null || typeof data !== "object") {
+      return;
+    }
+    const entry = data as {
+      status?: unknown;
+      file?: unknown;
+      progress?: unknown;
+    };
+    if (entry.status !== "progress") {
+      return;
+    }
+    const percent = entry.progress;
+    if (typeof percent !== "number" || !Number.isFinite(percent)) {
+      return;
+    }
+    onProgress(percent, typeof entry.file === "string" ? entry.file : undefined);
+  };
+}
+
+/**
  * Creates the ASR pipeline on `device`, retrying on WASM with a freshly
  * imported engine module when the preferred device fails.
  *
@@ -861,19 +901,25 @@ async function importFreshEngineModule(
  * URL that loaded successfully (falling back to the existing module when no
  * fresh import is possible); only when WASM also fails are both messages
  * surfaced so the user sees the whole picture. A WASM-preferred attempt is
- * the floor and fails with its original message.
+ * the floor and fails with its original message. `onProgress` is forwarded as
+ * the engine's `progress_callback` on every attempt.
  */
 async function createWhisperPipeline(
   transformers: TransformersModuleLike,
   modelId: string,
   device: "webgpu" | "wasm",
   engineUrl: string | null,
+  onProgress?: (percent: number, file?: string) => void,
 ): Promise<WhisperPipelineLike> {
+  const progress_callback =
+    onProgress === undefined ? undefined : pipelineProgressHandler(onProgress);
+  const extraOptions: WhisperPipelineOptions =
+    progress_callback === undefined ? {} : { progress_callback };
   try {
     return await transformers.pipeline(
       "automatic-speech-recognition",
       modelId,
-      { dtype: "q8", device },
+      { dtype: "q8", device, ...extraOptions },
     );
   } catch (firstError) {
     if (device === "wasm") {
@@ -892,7 +938,7 @@ async function createWhisperPipeline(
       return await retryModule.pipeline(
         "automatic-speech-recognition",
         modelId,
-        { dtype: "q8", device: "wasm" },
+        { dtype: "q8", device: "wasm", ...extraOptions },
       );
     } catch (secondError) {
       const wasmError = describeError(secondError);
@@ -901,6 +947,115 @@ async function createWhisperPipeline(
       );
     }
   }
+}
+
+/**
+ * Module-level pipeline cache keyed by `${modelId}:${device}`.
+ *
+ * The pre-flight loading screen and the adapter's `start()` share one cached
+ * creation promise, so a preloaded engine is never downloaded or created a
+ * second time. A failed creation is evicted so the next `start()` can retry.
+ */
+const pipelineCache = new Map<string, Promise<WhisperPipelineLike>>();
+
+/** Clears the shared pipeline cache. Test hook: tests start from an empty cache. */
+export function resetWebWhisperPipelineCache(): void {
+  pipelineCache.clear();
+}
+
+/** Options accepted by `preloadWebWhisperPipeline`. */
+export interface WebWhisperPreloadOptions {
+  /** Transformers.js model id. Defaults to the adapter default chain. */
+  readonly modelId?: string;
+  /** Preferred ONNX runtime device; `"auto"` probes for a usable GPU. */
+  readonly device?: "auto" | "wasm" | "webgpu";
+  /**
+   * Unused by the load itself; accepted so callers can pass one options
+   * object for both preload and adapter construction.
+   */
+  readonly segmentMs?: number;
+  /** Receives `(percent, file)` pairs while the model downloads. */
+  readonly onProgress?: (percent: number, file?: string) => void;
+  /** Engine-load budget. Defaults to 20000 ms total. */
+  readonly loadTimeoutMs?: number;
+}
+
+/**
+ * Creates and caches the pipeline, or returns the cached promise.
+ *
+ * The engine load, env configuration and pipeline creation (including the
+ * WebGPU→WASM retry) all live inside the cached promise, so a preload and a
+ * later `start()` share exactly one download and one session. When the cache
+ * already holds an entry the new `onProgress` cannot be attached (the load is
+ * already in flight or done) — the caller simply sees the promise resolve.
+ */
+function getOrCreateCachedPipeline(options: {
+  readonly modelId: string;
+  readonly device: "webgpu" | "wasm";
+  readonly cdnUrl?: string;
+  readonly loadTimeoutMs: number;
+  readonly onProgress?: (percent: number, file?: string) => void;
+}): Promise<WhisperPipelineLike> {
+  const key = `${options.modelId}:${options.device}`;
+  const cached = pipelineCache.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const pending = (async () => {
+    const candidates = engineCandidates(options.cdnUrl);
+    const loaded = await loadTransformersModule(
+      candidates,
+      options.loadTimeoutMs,
+    );
+    configureTransformersEnv(loaded.module);
+    return createWhisperPipeline(
+      loaded.module,
+      options.modelId,
+      options.device,
+      loaded.url,
+      options.onProgress,
+    );
+  })();
+  pipelineCache.set(key, pending);
+  void pending.catch(() => {
+    // Evict only our own entry: a retry after us must not be dropped.
+    if (pipelineCache.get(key) === pending) {
+      pipelineCache.delete(key);
+    }
+  });
+  return pending;
+}
+
+/**
+ * Pre-loads the Whisper engine and model before a session starts.
+ *
+ * Idempotent: the first call creates and caches the pipeline promise, any
+ * later call with the same resolved `${modelId}:${device}` returns that same
+ * promise without a second download. The resolved device for `"auto"` is
+ * probed per call but is stable within a page, so concurrent preloads
+ * collapse onto one cache entry. Rejects when the load fails; the failure is
+ * not cached, so a retry attempts a fresh load.
+ */
+export function preloadWebWhisperPipeline(
+  options: WebWhisperPreloadOptions = {},
+): Promise<WhisperPipelineLike> {
+  const modelId =
+    options.modelId ??
+    process.env.EXPO_PUBLIC_WEB_WHISPER_MODEL ??
+    DEFAULT_WEB_WHISPER_MODEL;
+  const loadTimeoutMs = options.loadTimeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS;
+  return (async () => {
+    const device =
+      options.device === undefined || options.device === "auto"
+        ? await detectWhisperDevice()
+        : options.device;
+    return getOrCreateCachedPipeline({
+      modelId,
+      device,
+      loadTimeoutMs,
+      onProgress: options.onProgress,
+    });
+  })();
 }
 
 /**
@@ -1129,6 +1284,19 @@ export function createWebWhisperAdapter(
         languages: ["zh", "en"],
       };
     },
+    async preload(onProgress) {
+      const device =
+        options.device === undefined || options.device === "auto"
+          ? await detectWhisperDevice()
+          : options.device;
+      await getOrCreateCachedPipeline({
+        modelId,
+        device,
+        cdnUrl: options.cdnUrl,
+        loadTimeoutMs,
+        onProgress,
+      });
+    },
     async start(startOptions) {
       callbacks = startOptions;
       active = true;
@@ -1164,23 +1332,23 @@ export function createWebWhisperAdapter(
 
       // The engine and model are vendored into this origin (`/vendor/…`);
       // the engine loader falls back to public CDNs only if that is absent.
+      // A preloaded pipeline (loading screen) is reused from the cache, so
+      // start() never downloads or creates the engine twice; when start() is
+      // the first caller (deep link to /live) this is the lazy path.
       try {
-        const candidates = engineCandidates(options.cdnUrl);
-        const loaded = await loadTransformersModule(candidates, loadTimeoutMs);
-        if (!active) {
-          return;
-        }
-        configureTransformersEnv(loaded.module);
         const device =
           options.device === undefined || options.device === "auto"
             ? await detectWhisperDevice()
             : options.device;
-        pipeline = await createWhisperPipeline(
-          loaded.module,
+        if (!active) {
+          return;
+        }
+        pipeline = await getOrCreateCachedPipeline({
           modelId,
           device,
-          loaded.url,
-        );
+          cdnUrl: options.cdnUrl,
+          loadTimeoutMs,
+        });
       } catch (error) {
         active = false;
         const missing = vendorFilesMissingError(error);
