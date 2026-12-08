@@ -16,8 +16,10 @@ import {
   clearAiSettings,
   fetchSettingsStatus,
   loadAiSettings,
+  providerPresets,
   saveAiSettings,
   syncAiSettingsToProxy,
+  type AiProviderSetting,
   type AiSettings,
   type AiSettingsStatus,
 } from "@/features/recordit/ai-settings";
@@ -35,6 +37,7 @@ import {
   Pill,
   PrimaryButton,
   Screen,
+  SegmentedTabs,
   colors,
   layout,
   radii,
@@ -73,7 +76,21 @@ interface AiDraft {
   readonly baseUrl: string;
   readonly chatModel: string;
   readonly transcribeModel: string;
+  readonly provider: AiProviderSetting;
   readonly remember: boolean;
+}
+
+/** Pill ids of the provider selector, mirroring `providerPresets()`. */
+type ProviderChoice = "openai" | "deepseek" | "generic";
+
+const DEEPSEEK_BASE_URL = "https://api.deepseek.com";
+
+/** Derives the highlighted pill from the stored settings (mount-time only). */
+function providerChoiceOf(settings: AiSettings): ProviderChoice {
+  if (settings.provider === "openai") {
+    return "openai";
+  }
+  return settings.baseUrl === DEEPSEEK_BASE_URL ? "deepseek" : "generic";
 }
 
 /** Builds the form from stored settings; the key input always starts blank. */
@@ -83,9 +100,20 @@ function draftFromSettings(settings: AiSettings): AiDraft {
     baseUrl: settings.baseUrl,
     chatModel: settings.chatModel,
     transcribeModel: settings.transcribeModel,
+    provider: settings.provider,
     remember: settings.remember,
   };
 }
+
+const PROVIDER_PRESETS = providerPresets();
+
+const PROVIDER_TABS = PROVIDER_PRESETS.map((preset) => ({
+  key: preset.id,
+  label: preset.label,
+}));
+
+const PROVIDER_NOTE =
+  "Chat models: translation and study pack. Audio transcription stays on-device (browser Whisper).";
 
 interface AiFieldProps {
   readonly label: string;
@@ -140,6 +168,9 @@ export default function RecordItSettingsScreen() {
   const [storedAi, setStoredAi] = useState<AiSettings>(() => loadAiSettings());
   const [draft, setDraft] = useState<AiDraft>(() =>
     draftFromSettings(loadAiSettings()),
+  );
+  const [providerChoice, setProviderChoice] = useState<ProviderChoice>(() =>
+    providerChoiceOf(loadAiSettings()),
   );
   const [proxyStatus, setProxyStatus] = useState<AiSettingsStatus | null>(null);
   const [aiChecking, setAiChecking] = useState(true);
@@ -219,6 +250,29 @@ export default function RecordItSettingsScreen() {
     setDraft((previous) => ({ ...previous, ...patch }));
   }, []);
 
+  const onSelectProvider = useCallback(
+    (choice: string): void => {
+      const preset = PROVIDER_PRESETS.find(
+        (candidate) => candidate.id === choice,
+      );
+      if (preset === undefined) {
+        return;
+      }
+      setProviderChoice(preset.id);
+      updateDraft({
+        provider: preset.id === "openai" ? "openai" : "generic",
+        // OpenAI and DeepSeek auto-fill their endpoint; Generic clears the
+        // URL so the user types their own. Chat models follow the preset
+        // when it has one, and stay editable either way.
+        baseUrl: preset.baseUrl,
+        ...(preset.chatModel.length > 0
+          ? { chatModel: preset.chatModel }
+          : {}),
+      });
+    },
+    [updateDraft],
+  );
+
   const onSaveAi = useCallback(async (): Promise<void> => {
     if (aiBusy !== null) {
       return;
@@ -239,6 +293,7 @@ export default function RecordItSettingsScreen() {
       baseUrl: draft.baseUrl,
       chatModel: draft.chatModel,
       transcribeModel: draft.transcribeModel,
+      provider: draft.provider,
       remember: draft.remember,
     });
     setStoredAi(next);
@@ -273,6 +328,7 @@ export default function RecordItSettingsScreen() {
     const result = await clearAiSettings();
     setStoredAi(DEFAULT_AI_SETTINGS);
     setDraft(draftFromSettings(DEFAULT_AI_SETTINGS));
+    setProviderChoice(providerChoiceOf(DEFAULT_AI_SETTINGS));
 
     const refreshed = await fetchSettingsStatus();
     setProxyStatus(refreshed.kind === "ok" ? refreshed.status : null);
@@ -375,6 +431,26 @@ export default function RecordItSettingsScreen() {
           </Text>
 
           <View style={styles.aiCard}>
+            <View style={styles.field}>
+              <Text style={styles.fieldLabel}>Provider</Text>
+              <SegmentedTabs
+                accessibilityLabel="AI provider"
+                items={PROVIDER_TABS}
+                onChange={onSelectProvider}
+                style={styles.providerTabs}
+                testID="ai-provider"
+                value={providerChoice}
+              />
+              {providerChoice === "openai" ? (
+                <Text style={styles.fieldHint}>
+                  Chat and audio transcription through the proxy.
+                </Text>
+              ) : (
+                <Text style={styles.fieldHint} testID="ai-provider-note">
+                  {PROVIDER_NOTE}
+                </Text>
+              )}
+            </View>
             <AiField
               hint={
                 configured
@@ -603,6 +679,10 @@ const styles = StyleSheet.create({
   },
   field: {
     gap: spacing.xs,
+  },
+  providerTabs: {
+    borderBottomWidth: 0,
+    marginTop: spacing.xs,
   },
   fieldLabel: {
     ...typography.caption,

@@ -1,27 +1,49 @@
 import { describe, expect, it } from "@jest/globals";
 
-import { selectWebAsrMode } from "../default-deps";
+import { parseAiProvider, selectWebAsrMode } from "../default-deps";
 
 describe("selectWebAsrMode", () => {
   it("maps on-device to the in-browser Whisper adapter", () => {
-    expect(selectWebAsrMode("on_device", undefined)).toBe("whisper");
+    expect(selectWebAsrMode("on_device", "openai", undefined)).toBe("whisper");
+    expect(selectWebAsrMode("on_device", "generic", undefined)).toBe("whisper");
   });
 
-  it("maps cloud to the web server transcription path", () => {
-    expect(selectWebAsrMode("cloud", undefined)).toBe("server");
+  it("maps cloud with the OpenAI provider to the web server transcription path", () => {
+    expect(selectWebAsrMode("cloud", "openai", undefined)).toBe("server");
+  });
+
+  it("keeps local Whisper for cloud mode with a generic provider", () => {
+    // Generic OpenAI-compatible endpoints (e.g. DeepSeek) have no audio
+    // endpoint, so ASR stays on-device while translation goes through the API.
+    expect(selectWebAsrMode("cloud", "generic", undefined)).toBe("whisper");
   });
 
   it("honours an explicit browser, server or whisper env override", () => {
-    expect(selectWebAsrMode("cloud", "browser")).toBe("browser");
-    expect(selectWebAsrMode("on_device", "server")).toBe("server");
-    expect(selectWebAsrMode("cloud", "whisper")).toBe("whisper");
-    expect(selectWebAsrMode("on_device", "  Browser ")).toBe("browser");
-    expect(selectWebAsrMode("cloud", "SERVER")).toBe("server");
-    expect(selectWebAsrMode("cloud", "WHISPER")).toBe("whisper");
+    expect(selectWebAsrMode("cloud", "openai", "browser")).toBe("browser");
+    expect(selectWebAsrMode("on_device", "openai", "server")).toBe("server");
+    expect(selectWebAsrMode("cloud", "generic", "whisper")).toBe("whisper");
+    expect(selectWebAsrMode("on_device", "generic", "  Browser ")).toBe(
+      "browser",
+    );
+    expect(selectWebAsrMode("cloud", "openai", "SERVER")).toBe("server");
+    expect(selectWebAsrMode("cloud", "generic", "WHISPER")).toBe("whisper");
   });
 
   it("ignores an unknown env override and falls back to the mode", () => {
-    expect(selectWebAsrMode("on_device", "auto")).toBe("whisper");
-    expect(selectWebAsrMode("cloud", "")).toBe("server");
+    expect(selectWebAsrMode("on_device", "openai", "auto")).toBe("whisper");
+    expect(selectWebAsrMode("cloud", "openai", "")).toBe("server");
+    expect(selectWebAsrMode("cloud", "generic", "")).toBe("whisper");
+    expect(selectWebAsrMode("cloud", "openai", "  ")).toBe("server");
+  });
+});
+
+describe("parseAiProvider", () => {
+  it("accepts generic in any casing and defaults everything else to openai", () => {
+    expect(parseAiProvider("generic")).toBe("generic");
+    expect(parseAiProvider("  GENERIC ")).toBe("generic");
+    expect(parseAiProvider("openai")).toBe("openai");
+    expect(parseAiProvider(undefined)).toBe("openai");
+    expect(parseAiProvider("")).toBe("openai");
+    expect(parseAiProvider("unknown")).toBe("openai");
   });
 });

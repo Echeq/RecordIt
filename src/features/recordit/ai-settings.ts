@@ -11,12 +11,61 @@
  * to an in-memory store without pretending to persist.
  */
 
+/** AI provider kind the proxy uses: OpenAI (chat + audio) or generic chat-only. */
+export type AiProviderSetting = "openai" | "generic";
+
+const ALLOWED_PROVIDERS: readonly AiProviderSetting[] = ["openai", "generic"];
+
+/** One selectable provider preset in the Settings screen. */
+export interface ProviderPreset {
+  /** Pill id in the Settings screen. */
+  readonly id: "openai" | "deepseek" | "generic";
+  /** Pill label shown to the user. */
+  readonly label: string;
+  /** Base URL auto-filled when the preset is picked ("" = user types it). */
+  readonly baseUrl: string;
+  /** Chat model auto-filled when the preset is picked ("" = user types it). */
+  readonly chatModel: string;
+}
+
+/**
+ * Provider presets for the Settings pills.
+ *
+ * `deepseek` is a chat-only OpenAI-compatible endpoint, so it maps to the
+ * `"generic"` provider kind; `"openai"` is the only kind with server-side
+ * audio transcription.
+ */
+export function providerPresets(): readonly ProviderPreset[] {
+  return [
+    {
+      id: "openai",
+      label: "OpenAI",
+      baseUrl: "https://api.openai.com/v1",
+      chatModel: "gpt-4o-mini",
+    },
+    {
+      id: "deepseek",
+      label: "DeepSeek",
+      baseUrl: "https://api.deepseek.com",
+      chatModel: "deepseek-chat",
+    },
+    {
+      id: "generic",
+      label: "Generic (custom URL)",
+      baseUrl: "",
+      chatModel: "",
+    },
+  ];
+}
+
 /** AI provider settings typed into the Settings screen. */
 export interface AiSettings {
   readonly apiKey: string;
   readonly baseUrl: string;
   readonly chatModel: string;
   readonly transcribeModel: string;
+  /** `"generic"` (e.g. DeepSeek) has no server-side audio transcription. */
+  readonly provider: AiProviderSetting;
   readonly remember: boolean;
 }
 
@@ -26,6 +75,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   baseUrl: "https://api.openai.com/v1",
   chatModel: "gpt-4o-mini",
   transcribeModel: "whisper-1",
+  provider: "openai",
   remember: true,
 };
 
@@ -38,6 +88,8 @@ export interface AiSettingsStatus {
   readonly baseUrl: string;
   readonly chatModel: string;
   readonly transcribeModel: string;
+  /** `"openai"` (chat + audio) or `"generic"` (chat only). */
+  readonly provider: string;
   readonly source: string;
 }
 
@@ -120,6 +172,15 @@ function asNonEmptyText(value: unknown, fallback: string): string {
   return typeof value === "string" && value.trim().length > 0 ? value : fallback;
 }
 
+function asProvider(
+  value: unknown,
+  fallback: AiProviderSetting,
+): AiProviderSetting {
+  return (ALLOWED_PROVIDERS as readonly string[]).includes(value as string)
+    ? (value as AiProviderSetting)
+    : fallback;
+}
+
 function parseStoredSettings(raw: string): AiSettings | null {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -135,6 +196,7 @@ function parseStoredSettings(raw: string): AiSettings | null {
         value.transcribeModel,
         DEFAULT_AI_SETTINGS.transcribeModel,
       ),
+      provider: asProvider(value.provider, DEFAULT_AI_SETTINGS.provider),
       remember:
         typeof value.remember === "boolean"
           ? value.remember
@@ -152,6 +214,7 @@ function normalize(settings: AiSettings): AiSettings {
     chatModel: settings.chatModel.trim() || DEFAULT_AI_SETTINGS.chatModel,
     transcribeModel:
       settings.transcribeModel.trim() || DEFAULT_AI_SETTINGS.transcribeModel,
+    provider: asProvider(settings.provider, DEFAULT_AI_SETTINGS.provider),
     remember: settings.remember !== false,
   };
 }
@@ -230,6 +293,8 @@ function parseStatus(body: unknown): AiSettingsStatus {
     baseUrl: asText(value.baseUrl, ""),
     chatModel: asText(value.chatModel, ""),
     transcribeModel: asText(value.transcribeModel, ""),
+    // An older proxy without the field means the full OpenAI provider.
+    provider: asProvider(value.provider, "openai"),
     source: asText(value.source, ""),
   };
 }
@@ -283,6 +348,7 @@ export async function syncAiSettingsToProxy(): Promise<AiSettingsSyncResult> {
   if (settings.transcribeModel.length > 0) {
     body.transcribeModel = settings.transcribeModel;
   }
+  body.provider = settings.provider;
 
   try {
     const response = await doFetch(settingsEndpoint(), {

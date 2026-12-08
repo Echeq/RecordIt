@@ -265,6 +265,16 @@ export class OpenAiProvider implements Provider {
     language: "zh" | "en",
   ): Promise<{ text: string }> {
     const credentials = this.credentials.get();
+    if (credentials.provider === "generic") {
+      // Generic OpenAI-compatible endpoints (e.g. DeepSeek) only serve chat:
+      // they have no /audio/transcriptions route, so fail fast and typed
+      // instead of posting audio into a 404.
+      throw new ApiError(
+        503,
+        "transcription_unsupported_provider",
+        "The selected provider does not support audio transcription. Use an OpenAI key or the on-device model.",
+      );
+    }
     if (credentials.apiKey.length === 0) {
       throw new ApiError(
         503,

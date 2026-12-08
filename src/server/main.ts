@@ -361,6 +361,9 @@ export function createBingyanServer(config: ServerConfig): Server {
     baseUrl: config.openaiBaseUrl,
     chatModel: config.openaiModel,
     transcribeModel: config.transcribeModel,
+    // The OPENAI_* environment always means the full OpenAI provider; a
+    // runtime POST /v1/settings can override it with provider: "generic".
+    provider: "openai",
   });
 
   // A key entered in Settings always enables live mode. With no runtime key,

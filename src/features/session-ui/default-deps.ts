@@ -12,7 +12,10 @@ import type {
   RecorderFilePort,
   RecorderPort,
 } from "@/features/recorder";
-import { syncAiSettingsToProxy } from "@/features/recordit/ai-settings";
+import {
+  fetchSettingsStatus,
+  syncAiSettingsToProxy,
+} from "@/features/recordit/ai-settings";
 import type { LanguagePair } from "@/features/recordit/pairs";
 import { pairSource, pairTarget } from "@/features/recordit/pairs";
 import {
@@ -54,23 +57,41 @@ function targetCode(pair: LanguagePair): TargetLang {
 export type WebAsrMode = "browser" | "server" | "whisper";
 
 /**
+ * Provider kinds accepted by the proxy's runtime settings. `"generic"`
+ * (e.g. DeepSeek) serves chat only, so server-side ASR is unavailable.
+ */
+export type AiProviderKind = "openai" | "generic";
+
+/** Normalizes a status string from `GET /v1/settings` to a provider kind. */
+export function parseAiProvider(value: string | undefined): AiProviderKind {
+  return value?.trim().toLowerCase() === "generic" ? "generic" : "openai";
+}
+
+/**
  * Picks the web transcription backend.
  *
  * An explicit `EXPO_PUBLIC_WEB_ASR` value of `"browser"`, `"server"` or
- * `"whisper"` wins. Otherwise the user's processing mode decides: On-device
- * uses the in-browser Whisper adapter (Transformers.js, no API key), Cloud AI
- * uses the proxy Whisper endpoint (requires a key). Kept pure so the mapping
- * is unit-testable.
+ * `"whisper"` wins. Otherwise the user's processing mode and the configured
+ * provider decide: On-device always uses the in-browser Whisper adapter
+ * (Transformers.js, no API key), Cloud AI uses the proxy Whisper endpoint
+ * only when the provider is OpenAI — a generic OpenAI-compatible provider
+ * (e.g. DeepSeek) has no audio endpoint, so cloud mode keeps local Whisper
+ * while translation still goes through the API. Kept pure so the mapping is
+ * unit-testable.
  */
 export function selectWebAsrMode(
   mode: ProcessingMode,
+  provider: AiProviderKind,
   envOverride: string | undefined,
 ): WebAsrMode {
   const override = envOverride?.trim().toLowerCase();
   if (override === "browser" || override === "server" || override === "whisper") {
     return override;
   }
-  return mode === "cloud" ? "server" : "whisper";
+  if (mode === "cloud") {
+    return provider === "openai" ? "server" : "whisper";
+  }
+  return "whisper";
 }
 
 function createTranscriptFeed(
@@ -84,6 +105,8 @@ function createTranscriptFeed(
     }): Promise<void>;
     push(chunk: PcmChunk): Promise<void> | void;
     stop(): Promise<void>;
+    pause?(): void;
+    resume?(): void;
   } | null,
   reason: string,
   source: AsrLanguage,
@@ -139,6 +162,12 @@ function createTranscriptFeed(
         void adapter.push(chunk);
       }
     },
+    pause() {
+      adapter?.pause?.();
+    },
+    resume() {
+      adapter?.resume?.();
+    },
   };
 }
 
@@ -191,6 +220,18 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
       await syncAiSettingsToProxy();
     } catch {
       // Settings sync must never block starting a session.
+    }
+  }
+
+  // The provider decides whether Cloud AI may use server-side ASR: generic
+  // OpenAI-compatible endpoints (e.g. DeepSeek) only serve chat, so cloud
+  // mode keeps the local Whisper adapter while translation still uses the
+  // API. An unreachable proxy leaves the OpenAI default untouched.
+  let aiProvider: AiProviderKind = "openai";
+  if (isWeb) {
+    const statusResult = await fetchSettingsStatus();
+    if (statusResult.kind === "ok") {
+      aiProvider = parseAiProvider(statusResult.status.provider);
     }
   }
 
@@ -296,12 +337,23 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
 
   // On web, On-device maps to the in-browser Whisper adapter (no API key; the
   // model downloads once and audio never leaves the device) and Cloud AI maps
-  // to the proxy Whisper path. `EXPO_PUBLIC_WEB_ASR` can pin any backend
-  // explicitly.
+  // to the proxy Whisper path — but only for the OpenAI provider. With a
+  // generic provider, cloud mode keeps the local Whisper for ASR while
+  // translation goes through the API. `EXPO_PUBLIC_WEB_ASR` can pin any
+  // backend explicitly.
   const webAsrMode = selectWebAsrMode(
     settings.processingMode,
+    aiProvider,
     process.env.EXPO_PUBLIC_WEB_ASR,
   );
+
+  // Cloud mode can still end up on local Whisper (generic provider or an
+  // explicit env override); flag it so users know translation goes through
+  // the API while the audio never leaves the browser.
+  const localWhisperLabel =
+    isWeb && settings.processingMode === "cloud"
+      ? "Local Whisper (on-device) (translation via API)"
+      : "Local Whisper (on-device)";
 
   const selection: AsrSelection = isWeb
     ? webAsrMode === "whisper"
@@ -411,7 +463,7 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     sessionId: `session-${Date.now().toString(36)}`,
     asrLabel: isWeb
       ? webAsrMode === "whisper"
-        ? "Local Whisper (on-device)"
+        ? localWhisperLabel
         : webAsrMode === "browser"
         ? "Browser speech"
         : "Web server transcription (Whisper)"

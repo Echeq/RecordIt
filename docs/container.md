@@ -78,10 +78,12 @@ study pack screens, and the proxy contract. It does not prove native behavior.
 ## Translation and summary provider
 
 Open **RecordIt → Settings → AI API** in the web demo to configure the
-provider at runtime: paste an API key, optionally change the base URL, chat
-model and transcription model, then press **Save**. The browser posts to the
-proxy's `POST /v1/settings`, so no `-e OPENAI_API_KEY` is needed and the key is
-never returned to the client. **Clear** deletes it with `DELETE /v1/settings`.
+provider at runtime: pick the provider pill (**OpenAI**, **DeepSeek** or
+**Generic (custom URL)**), paste an API key, optionally change the base URL,
+chat model and transcription model, then press **Save**. The browser posts to
+the proxy's `POST /v1/settings`, so no `-e OPENAI_API_KEY` is needed and the
+key is never returned to the client. **Clear** deletes it with
+`DELETE /v1/settings`.
 
 - The container keeps the key **in memory only**, so restarting it clears the
   key. Reload the page after a restart to push a remembered key again.
@@ -103,6 +105,29 @@ podman run -d --name bingyan-host -p 8080:8080 \
 
 Keep a key passed this way in the server process only; never bake it into the
 image or expose it as an `EXPO_PUBLIC_*` variable.
+
+## Provider matrix (mode × provider)
+
+The provider pill in Settings maps to a provider **kind** on the proxy:
+`openai` serves chat completions **and** audio transcription; `generic`
+(DeepSeek or any custom OpenAI-compatible URL) serves **chat only**. Combined
+with the processing mode (`on_device` / `cloud`), the four cases are:
+
+| Mode | Provider | Where ASR runs | Where translation runs | Transcription requirement |
+| --- | --- | --- | --- | --- |
+| On-device | OpenAI | Local browser Whisper (Transformers.js, in-page) | On-device | None — no key |
+| On-device | DeepSeek / Generic | Local browser Whisper (Transformers.js, in-page) | On-device | None — no key |
+| Cloud AI | OpenAI | Server Whisper (`POST /v1/transcribe` on the proxy) | Proxy + OpenAI chat API | OpenAI key |
+| Cloud AI | DeepSeek / Generic | Local browser Whisper (Transformers.js, in-page) | Proxy + DeepSeek-compatible chat API | Chat key only — **no audio support** |
+
+The **DeepSeek preset is chat-only**: `https://api.deepseek.com` with model
+`deepseek-chat` has no `/audio/transcriptions` route. In cloud mode with a
+`generic` provider the client therefore keeps the in-browser Whisper lane —
+the ASR label reads "Local Whisper (on-device) (translation via API)" — while
+translation and study packs go through the DeepSeek-compatible chat endpoint.
+A request that still reaches `POST /v1/transcribe` with a `generic` provider
+is refused by the proxy with `503 transcription_unsupported_provider`, even
+when a valid key is configured.
 
 ## Local Whisper (in-browser, default)
 

@@ -11,12 +11,24 @@ import { ApiError } from "./contracts";
 /** Where the credentials currently in use came from. */
 export type CredentialSource = "env" | "runtime" | "none";
 
+/**
+ * Which AI provider the runtime credentials target.
+ *
+ * `"openai"` supports chat completions and audio transcription; `"generic"`
+ * is any OpenAI-compatible chat-only endpoint (e.g. DeepSeek), so server-side
+ * audio transcription is refused.
+ */
+export type AiProviderKind = "openai" | "generic";
+
+const ALLOWED_PROVIDERS: readonly AiProviderKind[] = ["openai", "generic"];
+
 /** Fully resolved credentials used by the live provider. */
 export interface RuntimeCredentials {
   readonly apiKey: string;
   readonly baseUrl: string;
   readonly chatModel: string;
   readonly transcribeModel: string;
+  readonly provider: AiProviderKind;
   readonly source: CredentialSource;
 }
 
@@ -26,6 +38,8 @@ export interface CredentialDefaults {
   readonly baseUrl: string;
   readonly chatModel: string;
   readonly transcribeModel: string;
+  /** Environment default; the environment always means `"openai"`. */
+  readonly provider?: AiProviderKind;
 }
 
 /** Body accepted by POST /v1/settings. */
@@ -34,6 +48,7 @@ export interface CredentialUpdate {
   readonly baseUrl?: string;
   readonly chatModel?: string;
   readonly transcribeModel?: string;
+  readonly provider?: AiProviderKind;
 }
 
 /**
@@ -45,6 +60,7 @@ export interface PublicCredentials {
   readonly baseUrl: string;
   readonly chatModel: string;
   readonly transcribeModel: string;
+  readonly provider: AiProviderKind;
   readonly source: CredentialSource;
 }
 
@@ -67,6 +83,7 @@ const ALLOWED_UPDATE_FIELDS = [
   "baseUrl",
   "chatModel",
   "transcribeModel",
+  "provider",
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -151,6 +168,26 @@ function readModel(
   return trimmed;
 }
 
+function readProvider(
+  value: unknown,
+  fallback: AiProviderKind,
+  errors: string[],
+): AiProviderKind {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (
+    typeof value !== "string" ||
+    !(ALLOWED_PROVIDERS as readonly string[]).includes(value)
+  ) {
+    errors.push(
+      `provider: expected one of ${ALLOWED_PROVIDERS.join(", ")}`,
+    );
+    return fallback;
+  }
+  return value as AiProviderKind;
+}
+
 function initialCredentials(initial: CredentialDefaults): RuntimeCredentials {
   const apiKey = (initial.apiKey ?? "").trim();
   return {
@@ -158,6 +195,7 @@ function initialCredentials(initial: CredentialDefaults): RuntimeCredentials {
     baseUrl: initial.baseUrl,
     chatModel: initial.chatModel,
     transcribeModel: initial.transcribeModel,
+    provider: initial.provider ?? "openai",
     source: apiKey.length > 0 ? "env" : "none",
   };
 }
@@ -168,6 +206,7 @@ function toPublic(value: RuntimeCredentials): PublicCredentials {
     baseUrl: value.baseUrl,
     chatModel: value.chatModel,
     transcribeModel: value.transcribeModel,
+    provider: value.provider,
     source: value.source,
   };
 }
@@ -215,6 +254,7 @@ export function createCredentialStore(
         defaults.transcribeModel,
         errors,
       );
+      const provider = readProvider(input.provider, defaults.provider ?? "openai", errors);
 
       if (errors.length > 0 || apiKey === undefined) {
         throw invalid(
@@ -227,6 +267,7 @@ export function createCredentialStore(
         baseUrl,
         chatModel,
         transcribeModel,
+        provider,
         source: "runtime",
       };
       return { ...current };

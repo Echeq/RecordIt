@@ -85,9 +85,35 @@ describe("recordit AI settings", () => {
       baseUrl: "https://api.openai.com/v1",
       chatModel: "gpt-4o-mini",
       transcribeModel: "whisper-1",
+      provider: "openai",
       remember: true,
     });
     expect(ai.loadAiSettings()).toEqual(ai.DEFAULT_AI_SETTINGS);
+  });
+
+  it("returns provider presets for the Settings pills", () => {
+    const ai = freshAi();
+
+    expect(ai.providerPresets()).toEqual([
+      {
+        id: "openai",
+        label: "OpenAI",
+        baseUrl: "https://api.openai.com/v1",
+        chatModel: "gpt-4o-mini",
+      },
+      {
+        id: "deepseek",
+        label: "DeepSeek",
+        baseUrl: "https://api.deepseek.com",
+        chatModel: "deepseek-chat",
+      },
+      {
+        id: "generic",
+        label: "Generic (custom URL)",
+        baseUrl: "",
+        chatModel: "",
+      },
+    ]);
   });
 
   it("saves and reloads from localStorage when remembered", () => {
@@ -100,6 +126,7 @@ describe("recordit AI settings", () => {
       baseUrl: "https://api.example.test/v1",
       chatModel: "gpt-4o",
       transcribeModel: "whisper-large-v3",
+      provider: "openai",
       remember: true,
     });
 
@@ -117,8 +144,46 @@ describe("recordit AI settings", () => {
       baseUrl: "https://api.example.test/v1",
       chatModel: "gpt-4o",
       transcribeModel: "whisper-large-v3",
+      provider: "openai",
       remember: true,
     });
+  });
+
+  it("round-trips a generic provider with chat-only defaults", () => {
+    const storage = createStorage();
+    installStorage(storage);
+    const ai = freshAi();
+
+    const saved = ai.saveAiSettings({
+      apiKey: "sk-ds",
+      baseUrl: "https://api.deepseek.com",
+      chatModel: "deepseek-chat",
+      transcribeModel: "whisper-1",
+      provider: "generic",
+      remember: true,
+    });
+
+    expect(saved.provider).toBe("generic");
+    const reloaded = freshAi();
+    expect(reloaded.loadAiSettings().provider).toBe("generic");
+  });
+
+  it("falls back to openai when stored JSON has an unknown provider", () => {
+    installStorage(
+      createStorage(
+        JSON.stringify({
+          apiKey: "sk-test",
+          baseUrl: "https://api.openai.com/v1",
+          chatModel: "gpt-4o-mini",
+          transcribeModel: "whisper-1",
+          provider: "palm",
+          remember: true,
+        }),
+      ),
+    );
+    const ai = freshAi();
+
+    expect(ai.loadAiSettings().provider).toBe("openai");
   });
 
   it("POSTs the stored key and provider settings to /v1/settings", async () => {
@@ -129,6 +194,7 @@ describe("recordit AI settings", () => {
           baseUrl: "https://api.example.test/v1",
           chatModel: "gpt-4o",
           transcribeModel: "whisper-1",
+          provider: "generic",
           remember: true,
         }),
       ),
@@ -141,6 +207,7 @@ describe("recordit AI settings", () => {
           baseUrl: "https://api.example.test/v1",
           chatModel: "gpt-4o",
           transcribeModel: "whisper-1",
+          provider: "generic",
           source: "runtime",
         }),
     );
@@ -161,10 +228,47 @@ describe("recordit AI settings", () => {
       baseUrl: "https://api.example.test/v1",
       chatModel: "gpt-4o",
       transcribeModel: "whisper-1",
+      provider: "generic",
     });
     if (result.kind === "synced") {
       expect(result.status.configured).toBe(true);
       expect(result.status.source).toBe("runtime");
+      expect(result.status.provider).toBe("generic");
+    }
+  });
+
+  it("defaults the provider to openai for stored settings without one", async () => {
+    installStorage(
+      createStorage(
+        JSON.stringify({
+          apiKey: "sk-test",
+          baseUrl: "https://api.openai.com/v1",
+          chatModel: "gpt-4o-mini",
+          transcribeModel: "whisper-1",
+          remember: true,
+        }),
+      ),
+    );
+    process.env.EXPO_PUBLIC_API_BASE_URL = "";
+    const fetchMock = jest.fn(
+      async (_input: string, _init?: FetchCallInit) =>
+        jsonResponse({
+          configured: true,
+          provider: "openai",
+          source: "runtime",
+        }),
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+    const ai = freshAi();
+
+    const result = await ai.syncAiSettingsToProxy();
+
+    expect(result.kind).toBe("synced");
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body ?? "{}")).toMatchObject({
+      provider: "openai",
+    });
+    if (result.kind === "synced") {
+      expect(result.status.provider).toBe("openai");
     }
   });
 
@@ -234,6 +338,7 @@ describe("recordit AI settings", () => {
       baseUrl: "https://api.openai.com/v1",
       chatModel: "gpt-4o-mini",
       transcribeModel: "whisper-1",
+      provider: "openai",
       remember: false,
     });
 
