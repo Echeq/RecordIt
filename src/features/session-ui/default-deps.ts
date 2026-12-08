@@ -5,8 +5,13 @@
  * marketing pages never load them. Mock mode is fully deterministic.
  */
 
+import type { Repositories } from "@/domain/repositories";
 import type { AsrLanguage, RawSegment } from "@/features/asr";
-import type { PcmChunk } from "@/features/recorder";
+import type {
+  PcmChunk,
+  RecorderFilePort,
+  RecorderPort,
+} from "@/features/recorder";
 import type { LanguagePair } from "@/features/recordit/pairs";
 import { pairSource, pairTarget } from "@/features/recordit/pairs";
 import { loadSettings } from "@/features/recordit/settings";
@@ -123,51 +128,111 @@ async function assertNotExpoGo(): Promise<void> {
 }
 
 async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
-  await assertNotExpoGo();
+  const reactNative = await import("react-native");
+  const isWeb = reactNative.Platform.OS === "web";
+
+  // Expo Go only matters for the native recorder/ASR modules. Web runs in a
+  // regular browser and never loads them.
+  if (!isWeb) {
+    await assertNotExpoGo();
+  }
 
   const source = sourceCode(pair);
   const target = targetCode(pair);
   const settings = await loadSettings();
 
-  const [
-    recorderFeature,
-    asrFeature,
-    translationFeature,
-    sqlite,
-    reactNative,
-    fileSystem,
-  ] = await Promise.all([
+  const [recorderFeature, asrFeature, translationFeature] = await Promise.all([
     import("@/features/recorder"),
     import("@/features/asr"),
     import("@/features/translation"),
-    import("@/domain/sqlite"),
-    import("react-native"),
-    import("expo-file-system"),
   ]);
 
-  const db = await sqlite.openAppDatabase();
-  const repos = sqlite.createSqliteRepositories(db);
-  const port = recorderFeature.createExpoAudioRecorderPort();
+  let repos: Repositories;
+  let port: RecorderPort;
+  let files: RecorderFilePort;
+  let recordingsDir: string;
+  let platform: "ios" | "android" | "web";
 
-  const recordingsDirectory = new fileSystem.Directory(
-    fileSystem.Paths.document,
-    "recordings",
-  );
-  const recordingsDirectoryError = (): Error =>
-    new Error(
-      `Could not create the recordings directory at ${recordingsDirectory.uri}`,
+  if (isWeb) {
+    // The browser has no SQLite/wa-sqlite story that survives COOP, and the
+    // session only lives as long as the tab, so keep it in memory.
+    const memory = await import("@/domain/memory");
+    repos = memory.createMemoryRepositories();
+    port = recorderFeature.createWebRecorderPort();
+    recordingsDir = "web";
+    platform = "web";
+
+    files = {
+      async exists(filePath) {
+        return filePath.startsWith("blob:");
+      },
+      async delete(filePath) {
+        if (!filePath.startsWith("blob:")) {
+          return;
+        }
+        const browsers = globalThis as unknown as {
+          URL?: { revokeObjectURL?: (value: string) => void };
+        };
+        try {
+          browsers.URL?.revokeObjectURL?.(filePath);
+        } catch {
+          // Revoking an already-released URL must stay idempotent.
+        }
+      },
+    };
+  } else {
+    // Imported only on native so Metro never evaluates expo-sqlite on web.
+    const [sqlite, fileSystem] = await Promise.all([
+      import("@/domain/sqlite"),
+      import("expo-file-system"),
+    ]);
+
+    const db = await sqlite.openAppDatabase();
+    repos = sqlite.createSqliteRepositories(db);
+    port = recorderFeature.createExpoAudioRecorderPort();
+    platform = reactNative.Platform.OS === "android" ? "android" : "ios";
+
+    const recordingsDirectory = new fileSystem.Directory(
+      fileSystem.Paths.document,
+      "recordings",
     );
+    const recordingsDirectoryError = (): Error =>
+      new Error(
+        `Could not create the recordings directory at ${recordingsDirectory.uri}`,
+      );
 
-  try {
-    if (!recordingsDirectory.exists) {
-      // `Directory.create` is synchronous in expo-file-system SDK 58.
-      recordingsDirectory.create({ intermediates: true, idempotent: true });
+    try {
+      if (!recordingsDirectory.exists) {
+        // `Directory.create` is synchronous in expo-file-system SDK 58.
+        recordingsDirectory.create({ intermediates: true, idempotent: true });
+      }
+    } catch {
+      throw recordingsDirectoryError();
     }
-  } catch {
-    throw recordingsDirectoryError();
-  }
-  if (!recordingsDirectory.exists) {
-    throw recordingsDirectoryError();
+    if (!recordingsDirectory.exists) {
+      throw recordingsDirectoryError();
+    }
+    recordingsDir = recordingsDirectory.uri;
+
+    files = {
+      async exists(filePath) {
+        try {
+          return new fileSystem.File(filePath).exists;
+        } catch {
+          return false;
+        }
+      },
+      async delete(filePath) {
+        try {
+          const file = new fileSystem.File(filePath);
+          if (file.exists) {
+            file.delete();
+          }
+        } catch {
+          // Deleting an already-missing or locked file must stay idempotent.
+        }
+      },
+    };
   }
 
   const selection = asrFeature.selectAsrForDevice(false);
@@ -191,27 +256,9 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     sessions: repos.sessions,
     consents: repos.consents,
     segments: repos.segments,
-    files: {
-      async exists(filePath) {
-        try {
-          return new fileSystem.File(filePath).exists;
-        } catch {
-          return false;
-        }
-      },
-      async delete(filePath) {
-        try {
-          const file = new fileSystem.File(filePath);
-          if (file.exists) {
-            file.delete();
-          }
-        } catch {
-          // Deleting an already-missing or locked file must stay idempotent.
-        }
-      },
-    },
-    recordingsDir: recordingsDirectory.uri,
-    platform: reactNative.Platform.OS === "android" ? "android" : "ios",
+    files,
+    recordingsDir,
+    platform: platform as "ios" | "android",
     targetLanguage: "en",
     asrEngine: selection.kind,
   });
@@ -222,11 +269,20 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     }
   });
 
+  // A browser never has ML Kit; auto mode lets the policy fall back to the
+  // companion proxy once cloud-translation consent is granted.
   const mode: TranslationMode =
-    settings.processingMode === "cloud" ? "cloud" : "on_device_only";
+    isWeb
+      ? settings.processingMode === "cloud"
+        ? "cloud"
+        : "auto"
+      : settings.processingMode === "cloud"
+        ? "cloud"
+        : "on_device_only";
   const modeRef: { current: TranslationMode } = { current: mode };
-  const baseUrl =
-    process.env.EXPO_PUBLIC_API_BASE_URL ?? "http://localhost:8787";
+  const baseUrl = isWeb
+    ? ""
+    : (process.env.EXPO_PUBLIC_API_BASE_URL ?? "http://localhost:8787");
 
   const translator = translationFeature.createTranslationCoordinator({
     mlkit: translationFeature.createMlKitEngine(),

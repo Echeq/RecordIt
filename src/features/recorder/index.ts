@@ -31,3 +31,4 @@ export type {
   RecorderServiceOptions,
 } from "./service";
 export { createExpoAudioRecorderPort } from "./expo-audio-adapter";
+export { createWebRecorderPort } from "./web-recorder";

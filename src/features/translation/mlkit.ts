@@ -13,6 +13,8 @@
  * The wrapper adapts that surface to the small `TranslationEngine` contract.
  */
 
+import { Platform } from "react-native";
+
 import { isSupportedPair } from "./types";
 import type {
   SourceLang,
@@ -38,6 +40,12 @@ export class MlKitTranslationError extends Error {
 }
 
 async function loadMlKit(): Promise<MlKitModule | null> {
+  // ML Kit is a native module. On web the import can resolve to a stub or
+  // throw depending on the bundler, so treat the whole platform as
+  // unavailable and let the translation policy fall back to the proxy.
+  if (Platform.OS === "web") {
+    return null;
+  }
   try {
     const module = await import("react-native-mlkit-translation");
     return module as MlKitModule;
@@ -97,12 +105,12 @@ export function createMlKitEngine(): TranslationEngine {
       return cached;
     }
 
-    const module = await getModule();
-    if (!module) {
-      return unavailable();
-    }
-
     try {
+      const module = await getModule();
+      if (!module) {
+        return unavailable();
+      }
+
       // English ships inside the SDK; other languages need a download.
       const sourceReady =
         source === "en"
@@ -133,7 +141,12 @@ export function createMlKitEngine(): TranslationEngine {
       target: TargetLang,
       source: SourceLang = "zh",
     ): Promise<TranslationOutput> {
-      const module = await getModule();
+      let module: MlKitModule | null = null;
+      try {
+        module = await getModule();
+      } catch {
+        module = null;
+      }
       if (!module) {
         throw new MlKitTranslationError(
           "ML Kit translation module is unavailable",

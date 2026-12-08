@@ -45,5 +45,8 @@ export type { BottomTabBarProps, TabKey } from "./components/BottomTabBar";
 export { EmptyState } from "./components/EmptyState";
 export type { EmptyStateAction, EmptyStateProps } from "./components/EmptyState";
 
+export { FollowPlaceholder } from "./components/FollowPlaceholder";
+export type { FollowPlaceholderProps } from "./components/FollowPlaceholder";
+
 export { Badge } from "./components/Badge";
 export type { BadgeProps, BadgeTone } from "./components/Badge";

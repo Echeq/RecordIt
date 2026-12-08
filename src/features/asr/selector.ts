@@ -13,11 +13,20 @@ import { createIos26Adapter } from "./ios26";
 import { createIosLegacyAdapter } from "./iosLegacy";
 import { createMockAsrAdapter } from "./mock";
 import type { AsrSelection } from "./types";
+import {
+  createWebSpeechAdapter,
+  webSpeechSupported,
+} from "./web-speech";
 
 export interface AsrSelectOptions {
   readonly platform: string;
   readonly osVersion?: string | number | null;
   readonly useMock?: boolean;
+  /**
+   * Allows tests and embeddings to force the browser SpeechRecognition probe
+   * result. Defaults to reading `window` at call time.
+   */
+  readonly webSpeech?: boolean;
 }
 
 function unsupported(reason: string): AsrSelection {
@@ -52,6 +61,22 @@ export function selectAsrAdapter(options: AsrSelectOptions): AsrSelection {
   }
 
   const platform = options.platform.toLowerCase();
+
+  if (platform === "web") {
+    const supported = options.webSpeech ?? webSpeechSupported();
+    if (supported) {
+      return {
+        kind: "web",
+        supported: true,
+        source: "on_device",
+        adapter: createWebSpeechAdapter(),
+        reason: "Web uses the browser SpeechRecognition API.",
+      };
+    }
+    return unsupported(
+      "Web SpeechRecognition is not available in this browser.",
+    );
+  }
 
   if (platform === "ios") {
     const major = majorVersion(options.osVersion);
@@ -100,10 +125,12 @@ export function selectAsrAdapter(options: AsrSelectOptions): AsrSelection {
 
 /** Device wrapper; reads `Platform` and delegates to the pure selector. */
 export function selectAsrForDevice(useMock = false): AsrSelection {
+  const isWeb = Platform.OS === "web";
   return selectAsrAdapter({
-    platform: Platform.OS,
-    osVersion:
-      typeof Platform.Version === "number"
+    platform: isWeb ? "web" : Platform.OS,
+    osVersion: isWeb
+      ? undefined
+      : typeof Platform.Version === "number"
         ? Platform.Version
         : String(Platform.Version),
     useMock,

@@ -10,8 +10,8 @@ moves through it, how to run it, and how to verify the live path on hardware.
 | `src/app/` | Expo Router routes. `index.tsx` is the Schedule tab (`/`), `notes.tsx` is the blank Notes feed (`/notes`), `tools.tsx` is the Tools catalog (`/tools`), `me.tsx` is the Me tab (`/me`), `recordit/index.tsx` is the RecordIt hub, `recordit/record.tsx` selects a language pair, `recordit/settings.tsx` chooses the processing mode, `recordit/saved.tsx` lists the latest study pack, `(session)/live.tsx` holds the consent gate and live session, `(session)/study.tsx` is the study pack, and `demo.tsx` is the fixture replay reachable from RecordIt. The two `_layout.tsx` files define the root and session stacks. |
 | `src/ui/` | Hustoday-style design system: light-theme tokens for color, spacing, radii, typography, and shadow, plus presentation-only components such as `Screen`, `Card`, `ListRow`, `PrimaryButton`, `SegmentedTabs`, `BottomTabBar`, and `Badge`. It holds no business logic, navigation, storage, or network calls. |
 | `src/domain/` | Persistence- and transport-agnostic models: session, segment, consent, translation, job, and study-pack types; typed errors; the `LecturePack JSON v1` schema and validator; repository interfaces; SQLite and in-memory implementations; and append-only migrations. |
-| `src/features/recorder/` | Recorder state machine, recorder service, crash journal and launch reconciliation, and the `expo-audio` adapter built on `AudioStream`: real int16 PCM plus a WAV file per part, with background recording, pause/resume part rotation, and `onRecordingFileChanged` keeping `Session.audioPath` current. |
-| `src/features/asr/` | Runtime ASR adapters and selection: Apple on-device for iOS 26, `expo-speech-recognition` for iOS 18-25 with 45-55 s restarts, sherpa-onnx for Android, a mock adapter, the pure selector, and finalization plus text stitching. |
+| `src/features/recorder/` | Recorder state machine, recorder service, crash journal and launch reconciliation, the `expo-audio` adapter built on `AudioStream` for native, and the browser adapter built on `navigator.mediaDevices.getUserMedia` + `MediaRecorder`: real int16 PCM plus a WAV file per part on native, a `blob:` object URL on web. Background recording, pause/resume part rotation, and `onRecordingFileChanged` keep `Session.audioPath` current. |
+| `src/features/asr/` | Runtime ASR adapters and selection: Apple on-device for iOS 26, `expo-speech-recognition` for iOS 18-25 with 45-55 s restarts, sherpa-onnx for Android, the browser `SpeechRecognition` / `webkitSpeechRecognition` adapter on web, a mock adapter, the pure selector, and finalization plus text stitching. |
 | `src/features/translation/` | ML Kit on-device engine, cloud engine through the proxy, mock engine, the pure engine-selection policy, and the coordinator that persists lane-tagged translations. |
 | `src/features/study-pack/` | Transcript chunker, reducer, local extractive provider, cloud provider, and the resumable idempotent job runner. |
 | `src/features/session-ui/` | Live-session view model and components: consent gate, recording indicator, dual lane, language toggle, and degraded banner. |
@@ -80,6 +80,12 @@ builds the translator.
 Repositories have two implementations: SQLite for the app and in-memory for
 tests and the demo replay. Both satisfy the same interfaces, so the pipeline
 above is identical in both modes.
+
+On the web build the pipeline swaps only its edges: the recorder port uses
+`navigator.mediaDevices.getUserMedia` + `MediaRecorder`, ASR is the browser
+`SpeechRecognition` / `webkitSpeechRecognition` adapter, translation calls the
+same-origin proxy because a browser has no ML Kit, and the repositories are the
+in-memory implementations (no SQLite in the tab, so a session ends on reload).
 
 ## Conventions
 
@@ -151,6 +157,7 @@ and iOS toolchains; this repository does not run them from its scripts.
 
 | Symptom | Likely cause | Action |
 | --- | --- | --- |
+| "Microphone requires HTTPS or localhost" on web | The page is served from a plain HTTP origin that is not `localhost`/`127.0.0.1`, so `window.isSecureContext` is false and the browser blocks `getUserMedia` | Open the app on `http://localhost:8080`, or put an HTTPS tunnel in front (`cloudflared tunnel --url http://localhost:8080` or `ngrok http 8080`) and use the printed `https://…` URL. LAN HTTP keeps `/health` and SPA routes working but cannot record. |
 | Microphone is busy | Another app or call holds the audio input; `AudioStream` can open only one microphone session | Stop the other recorder or call, return to the app, and start the session again. If the stream still fails, force-quit and relaunch; the recorder surfaces a typed error instead of pretending to record. |
 | "Expo Go is not supported" on start | The client is Expo Go, which has no `expo-audio` `AudioStream` or other native modules | Use `EXPO_PUBLIC_MOCK_MODE=true npx expo start` for a UI-only demo, or install a development build with `npx expo run:android`, or `npx eas-cli build --profile development --platform ios` from Linux. A Metro reload cannot add native modules. |
 | "Invalid project root: .../run:ios/android" | `npx expo run:ios/android` is not a command: the slash joins two different commands. iOS also needs macOS or EAS; Linux has no local iOS toolchain. | Run one command at a time: `npx expo run:android` on Linux, and `npx eas-cli build --profile development --platform ios` for iOS from Linux (or `npx expo run:ios` on macOS). |

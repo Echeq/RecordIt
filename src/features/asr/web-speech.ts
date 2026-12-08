@@ -1,0 +1,275 @@
+/**
+ * Browser SpeechRecognition adapter.
+ *
+ * Chrome-family browsers expose `SpeechRecognition` (or the prefixed
+ * `webkitSpeechRecognition`) which streams live transcripts without needing
+ * the PCM chunks produced by the recorder. The adapter is written against
+ * small local interfaces because the DOM typings do not always declare the
+ * API, and every access is guarded so Node/Jest never touches `window`.
+ */
+
+import type {
+  AsrAdapter,
+  AsrStartOptions,
+  RawSegment,
+} from "./types";
+
+const INITIAL_RESTART_MS = 250;
+const MAX_RESTART_MS = 5000;
+
+interface SpeechAlternativeLike {
+  readonly transcript: string;
+  readonly confidence: number;
+}
+
+interface SpeechResultLike {
+  readonly isFinal: boolean;
+  readonly length: number;
+  [index: number]: SpeechAlternativeLike;
+}
+
+interface SpeechResultsLike {
+  readonly length: number;
+  [index: number]: SpeechResultLike;
+}
+
+interface SpeechResultEventLike {
+  readonly resultIndex: number;
+  readonly results: SpeechResultsLike;
+}
+
+interface SpeechErrorEventLike {
+  readonly error?: string;
+  readonly message?: string;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: SpeechResultEventLike) => void) | null;
+  onerror: ((event: SpeechErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+}
+
+interface SpeechRecognitionConstructorLike {
+  new (): SpeechRecognitionLike;
+}
+
+interface WindowLike {
+  SpeechRecognition?: SpeechRecognitionConstructorLike;
+  webkitSpeechRecognition?: SpeechRecognitionConstructorLike;
+}
+
+function browserWindow(): WindowLike | null {
+  const scope = globalThis as unknown as { window?: WindowLike };
+  return scope.window ?? null;
+}
+
+function recognitionConstructor(): SpeechRecognitionConstructorLike | null {
+  const win = browserWindow();
+  if (win === null) {
+    return null;
+  }
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
+
+function nowMs(): number {
+  const scope = globalThis as unknown as {
+    performance?: { now(): number };
+  };
+  const performance = scope.performance;
+  return performance !== undefined && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
+
+/** Whether this browser exposes the SpeechRecognition API. */
+export function webSpeechSupported(): boolean {
+  return recognitionConstructor() !== null;
+}
+
+function confidenceOf(alternative: SpeechAlternativeLike): number {
+  const value = alternative.confidence;
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.min(1, Math.max(0, value));
+}
+
+/** Creates the browser speech adapter. `push()` is a no-op by design. */
+export function createWebSpeechAdapter(): AsrAdapter {
+  let recognition: SpeechRecognitionLike | null = null;
+  let active = false;
+  let callbacks: AsrStartOptions | null = null;
+  let sessionStartMs = 0;
+  let lastEndMs = 0;
+  let restartTimer: ReturnType<typeof setTimeout> | null = null;
+  let restartDelayMs = INITIAL_RESTART_MS;
+
+  function clearRestartTimer(): void {
+    if (restartTimer !== null) {
+      clearTimeout(restartTimer);
+      restartTimer = null;
+    }
+  }
+
+  function reportUnsupported(): void {
+    active = false;
+    callbacks?.onError(
+      new Error("SpeechRecognition is not available in this browser."),
+    );
+  }
+
+  function scheduleRestart(): void {
+    if (!active || restartTimer !== null) {
+      return;
+    }
+    const delay = restartDelayMs;
+    restartDelayMs = Math.min(MAX_RESTART_MS, restartDelayMs * 2);
+    restartTimer = setTimeout(() => {
+      restartTimer = null;
+      if (!active) {
+        return;
+      }
+      const constructor = recognitionConstructor();
+      if (constructor === null) {
+        reportUnsupported();
+        return;
+      }
+      openRecognition(constructor);
+    }, delay);
+  }
+
+  function handleResult(event: SpeechResultEventLike): void {
+    if (!active || callbacks === null) {
+      return;
+    }
+    restartDelayMs = INITIAL_RESTART_MS;
+
+    const firstIndex = Math.max(0, event.resultIndex);
+    for (let index = firstIndex; index < event.results.length; index += 1) {
+      const result = event.results[index];
+      if (result === undefined) {
+        continue;
+      }
+      const alternative = result[0];
+      if (alternative === undefined) {
+        continue;
+      }
+      const text = alternative.transcript.trim();
+      if (text === "") {
+        continue;
+      }
+
+      const endMs = Math.max(lastEndMs, Math.round(nowMs() - sessionStartMs));
+      const segment: RawSegment = {
+        startMs: lastEndMs,
+        endMs,
+        text,
+        confidence: confidenceOf(alternative),
+        isFinal: result.isFinal,
+      };
+      lastEndMs = endMs;
+
+      if (result.isFinal) {
+        callbacks.onFinal(segment);
+      } else {
+        callbacks.onPartial(segment);
+      }
+    }
+  }
+
+  function handleError(event: SpeechErrorEventLike): void {
+    if (!active || callbacks === null) {
+      return;
+    }
+    const detail = event.message ?? event.error ?? "unknown error";
+    callbacks.onError(new Error(`Speech recognition failed: ${detail}`));
+  }
+
+  function openRecognition(
+    constructor: SpeechRecognitionConstructorLike,
+  ): void {
+    const next = new constructor();
+    next.lang = callbacks?.language === "en" ? "en-US" : "zh-CN";
+    next.continuous = true;
+    next.interimResults = true;
+    next.maxAlternatives = 1;
+    next.onresult = handleResult;
+    next.onerror = handleError;
+    next.onend = () => {
+      recognition = null;
+      if (active) {
+        scheduleRestart();
+      }
+    };
+
+    recognition = next;
+    try {
+      next.start();
+    } catch (error) {
+      active = false;
+      callbacks?.onError(
+        error instanceof Error
+          ? error
+          : new Error("Speech recognition could not start."),
+      );
+    }
+  }
+
+  function stopRecognition(): void {
+    active = false;
+    clearRestartTimer();
+    const current = recognition;
+    recognition = null;
+    callbacks = null;
+    if (current !== null) {
+      try {
+        current.stop();
+      } catch {
+        // Stopping an already-stopped recognizer must stay idempotent.
+      }
+    }
+  }
+
+  return {
+    name: "web-speech",
+    source: "on_device",
+    capabilities() {
+      return {
+        interim: true,
+        continuous: true,
+        onDevice: false,
+        language: "zh",
+        languages: ["zh", "en"],
+      };
+    },
+    async start(options) {
+      callbacks = options;
+      active = true;
+      sessionStartMs = nowMs();
+      lastEndMs = 0;
+      restartDelayMs = INITIAL_RESTART_MS;
+
+      const constructor = recognitionConstructor();
+      if (constructor === null) {
+        reportUnsupported();
+        return;
+      }
+      openRecognition(constructor);
+    },
+    push() {
+      // Browser recognition listens to the microphone itself; PCM is ignored.
+    },
+    async stop() {
+      stopRecognition();
+    },
+    dispose() {
+      stopRecognition();
+    },
+  };
+}

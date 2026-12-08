@@ -17,8 +17,10 @@ RUN npm ci
 
 COPY . .
 
-# The demo runs against recorded fixtures and the deterministic stub provider.
-ENV EXPO_PUBLIC_MOCK_MODE=true \
+# The web demo records from the real microphone and uses the browser Web
+# Speech API. The companion proxy is same-origin, and its provider stays in
+# deterministic stub mode unless OPENAI_API_KEY + STUB_MODE=false are supplied.
+ENV EXPO_PUBLIC_MOCK_MODE=false \
     EXPO_PUBLIC_API_BASE_URL=
 
 RUN npm run export:check

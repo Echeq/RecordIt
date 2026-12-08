@@ -87,6 +87,11 @@ safety notes.
 
 ## Demo mode
 
+Schedule (`/`) and Notes (`/notes`) are placeholder screens; the working flows
+start in the Tools tab (`/tools`) under **RecordIt**. In the browser, recording
+uses the real microphone and the Web Speech API, which need **HTTPS or
+localhost**; see [Container demo](#container-demo-web-only) for the tunnel note.
+
 ```sh
 EXPO_PUBLIC_MOCK_MODE=true npm run start
 ```
@@ -107,10 +112,26 @@ npm run container:run
 # open http://localhost:8080
 ```
 
-This runs the mock web demo, not the native app. Recording, on-device ASR,
-ML Kit translation and native SQLite are not available in the container; use a
-device development build for those. See [docs/container.md](docs/container.md)
-for commands, the healthcheck, image size and Podman notes.
+The container build sets `EXPO_PUBLIC_MOCK_MODE=false`, so the web demo records
+from the real browser microphone (`getUserMedia`) and transcribes with the
+browser Web Speech API (`SpeechRecognition`); it is no longer a mock replay.
+Recording needs **HTTPS or localhost** because browsers block the microphone on
+plain LAN HTTP. Open `http://localhost:8080` on the host, or put a tunnel in
+front for a phone:
+
+```sh
+cloudflared tunnel --url http://localhost:8080
+# or
+ngrok http 8080
+```
+
+Translation and study-pack generation still call the stub proxy inside the
+image unless you run the container with `STUB_MODE=false` and
+`OPENAI_API_KEY`. URL-only SPA routes and `/health` work over LAN HTTP; only
+the microphone prompt is blocked. On-device native ASR, ML Kit translation and
+native SQLite remain unavailable in the container; use a device development
+build for those. See [docs/container.md](docs/container.md) for commands, the
+healthcheck, image size and Podman notes.
 
 ## Project structure
 

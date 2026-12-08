@@ -69,10 +69,28 @@ describe("selectAsrAdapter", () => {
     expect(selectAsrAdapter({ platform: "android", osVersion: 15 }).kind).toBe(
       "androidSherpa",
     );
-    const web = selectAsrAdapter({ platform: "web", osVersion: "1.0" });
-    expect(web.supported).toBe(false);
-    expect(web.kind).toBe("unsupported");
-    expect(web.reason).toContain("web");
+    const unknown = selectAsrAdapter({ platform: "desktop", osVersion: "1.0" });
+    expect(unknown.supported).toBe(false);
+    expect(unknown.kind).toBe("unsupported");
+    expect(unknown.reason).toContain("desktop");
+  });
+
+  it("routes web to SpeechRecognition when the browser supports it", () => {
+    const supported = selectAsrAdapter({ platform: "web", webSpeech: true });
+    expect(supported.kind).toBe("web");
+    expect(supported.supported).toBe(true);
+    expect(supported.source).toBe("on_device");
+    expect(supported.adapter).not.toBeNull();
+    expect(supported.reason).toContain("SpeechRecognition");
+
+    const unavailable = selectAsrAdapter({
+      platform: "web",
+      webSpeech: false,
+    });
+    expect(unavailable.kind).toBe("unsupported");
+    expect(unavailable.supported).toBe(false);
+    expect(unavailable.adapter).toBeNull();
+    expect(unavailable.reason).toContain("Web SpeechRecognition");
   });
 });
 

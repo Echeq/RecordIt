@@ -21,6 +21,7 @@ export type AsrKind =
   | "ios26"
   | "iosLegacy"
   | "androidSherpa"
+  | "web"
   | "unsupported";
 
 /** Static capabilities advertised by an adapter. */

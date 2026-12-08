@@ -42,5 +42,10 @@ export type {
   SherpaOnlineModelType,
 } from "./androidSherpa";
 
+export {
+  createWebSpeechAdapter,
+  webSpeechSupported,
+} from "./web-speech";
+
 export { selectAsrAdapter, selectAsrForDevice } from "./selector";
 export type { AsrSelectOptions } from "./selector";

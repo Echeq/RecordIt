@@ -1,5 +1,5 @@
 import { useState, type JSX } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
   Card,
@@ -102,6 +102,13 @@ export function ConsentGate({
         translation and cloud summary are optional and only send transcript
         text.
       </Text>
+
+      {Platform.OS === "web" ? (
+        <Text style={styles.webNote} testID="consent-web-mic-note">
+          Your browser will ask for microphone access when recording starts.
+          Microphone access requires HTTPS or localhost.
+        </Text>
+      ) : null}
 
       <View style={styles.lanes}>
         <View style={styles.laneRow}>
@@ -223,6 +230,13 @@ const styles = StyleSheet.create({
   body: {
     ...typography.body,
     color: colors.textSecondary,
+  },
+  webNote: {
+    ...typography.caption,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radii.md,
+    color: colors.textSecondary,
+    padding: spacing.md,
   },
   lanes: {
     backgroundColor: colors.surfaceMuted,

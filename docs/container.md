@@ -14,25 +14,71 @@ review artifact, not a substitute for the mobile app.
   - `GET /health` → `{"ok":true,"mode":"stub"}`
   - `POST /v1/translate`
   - `POST /v1/study-pack`
-- The web app is built with `EXPO_PUBLIC_MOCK_MODE=true`, so the UI replays
-  recorded fixtures and needs no microphone, ASR or provider key.
+- The web app is built with `EXPO_PUBLIC_MOCK_MODE=false`, so the browser uses
+  the **real microphone** (`navigator.mediaDevices.getUserMedia` /
+  `MediaRecorder`) and the browser **Web Speech** API
+  (`SpeechRecognition` / `webkitSpeechRecognition`). No mock replay is wired
+  into the container build.
 - `WEB_ROOT=/app/web`, `PORT=8080`, `STUB_MODE=true`, `NODE_ENV=production`.
+
+## Microphone needs HTTPS or localhost
+
+Browsers expose the microphone only in a **secure context**: HTTPS or
+`http://localhost` / `http://127.0.0.1`. On plain LAN HTTP such as
+`http://192.168.1.9:8080` the browser blocks `getUserMedia`, and the app shows:
+
+> Microphone requires HTTPS or localhost. Open the app over HTTPS (tunnel) or
+> on localhost.
+
+The static page, `/health` and the stub proxy still work over LAN HTTP; only
+the microphone and Web Speech capture are blocked. To test recording on a
+phone, terminate a tunnel in front of the local port and open the tunnel URL
+instead:
+
+```sh
+cloudflared tunnel --url http://localhost:8080
+# or
+ngrok http 8080
+```
+
+The tunnel gives the page an HTTPS origin, so the browser permits the
+microphone prompt. Use the `https://…` URL the tunnel prints, not the LAN IP.
 
 ## What does not run
 
-The mobile app cannot run in a container. In particular this image has no:
+The native mobile app cannot run in a container. In particular this image has
+no:
 
-- microphone or audio capture;
 - Apple Speech / sherpa-onnx on-device ASR;
 - ML Kit on-device translation;
 - native SQLite, sharing, or other Expo native modules.
 
-Those paths require an Expo development build on a supported device. Build the
-Android app with `npm run build:android` or the iOS app with
+The browser path uses in-memory repositories, so a session lives only for the
+tab and is gone on reload. Web Speech quality and availability depend on the
+browser (Chrome-family is the reliable choice; Firefox/Safari support varies).
+
+Those native paths require an Expo development build on a supported device.
+Build the Android app with `npm run build:android` or the iOS app with
 `npm run build:ios:cloud`; see the root README.
 
-The web demo is useful for checking the UI shell, the demo replay, the study
-pack screens, and the proxy contract. It does not prove native behavior.
+The web demo is useful for checking the UI shell, real browser capture, the
+study pack screens, and the proxy contract. It does not prove native behavior.
+
+## Translation and summary provider
+
+The proxy runs with `STUB_MODE=true`, so `POST /v1/translate` and
+`POST /v1/study-pack` return deterministic stub output even though the browser
+sends real transcripts. To use a live provider, pass a key and disable stub
+mode at run time:
+
+```sh
+podman run -d --name bingyan-host -p 8080:8080 \
+  -e STUB_MODE=false -e OPENAI_API_KEY="$OPENAI_API_KEY" \
+  bingyan-recordit:distroless
+```
+
+Keep the key in the server process only; never bake it into the image or expose
+it as an `EXPO_PUBLIC_*` variable.
 
 ## Build and run
 
@@ -72,22 +118,42 @@ curl -fsS http://localhost:8080/tools | head   # SPA fallback, same index.html
 
 ## Verified run
 
-Measured on this machine after `podman build` succeeded (`BUILD_EXIT=0`):
+Measured on this machine after `npm run container:build` succeeded
+(`BUILD_EXIT=0`):
 
 ```text
 $ podman images --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep bingyan-recordit
 localhost/bingyan-recordit:distroless 152 MB
 
-$ curl -fsS http://localhost:18080/health
+$ curl -fsS http://127.0.0.1:8080/health
+{"ok":true,"mode":"stub"}
+$ curl -fsS http://192.168.1.9:8080/health
 {"ok":true,"mode":"stub"}
 
-$ curl -fsS -o /dev/null -w "%{http_code} %{content_type}\n" http://localhost:18080/tools
+$ curl -fsS -o /dev/null -w "%{http_code} %{content_type}\n" http://192.168.1.9:8080/tools
 200 text/html; charset=utf-8
+
+$ podman inspect --format '{{.State.Health.Status}}' bingyan-host
+healthy
 ```
 
 `GET /` returns the exported `index.html` (`<!doctype html>`, title
 "Two-Lane Live"), and the server logs `[server] listening on
 http://localhost:8080 (mode: stub)`.
+
+The built bundle contains the real browser adapters. Copy the static export out
+of an image without running it (distroless has no shell):
+
+```sh
+podman create --name tmp-inspect bingyan-recordit:distroless
+podman cp tmp-inspect:/app/web ./tmp-web
+grep -R "getUserMedia" -n ./tmp-web/_expo/static/js | head
+grep -R "SpeechRecognition" -n ./tmp-web/_expo/static/js | head
+podman rm tmp-inspect && rm -rf ./tmp-web
+```
+
+Both greps hit the web bundle: `getUserMedia` in the web recorder port and
+`SpeechRecognition` in the Web Speech adapter.
 
 ## Image size
 
