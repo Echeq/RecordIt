@@ -122,6 +122,8 @@ export default function LiveSessionScreen() {
         );
         break;
       case "asr_unavailable":
+        router.push("/recordit/settings");
+        break;
       case "recorder_error":
         Alert.alert(
           "Open system settings",

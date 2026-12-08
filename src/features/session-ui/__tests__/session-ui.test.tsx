@@ -11,6 +11,7 @@ import { LanguageToggle } from "../components/LanguageToggle";
 import { RecordingIndicator } from "../components/RecordingIndicator";
 import { createMockLiveDeps } from "../mock-deps";
 import type { LiveSessionDeps, TranscriptFeed } from "../ports";
+import { formatTranscriptionError } from "../transcription-error";
 import type { DegradedReason, TranscriptRow } from "../types";
 import { useLiveSession } from "../useLiveSession";
 
@@ -209,6 +210,94 @@ describe("DegradedBanner", () => {
     );
 
     expect(view.queryByTestId("degraded-detail")).toBeNull();
+  });
+
+  it("asks for an AI key when the ASR detail reports a missing key", async () => {
+    const detail =
+      "Transcription: Server transcription requires an API key. Set it in the proxy settings.";
+    const view = await render(
+      <DegradedBanner reason="asr_unavailable" detail={detail} onAction={noop} />,
+    );
+
+    expect(view.getByText("AI key required")).toBeTruthy();
+    expect(
+      view.getByText(
+        "Add an API key in RecordIt Settings or switch to Browser speech.",
+      ),
+    ).toBeTruthy();
+    expect(view.getByTestId("degraded-detail")).toBeTruthy();
+    expect(view.getByText(detail)).toBeTruthy();
+    expect(view.getByTestId("degraded-action")).toBeTruthy();
+  });
+
+  it("explains an unreachable browser speech service", async () => {
+    const detail =
+      "Transcription: Speech recognition failed (network): the browser's speech service is unreachable.";
+    const view = await render(
+      <DegradedBanner reason="asr_unavailable" detail={detail} onAction={noop} />,
+    );
+
+    expect(view.getByText("Browser speech unavailable")).toBeTruthy();
+    expect(
+      view.getByText(
+        "Chromium cannot reach its speech service. Switch to Cloud AI with an API key, or use the native build.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("treats service-not-allowed as an unreachable browser speech service", async () => {
+    const detail =
+      "Transcription: Speech recognition failed (service-not-allowed): no service.";
+    const view = await render(
+      <DegradedBanner reason="asr_unavailable" detail={detail} onAction={noop} />,
+    );
+
+    expect(view.getByText("Browser speech unavailable")).toBeTruthy();
+  });
+
+  it("falls back to the generic transcription copy without a known detail", async () => {
+    const view = await render(
+      <DegradedBanner
+        reason="asr_unavailable"
+        detail="Transcription: something odd happened"
+        onAction={noop}
+      />,
+    );
+
+    expect(view.getByText("Transcription unavailable")).toBeTruthy();
+    expect(
+      view.getByText("Check microphone permissions or open RecordIt Settings."),
+    ).toBeTruthy();
+  });
+});
+
+describe("formatTranscriptionError", () => {
+  it("does not duplicate an existing Transcription: prefix", () => {
+    const formatted = formatTranscriptionError(
+      new Error(
+        "Transcription: Server transcription requires an API key. Set it in the proxy settings.",
+      ),
+    );
+
+    expect(formatted.match(/Transcription:/g)).toHaveLength(1);
+    expect(formatted).toBe(
+      "Transcription: Server transcription requires an API key. Set it in the proxy settings.",
+    );
+  });
+
+  it("prefixes a bare message exactly once", () => {
+    expect(formatTranscriptionError(new Error("boom"))).toBe(
+      "Transcription: boom",
+    );
+  });
+
+  it("appends the hint once when the message already has the prefix", () => {
+    const formatted = formatTranscriptionError(
+      new Error("Transcription: network request failed"),
+    );
+
+    expect(formatted.match(/Transcription:/g)).toHaveLength(1);
+    expect(formatted.match(/Use Chrome\/Edge/g)).toHaveLength(1);
   });
 });
 

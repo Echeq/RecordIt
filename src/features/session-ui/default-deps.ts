@@ -15,7 +15,10 @@ import type {
 import { syncAiSettingsToProxy } from "@/features/recordit/ai-settings";
 import type { LanguagePair } from "@/features/recordit/pairs";
 import { pairSource, pairTarget } from "@/features/recordit/pairs";
-import { loadSettings } from "@/features/recordit/settings";
+import {
+  loadSettings,
+  type ProcessingMode,
+} from "@/features/recordit/settings";
 import type { TargetLang, TranslationMode } from "@/features/translation";
 
 import { createMockLiveDeps } from "./mock-deps";
@@ -45,6 +48,28 @@ function targetCode(pair: LanguagePair): TargetLang {
     return "zh";
   }
   return "en";
+}
+
+/** Web ASR backends: browser SpeechRecognition or the proxy Whisper path. */
+export type WebAsrMode = "browser" | "server";
+
+/**
+ * Picks the web transcription backend.
+ *
+ * An explicit `EXPO_PUBLIC_WEB_ASR` value of `"browser"` or `"server"` wins.
+ * Otherwise the user's processing mode decides: On-device uses the browser
+ * SpeechRecognition API (no API key), Cloud AI uses the proxy Whisper endpoint
+ * (requires a key). Kept pure so the mapping is unit-testable.
+ */
+export function selectWebAsrMode(
+  mode: ProcessingMode,
+  envOverride: string | undefined,
+): WebAsrMode {
+  const override = envOverride?.trim().toLowerCase();
+  if (override === "browser" || override === "server") {
+    return override;
+  }
+  return mode === "cloud" ? "server" : "browser";
 }
 
 function createTranscriptFeed(
@@ -268,13 +293,16 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     ? ""
     : (process.env.EXPO_PUBLIC_API_BASE_URL ?? "http://localhost:8787");
 
-  const useBrowserSpeech =
-    process.env.EXPO_PUBLIC_WEB_ASR?.trim().toLowerCase() === "browser";
+  // On web, On-device maps to the browser SpeechRecognition API (no API key)
+  // and Cloud AI maps to the proxy Whisper path. `EXPO_PUBLIC_WEB_ASR` can pin
+  // either backend explicitly.
+  const webAsrMode = selectWebAsrMode(
+    settings.processingMode,
+    process.env.EXPO_PUBLIC_WEB_ASR,
+  );
 
-  // Default web ASR is server transcription through POST /v1/transcribe; the
-  // browser SpeechRecognition API stays available behind EXPO_PUBLIC_WEB_ASR.
   const selection: AsrSelection = isWeb
-    ? useBrowserSpeech
+    ? webAsrMode === "browser"
       ? {
           kind: "web",
           supported: true,
@@ -372,7 +400,7 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     now: () => Date.now(),
     sessionId: `session-${Date.now().toString(36)}`,
     asrLabel: isWeb
-      ? useBrowserSpeech
+      ? webAsrMode === "browser"
         ? "Browser speech"
         : "Web server transcription (Whisper)"
       : selection.supported

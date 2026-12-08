@@ -33,8 +33,8 @@ interface Copy {
 
 const COPY: Record<DegradedReason, Copy> = {
   asr_unavailable: {
-    title: "Speech recognition is unavailable",
-    body: "Chinese transcription cannot start on this device. Check microphone and speech permissions, or update the app.",
+    title: "Transcription unavailable",
+    body: "Check microphone permissions or open RecordIt Settings.",
     action: "Open settings",
   },
   translation_model_missing: {
@@ -65,6 +65,34 @@ const COPY: Record<DegradedReason, Copy> = {
 };
 
 /**
+ * Resolves the banner copy. `asr_unavailable` is refined by the underlying
+ * failure detail so a missing AI key, an unreachable browser speech service
+ * and a generic transcription failure each get a matching fix.
+ */
+function copyFor(reason: DegradedReason, detail?: string): Copy {
+  if (reason !== "asr_unavailable") {
+    return COPY[reason];
+  }
+
+  const text = detail ?? "";
+  if (text.includes("API key")) {
+    return {
+      title: "AI key required",
+      body: "Add an API key in RecordIt Settings or switch to Browser speech.",
+      action: "Open settings",
+    };
+  }
+  if (text.includes("network") || text.includes("service-not-allowed")) {
+    return {
+      title: "Browser speech unavailable",
+      body: "Chromium cannot reach its speech service. Switch to Cloud AI with an API key, or use the native build.",
+      action: "Open settings",
+    };
+  }
+  return COPY.asr_unavailable;
+}
+
+/**
  * Explicit degraded-state banner.
  *
  * Every `DegradedReason` maps to one plain-English message and one action so
@@ -76,7 +104,7 @@ export function DegradedBanner({
   onDismiss,
   detail,
 }: DegradedBannerProps): JSX.Element {
-  const copy = COPY[reason];
+  const copy = copyFor(reason, detail);
   const isRecovered = reason === "recovered";
   const showDetail =
     detail !== undefined &&

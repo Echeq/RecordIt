@@ -2,6 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Switch,
@@ -46,6 +47,8 @@ interface ModeOption {
   readonly id: ProcessingMode;
   readonly title: string;
   readonly body: string;
+  /** Web-specific body: the browser has no on-device ML Kit. */
+  readonly webBody: string;
 }
 
 const MODE_OPTIONS: readonly ModeOption[] = [
@@ -53,11 +56,15 @@ const MODE_OPTIONS: readonly ModeOption[] = [
     id: "on_device",
     title: "On-device (phone power)",
     body: "Speech recognition and translation run on this phone. Best privacy.",
+    webBody:
+      "Browser speech recognition. No API key. On Chromium/Linux the browser speech service may be unavailable.",
   },
   {
     id: "cloud",
     title: "Cloud AI (API)",
     body: "Translation and study packs use the companion AI proxy. Requires consent and network.",
+    webBody:
+      "Server transcription and translation through the proxy. Requires an API key in the AI API section.",
   },
 ];
 
@@ -317,10 +324,11 @@ export default function RecordItSettingsScreen() {
         <View accessibilityRole="radiogroup" style={styles.options}>
           {MODE_OPTIONS.map((option) => {
             const selected = option.id === settings.processingMode;
+            const body = Platform.OS === "web" ? option.webBody : option.body;
             return (
               <Pressable
                 key={option.id}
-                accessibilityLabel={`${option.title}. ${option.body}`}
+                accessibilityLabel={`${option.title}. ${body}`}
                 accessibilityRole="radio"
                 accessibilityState={{ selected, checked: selected }}
                 onPress={() => onSelect(option.id)}
@@ -333,7 +341,7 @@ export default function RecordItSettingsScreen() {
               >
                 <View style={styles.optionText}>
                   <Text style={styles.optionLabel}>{option.title}</Text>
-                  <Text style={styles.optionBody}>{option.body}</Text>
+                  <Text style={styles.optionBody}>{body}</Text>
                 </View>
                 <View
                   style={[styles.radio, selected && styles.radioSelected]}

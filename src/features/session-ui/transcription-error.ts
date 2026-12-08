@@ -55,7 +55,10 @@ export function transcriptionHint(message: string): string | undefined {
 export function formatTranscriptionError(error: Error): string {
   const message = error.message.trim() === "" ? error.name : error.message;
   const hint = transcriptionHint(message);
-  return `Transcription: ${message}${hint === undefined ? "" : ` ${hint}`}`;
+  // Web-server errors already start with "Transcription: "; adding the prefix
+  // again would render "Transcription: Transcription: ...".
+  const prefix = message.startsWith("Transcription:") ? "" : "Transcription: ";
+  return `${prefix}${message}${hint === undefined ? "" : ` ${hint}`}`;
 }
 
 /** Copies a `start()` rejection for the Details block. */
