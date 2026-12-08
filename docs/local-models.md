@@ -1,0 +1,87 @@
+# Local Whisper model options
+
+In **Local mode** the web build transcribes speech in the browser with Whisper
+through Transformers.js. Two model sizes are shipped, both from the same
+multilingual Whisper family: they cover Chinese and English, differ only in
+size, and are selected on the device, not on the server.
+
+| Option | Model id | Parameters | Quantized size |
+| --- | --- | --- | --- |
+| Balanced | `Xenova/whisper-base` | 74M | ~50 MB (q8) |
+| Accurate | `Xenova/whisper-small` | 244M | ~250 MB (q8) |
+
+Both models are vendored into the shipped app's own origin (`/vendor/…`), so
+they are available offline after the page assets load and there is no first-use
+download, CDN request or Hugging Face fetch.
+
+## Trade-offs
+
+| Aspect | Balanced (`whisper-base`) | Accurate (`whisper-small`) |
+| --- | --- | --- |
+| Parameters | 74M | 244M |
+| Quantized size | ~50 MB (q8) | ~250 MB (q8) |
+| Accuracy | Acceptable for clear lecture speech. More errors with technical jargon, background noise and unfamiliar accents. | Notably better recognition, with fewer hallucinations and fewer repeated phrases. |
+| Speed | About 1-3 s per 5 s segment on a desktop CPU. | 2-4x slower than base on CPU; the gap narrows when WebGPU is available. |
+| Memory | Light; loads comfortably in a browser tab. | Demanding; may fail to load on low-end phones with limited memory. |
+| Best for | Mobile, demos and low-end hardware. | Desktops, technical English lectures and the final demo. |
+
+## Recommendations
+
+- **Desktop:** choose **Accurate** (`whisper-small`) for better transcripts.
+- **Phone:** choose **Balanced** (`whisper-base`) or switch to **Cloud AI**. A
+  low-end phone may not have the memory for the small model, and Cloud AI keeps
+  the heavy compute off the device.
+
+Both options:
+
+- are multilingual and handle Chinese and English;
+- ship with the app, so they work offline once the page and assets are cached;
+- apply the same Simplified Chinese bias through the Chinese session
+  `initial_prompt`;
+- apply to the next recording, because the model is loaded when a session
+  starts;
+- are stored per device, so each browser remembers its own choice.
+
+## How to change the model
+
+1. Open **RecordIt → Settings**.
+2. Select **On-device** as the processing mode. The **Local model** card is
+   shown only for On-device mode, and only on the web build.
+3. Pick **Balanced (base, ~50 MB)** or **Accurate (small, ~250 MB)**.
+
+The choice is saved in this browser's `localStorage` and applies to the next
+recording; it does not change a session that is already running. It is a
+device-only preference: it is never sent to the proxy and no API key is
+involved.
+
+## Build-time controls
+
+| Control | Default | Purpose |
+| --- | --- | --- |
+| `WHISPER_MODEL_IDS` | `Xenova/whisper-base,Xenova/whisper-small` | Comma-separated model ids vendored into the image/`build/vendor`. The container ships both by default so the Settings selector works offline. Trim the list to one model to reduce the image size. |
+| `WHISPER_MODEL_ID` | `Xenova/whisper-base` | Legacy single-model id, used only when `WHISPER_MODEL_IDS` is unset. Kept for build compatibility. |
+| `EXPO_PUBLIC_WEB_WHISPER_MODEL` | `Xenova/whisper-base` | Runtime override/default model id for the in-browser pipeline. The per-device Settings choice passes an explicit vendored id, so normally the selector wins; use this variable to pin a default for a deployment. |
+
+A build that vendors only one model still builds, but the other option in
+Settings fails at session start with `Local Whisper engine is missing vendor
+model files on this origin.` Keep both ids in `WHISPER_MODEL_IDS` unless the
+image size matters more than the selector.
+
+```sh
+podman build --format docker -f Containerfile \
+  --build-arg WHISPER_MODEL_IDS=Xenova/whisper-base \
+  -t bingyan-recordit:distroless .
+```
+
+See [container.md](container.md) for the full vendor layout and build commands.
+
+## Where the compute happens
+
+| Mode | Compute | Network | Notes |
+| --- | --- | --- | --- |
+| Local | The user's device CPU/GPU (WASM, with WebGPU when available) | None after the page and assets load | Audio never leaves the device; no key. Speed follows the hardware. |
+| Cloud AI | The companion proxy and the provider API | Yes | Recommended for low-end phones: the device only records and uploads 5 s segments. |
+
+Local quality and latency therefore depend on both the device and the chosen
+model. A desktop with the small model is the strongest local setup; a phone is
+better served by the base model or by Cloud AI.

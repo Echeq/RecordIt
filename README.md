@@ -24,7 +24,7 @@ university students' needs.
 ASR runs on device (Apple on iOS 26, sherpa-onnx on Android). On the web,
 Local mode runs Whisper entirely in the browser through Transformers.js:
 on-device compute with no server and no API key, and audio never leaves the
-device. In the shipped container the Whisper engine and model are vendored
+device. In the shipped container the Whisper engine and both models are vendored
 into the app's own origin (`/vendor/…`), so there is no CDN fetch, no key, and
 no first-use download — transcription is ready instantly; a dev-server build
 still fetches the model once (~40-100 MB) and caches it in the browser. Cloud
@@ -212,6 +212,23 @@ provider keeps in-browser Whisper for ASR while translation goes through the
 chat API, and the proxy refuses `POST /v1/transcribe` with
 `503 transcription_unsupported_provider`. PPIO auto-fills the base URL
 `https://api.ppinfra.com/v3/openai` with model `zai-org/glm-5.3-flash`.
+
+## Local model options
+
+In Local mode the web build ships two multilingual Whisper models from the same
+family. Both handle Chinese and English, and both are vendored so they work
+offline after load with no first-use download.
+
+| Option | Model | Size (q8) | Best for |
+| --- | --- | --- | --- |
+| Balanced | `whisper-base` (74M) | ~50 MB | Phones, demos, low-end hardware |
+| Accurate | `whisper-small` (244M) | ~250 MB | Desktops, technical English, final demo |
+
+On a desktop pick **Accurate**; on a phone use **Balanced** or **Cloud AI**.
+Change it in **RecordIt → Settings → Local model** (web only); the choice
+applies to the next recording and is stored per device. See
+[docs/local-models.md](docs/local-models.md) for the full comparison and the
+`WHISPER_MODEL_IDS` build control.
 
 ## Project structure
 

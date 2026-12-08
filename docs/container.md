@@ -18,10 +18,12 @@ review artifact, not a substitute for the mobile app.
   the **real microphone** (`navigator.mediaDevices.getUserMedia` /
   `MediaRecorder`). In the default **Local mode**, transcription runs
   **in the browser** with Whisper (Transformers.js): on-device compute, no API
-  key, and no audio upload — the engine bundle, the Whisper model and the ONNX
-  Runtime WASM binaries are **vendored into the image** (see
+  key, and no audio upload — the engine bundle, **both** Whisper models and the
+  ONNX Runtime WASM binaries are **vendored into the image** (see
   [Self-hosted Whisper vendor](#self-hosted-whisper-vendor)), so first use
-  needs no CDN and no Hugging Face download. In **Cloud mode**, each 5 s
+  needs no CDN and no Hugging Face download. The two models are the Balanced
+  `Xenova/whisper-base` and the Accurate `Xenova/whisper-small`; see
+  [local-models.md](local-models.md) for the trade-offs. In **Cloud mode**, each 5 s
   WebM/Opus segment is posted to the companion proxy for server-side
   transcription. No mock replay or browser Web Speech API is wired into the
   container build.
@@ -134,7 +136,8 @@ provider is refused by the proxy with
 
 In Local mode the web build transcribes microphone PCM entirely on the device —
 5 s buffers, one at a time — using Whisper through Transformers.js. The engine
-bundle, the model and the ONNX Runtime WASM binaries ship **inside the image**
+bundle, both Whisper models and the ONNX Runtime WASM binaries ship **inside the
+image**
 at `/app/web/vendor`, so the browser fetches everything from the container's
 own origin: no CDN, no Hugging Face, no key, and instant first use. No audio is
 uploaded, and `POST /v1/transcribe` with its API key is only needed when the
@@ -150,19 +153,27 @@ sessions pass a Simplified-Chinese `initial_prompt`. ONNX Runtime runs in proxy
 (worker) mode with one thread unless the page is cross-origin isolated, and a
 WebGPU attempt that fails is retried on WASM with a freshly imported engine.
 
-**Model switching:** `EXPO_PUBLIC_WEB_WHISPER_MODEL` picks the model the client
-builds (default `Xenova/whisper-base`). Use `Xenova/whisper-tiny` for phones and
-`Xenova/whisper-small` when accuracy matters more than speed. The vendored
-model must match via the `WHISPER_MODEL_ID` build arg, and the choice changes
-the size of `build/vendor` and therefore the image.
+**Model switching:** the image vendors **both** `Xenova/whisper-base`
+(Balanced, ~50 MB q8) and `Xenova/whisper-small` (Accurate, ~250 MB q8). The
+user picks one in **RecordIt → Settings → Local model**; the choice is
+device-scoped and applies to the next recording. The selection is a
+client-side preference, so no rebuild is needed to switch. To change what is
+vendored, set the `WHISPER_MODEL_IDS` build arg; the default is both models,
+and trimming it to one reduces `build/vendor` and the image. A trimmed image
+still lets the user pick the missing model, but that session fails at startup
+with `Local Whisper engine is missing vendor model files on this origin.`
+`EXPO_PUBLIC_WEB_WHISPER_MODEL` sets the runtime default when no per-device
+choice is passed. See [local-models.md](local-models.md) for the full
+comparison.
 
 ## Self-hosted Whisper vendor
 
 The builder stage runs `npm run web:vendor` after the export. The script
 (`scripts/fetch-web-whisper.mjs`) downloads the pinned Transformers.js engine
-bundle, the ONNX Runtime WASM binaries and one Whisper model from Hugging Face,
-and writes them into `build/vendor`; the runtime stage copies that directory to
-`/app/web/vendor`, so the server serves it same-origin at `/vendor/*`:
+bundle, the ONNX Runtime WASM binaries and every model id listed in
+`WHISPER_MODEL_IDS` from Hugging Face, and writes them into `build/vendor`; the
+runtime stage copies that directory to `/app/web/vendor`, so the server serves
+it same-origin at `/vendor/*`:
 
 ```text
 /vendor/transformers.min.js                                  # engine (root)
@@ -174,12 +185,13 @@ and writes them into `build/vendor`; the runtime stage copies that directory to
 
 | Build arg | Default | Purpose |
 | --- | --- | --- |
-| `WHISPER_MODEL_ID` | `Xenova/whisper-base` | Whisper model id vendored into the image (q8 weights). Must match the client's `EXPO_PUBLIC_WEB_WHISPER_MODEL` or the pipeline misses the local files. |
+| `WHISPER_MODEL_IDS` | `Xenova/whisper-base,Xenova/whisper-small` | Comma-separated Whisper model ids vendored into the image (q8 weights). The default ships both sizes so the Settings selector works offline; trim it to one id to reduce the image. |
+| `WHISPER_MODEL_ID` | `Xenova/whisper-base` | Legacy single-model id, used only when `WHISPER_MODEL_IDS` is unset. Must match the client's default `EXPO_PUBLIC_WEB_WHISPER_MODEL`. |
 | `HF_ENDPOINT` | `https://huggingface.co` | Hugging Face endpoint the build fetches the model from. Set `https://hf-mirror.com` where huggingface.co is blocked. |
 
 ```sh
 podman build --format docker -f Containerfile \
-  --build-arg WHISPER_MODEL_ID=Xenova/whisper-base \
+  --build-arg WHISPER_MODEL_IDS=Xenova/whisper-base,Xenova/whisper-small \
   --build-arg HF_ENDPOINT=https://hf-mirror.com \
   -t bingyan-recordit:distroless .
 ```
@@ -217,7 +229,7 @@ microphone is opened; if no engine source loads, the error is
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `EXPO_PUBLIC_WEB_WHISPER_MODEL` | `Xenova/whisper-base` | Whisper model id the in-browser pipeline builds (q8 weights). Read at runtime; must match the vendored `WHISPER_MODEL_ID`. |
+| `EXPO_PUBLIC_WEB_WHISPER_MODEL` | `Xenova/whisper-base` | Default Whisper model id the in-browser pipeline builds (q8 weights). The Settings local-model choice passes an explicit id and overrides this default. Must be one of the vendored ids in `WHISPER_MODEL_IDS`. |
 | `EXPO_PUBLIC_TRANSFORMERS_CDN` | empty | Optional override inserted ahead of the vendored engine in the loader order. Empty keeps the same-origin `/vendor/transformers.min.js` first among the defaults. |
 
 ## Server transcription
@@ -314,7 +326,7 @@ Measured on this machine after `npm run container:build` succeeded
 
 ```text
 $ podman images --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep bingyan-recordit
-localhost/bingyan-recordit:distroless 266 MB
+localhost/bingyan-recordit:distroless 266 MB   # single-model build; the default two-model image is ~518 MB
 
 $ curl -fsS http://127.0.0.1:8080/health
 {"ok":true,"mode":"stub"}
@@ -370,10 +382,11 @@ label, and `x-consent` appears in the `/v1/transcribe` upload adapter.
 ## Image size
 
 The runtime stage is `gcr.io/distroless/nodejs22-debian12:nonroot` plus the web
-export, the compiled server and the vendored Whisper engine + model (~107 MB in
-`build/vendor`). The measured uncompressed size is **266 MB**; the distroless
-layer and the vendored model are the large parts. There is no `node_modules` in
-the runtime stage and no npm binary.
+export, the compiled server and the vendored Whisper engine + **two models**
+(about 350 MB in `build/vendor`). With both models the uncompressed image is
+about **518 MB**; the distroless layer and the vendored models are the large
+parts. Building with `WHISPER_MODEL_IDS` trimmed to one model removes roughly
+200 MB. There is no `node_modules` in the runtime stage and no npm binary.
 
 ## Healthcheck
 

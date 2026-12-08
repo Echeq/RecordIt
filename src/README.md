@@ -22,6 +22,15 @@ moves through it, how to run it, and how to verify the live path on hardware.
 | `src/bingyan/` | Untouched scaffold for a future Bingyan Open Platform integration. The MVP does not import it. |
 | `src/constants/`, `src/env.ts`, `src/config.ts`, `src/index.ts` | Product constants, client environment parsing, configuration for the untouched Bingyan client, and the scaffold entry point. |
 
+The web ASR path vendors two multilingual Whisper models: `Xenova/whisper-base`
+(Balanced, ~50 MB q8, 74M parameters) and `Xenova/whisper-small` (Accurate,
+~250 MB q8, 244M parameters). `src/features/recordit/ai-settings.ts` stores the
+device-scoped `LocalModelChoice` under `recordit-local-model`, `vendoredModelId`
+maps it to the model id, and `webWhisperOptions` in
+`src/features/session-ui/default-deps.ts` passes it to the `webWhisper` adapter.
+The choice applies to the next recording and is never sent to the proxy; see
+[`docs/local-models.md`](../docs/local-models.md) for the trade-offs.
+
 ## Navigation shell
 
 The bottom bar has four tabs. RecordIt, live, study pack and demo are pushed
