@@ -57,7 +57,7 @@ const MODE_OPTIONS: readonly ModeOption[] = [
     title: "On-device (phone power)",
     body: "Speech recognition and translation run on this phone. Best privacy.",
     webBody:
-      "Runs Whisper in your browser. First use downloads a ~40-100 MB model; audio never leaves this device.",
+      "Whisper runs in your browser; the engine and model ship with this app - no CDN, no key. First use is instant.",
   },
   {
     id: "cloud",

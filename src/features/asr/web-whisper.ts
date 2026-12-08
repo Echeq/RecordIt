@@ -1,16 +1,16 @@
 /**
  * In-browser Whisper ASR adapter (Transformers.js, no server, no API key).
  *
- * The adapter loads the Transformers.js engine from a CDN at runtime (never a
- * static import, so Metro never bundles it), builds an
+ * The adapter loads the Transformers.js engine at runtime (never a static
+ * import, so Metro never bundles it). It prefers the engine and model vendored
+ * into this app's own origin (`/vendor/…`, shipped by the container image), so
+ * first use needs no CDN and no API key; public CDNs stay as offline fallbacks.
+ * It builds an
  * `automatic-speech-recognition` pipeline for a multilingual Whisper model,
  * and captures the microphone as Float32 PCM through an `AudioWorklet`
  * processor. Audio is resampled to 16 kHz, buffered into `segmentMs` slices
  * and transcribed one slice at a time; each slice produces one final
  * `RawSegment`. There is no `MediaRecorder` and no network upload of audio:
- * the model itself is the only download (~40-100 MB on first use, cached by
- * the browser afterwards).
- *
  * Every browser API is reached through `globalThis` guards, so importing this
  * module in Node or Jest never touches `window`, `navigator` or `document`.
  *
@@ -37,10 +37,28 @@ const MIN_FLUSH_SAMPLES = 8_000;
 
 export const TARGET_AUDIO_SAMPLE_RATE = TARGET_SAMPLE_RATE;
 export const DEFAULT_WEB_WHISPER_MODEL = "Xenova/whisper-base";
+
+/** Same-origin engine bundle vendored into this app (`npm run web:vendor`). */
+export const LOCAL_TRANSFORMERS_URL = "/vendor/transformers.min.js";
 export const DEFAULT_TRANSFORMERS_CDN =
   "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
-export const CDN_LOAD_FAILURE_MESSAGE =
-  "Could not load the local Whisper engine (CDN). Check your connection.";
+/** Last-resort public CDN used when jsdelivr is unreachable. */
+export const FALLBACK_TRANSFORMERS_CDN =
+  "https://unpkg.com/@huggingface/transformers@3.8.1/dist/transformers.min.js";
+
+/** Vendor paths served from this app's own origin. */
+const VENDOR_MODEL_PATH = "/vendor/models/";
+const VENDOR_WASM_PATH = "/vendor/dist/";
+
+export const VENDOR_FILES_MISSING_MESSAGE =
+  "Local Whisper engine is missing vendor model files on this origin.";
+
+/** Final loader error: the exact list of engine URLs that were tried. */
+export function cdnLoadFailureMessage(urls: readonly string[]): string {
+  return `Could not load the local Whisper engine. Tried: ${urls.join(
+    ", ",
+  )}. Check your connection.`;
+}
 
 /** Options accepted by `createWebWhisperAdapter`. */
 export interface WebWhisperOptions {
@@ -50,9 +68,9 @@ export interface WebWhisperOptions {
   readonly modelId?: string;
   /** Preferred ONNX runtime device. Defaults to auto-detection. */
   readonly device?: "auto" | "wasm" | "webgpu";
-  /** CDN URL for the Transformers.js bundle. */
+  /** Extra engine URL tried before every built-in candidate. */
   readonly cdnUrl?: string;
-  /** Internal: CDN readiness timeout for tests. Defaults to 20000 ms. */
+  /** Internal: engine-load budget for tests. Defaults to 20000 ms total. */
   readonly loadTimeoutMs?: number;
 }
 
@@ -99,6 +117,7 @@ interface WindowLike {
 interface ScriptElementLike {
   type?: string;
   textContent?: string;
+  onerror?: (() => void) | null;
   remove?(): void;
 }
 
@@ -354,52 +373,170 @@ export function detectWhisperDevice(): "webgpu" | "wasm" {
   return browserNavigator()?.gpu !== undefined ? "webgpu" : "wasm";
 }
 
-function injectTransformersScript(cdnUrl: string): void {
+function injectTransformersScript(
+  url: string,
+  onError: () => void,
+): ScriptElementLike | null {
   const doc = browserDocument();
   const head = doc?.head;
   if (doc === null || head === undefined || head === null) {
-    throw new Error(CDN_LOAD_FAILURE_MESSAGE);
+    return null;
   }
   const script = doc.createElement("script");
   script.type = "module";
   script.textContent = `import * as transformers from ${JSON.stringify(
-    cdnUrl,
+    url,
   )}; globalThis.transformers = transformers;`;
+  script.onerror = onError;
   head.appendChild(script);
+  return script;
 }
 
 /**
- * Loads Transformers.js from the CDN and resolves once `globalThis.transformers`
- * is populated. Fails fast when there is no document, and times out after
- * `timeoutMs` with the exact `CDN_LOAD_FAILURE_MESSAGE` otherwise.
+ * Ordered engine candidates: the `EXPO_PUBLIC_TRANSFORMERS_CDN` override (when
+ * set), then the same-origin vendored engine, then the pinned public CDNs.
  */
-function loadTransformersModule(
-  cdnUrl: string,
+function engineCandidates(extraOverride?: string): string[] {
+  const candidates: string[] = [];
+  const add = (url: string | undefined): void => {
+    const trimmed = typeof url === "string" ? url.trim() : "";
+    if (trimmed !== "" && !candidates.includes(trimmed)) {
+      candidates.push(trimmed);
+    }
+  };
+  add(extraOverride);
+  add(process.env.EXPO_PUBLIC_TRANSFORMERS_CDN);
+  add(LOCAL_TRANSFORMERS_URL);
+  add(DEFAULT_TRANSFORMERS_CDN);
+  add(FALLBACK_TRANSFORMERS_CDN);
+  return candidates;
+}
+
+/**
+ * Waits for one candidate: polls `globalThis.transformers` and lets the
+ * script's `onerror` (or the per-candidate slice of the total budget) move on
+ * to the next URL. Resolves `null` when this candidate failed.
+ */
+function loadCandidate(
+  url: string,
+  timeoutMs: number,
+  failed: string[],
+): Promise<TransformersModuleLike | null> {
+  return new Promise<TransformersModuleLike | null>((resolve) => {
+    let settled = false;
+    let poll: ReturnType<typeof setInterval> | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = (result: TransformersModuleLike | null): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (poll !== null) {
+        clearInterval(poll);
+      }
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+      resolve(result);
+    };
+    const fail = (): void => {
+      if (!failed.includes(url)) {
+        failed.push(url);
+      }
+      finish(null);
+    };
+    const script = injectTransformersScript(url, fail);
+    if (script === null) {
+      fail();
+      return;
+    }
+    poll = setInterval(() => {
+      const ready = transformersModule();
+      if (ready !== null) {
+        finish(ready);
+      }
+    }, CDN_POLL_INTERVAL_MS);
+    timer = setTimeout(fail, Math.max(1, timeoutMs));
+  });
+}
+
+/**
+ * Loads Transformers.js and resolves once `globalThis.transformers` is
+ * populated. Tries each candidate in order, then fails with the exact list of
+ * tried URLs; fails fast when there is no document to inject scripts into.
+ */
+async function loadTransformersModule(
+  candidates: readonly string[],
   timeoutMs: number,
 ): Promise<TransformersModuleLike> {
   const existing = transformersModule();
   if (existing !== null) {
-    return Promise.resolve(existing);
+    return existing;
   }
-  try {
-    injectTransformersScript(cdnUrl);
-  } catch {
-    return Promise.reject(new Error(CDN_LOAD_FAILURE_MESSAGE));
+  const doc = browserDocument();
+  if (doc === null || doc.head === undefined || doc.head === null) {
+    throw new Error(cdnLoadFailureMessage(candidates));
   }
-  return new Promise<TransformersModuleLike>((resolve, reject) => {
-    const poll = setInterval(() => {
-      const ready = transformersModule();
-      if (ready !== null) {
-        clearInterval(poll);
-        clearTimeout(timeout);
-        resolve(ready);
-      }
-    }, CDN_POLL_INTERVAL_MS);
-    const timeout = setTimeout(() => {
-      clearInterval(poll);
-      reject(new Error(CDN_LOAD_FAILURE_MESSAGE));
-    }, Math.max(1, timeoutMs));
-  });
+  const failed: string[] = [];
+  // The whole budget is shared across candidates so the worst case stays
+  // around `timeoutMs`, not `timeoutMs * candidates.length`.
+  const perCandidateMs = Math.max(1, Math.ceil(timeoutMs / candidates.length));
+  for (const url of candidates) {
+    const loaded = await loadCandidate(url, perCandidateMs, failed);
+    if (loaded !== null) {
+      return loaded;
+    }
+  }
+  throw new Error(
+    cdnLoadFailureMessage(failed.length > 0 ? failed : candidates),
+  );
+}
+
+/** Shape of `transformers.env` used to pin the vendored model + WASM paths. */
+export interface TransformersEnvLike {
+  allowLocalModels?: boolean;
+  localModelPath?: string;
+  allowRemoteModels?: boolean;
+  backends?: {
+    onnx?: {
+      wasm?: { wasmPaths?: string };
+    };
+  };
+}
+
+/**
+ * Points Transformers.js at the model and ONNX WASM binaries vendored into
+ * this origin, so the pipeline never touches a remote host.
+ */
+function configureTransformersEnv(module: TransformersModuleLike): void {
+  const env = (module as { env?: TransformersEnvLike }).env;
+  if (env === undefined || env === null || typeof env !== "object") {
+    return;
+  }
+  env.allowLocalModels = true;
+  env.localModelPath = VENDOR_MODEL_PATH;
+  env.allowRemoteModels = false;
+  const wasm = env.backends?.onnx?.wasm;
+  if (wasm !== undefined && wasm !== null && typeof wasm === "object") {
+    wasm.wasmPaths = VENDOR_WASM_PATH;
+  }
+}
+
+const MISSING_FILE_PATTERN =
+  /ENOENT|no such file|not found|cannot find|does not exist|404|failed to fetch|missing/i;
+
+/**
+ * Detects pipeline failures caused by the vendored model files being absent
+ * (build without `web:vendor`, wrong model id, or a stripped image).
+ */
+function vendorFilesMissingError(error: unknown): Error | null {
+  const message = error instanceof Error ? error.message : String(error);
+  if (!MISSING_FILE_PATTERN.test(message)) {
+    return null;
+  }
+  return new Error(
+    `${VENDOR_FILES_MISSING_MESSAGE} Original error: ${message}`,
+  );
 }
 
 /** Source of the AudioWorklet processor posted into the page as a Blob URL. */
@@ -466,7 +603,6 @@ export function createWebWhisperAdapter(
   options: WebWhisperOptions = {},
 ): AsrAdapter {
   const segmentMs = segmentDurationMs(options.segmentMs);
-  const cdnUrl = options.cdnUrl ?? DEFAULT_TRANSFORMERS_CDN;
   const loadTimeoutMs = options.loadTimeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS;
   const modelId =
     options.modelId ??
@@ -648,13 +784,18 @@ export function createWebWhisperAdapter(
         return;
       }
 
-      // First run downloads the model (~40-100 MB) and caches it in the
-      // browser; afterwards the pipeline is built from the local cache.
+      // The engine and model are vendored into this origin (`/vendor/…`);
+      // the engine loader falls back to public CDNs only if that is absent.
       try {
-        const transformers = await loadTransformersModule(cdnUrl, loadTimeoutMs);
+        const candidates = engineCandidates(options.cdnUrl);
+        const transformers = await loadTransformersModule(
+          candidates,
+          loadTimeoutMs,
+        );
         if (!active) {
           return;
         }
+        configureTransformersEnv(transformers);
         const device =
           options.device === undefined || options.device === "auto"
             ? detectWhisperDevice()
@@ -666,12 +807,12 @@ export function createWebWhisperAdapter(
         );
       } catch (error) {
         active = false;
-        startOptions.onError(
-          error instanceof Error &&
-            error.message === CDN_LOAD_FAILURE_MESSAGE
-            ? error
-            : new Error(CDN_LOAD_FAILURE_MESSAGE),
-        );
+        const missing = vendorFilesMissingError(error);
+        if (missing !== null) {
+          startOptions.onError(missing);
+          return;
+        }
+        startOptions.onError(describeError(error));
         return;
       }
       if (!active) {

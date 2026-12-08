@@ -60,11 +60,14 @@ export type {
 
 export {
   DEFAULT_TRANSFORMERS_CDN,
+  FALLBACK_TRANSFORMERS_CDN,
+  LOCAL_TRANSFORMERS_URL,
   DEFAULT_WEB_WHISPER_MODEL,
   DEFAULT_WEB_WHISPER_SEGMENT_MS,
   TARGET_AUDIO_SAMPLE_RATE as WEB_WHISPER_TARGET_SAMPLE_RATE,
-  CDN_LOAD_FAILURE_MESSAGE,
+  VENDOR_FILES_MISSING_MESSAGE,
   appendSegmentBuffer,
+  cdnLoadFailureMessage,
   createWebWhisperAdapter,
   decimateChunk,
   detectWhisperDevice,
@@ -72,6 +75,7 @@ export {
   whisperLanguage,
 } from "./web-whisper";
 export type {
+  TransformersEnvLike,
   TransformersModuleLike,
   WebWhisperOptions,
   WhisperPipelineLike,

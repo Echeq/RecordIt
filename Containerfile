@@ -11,9 +11,18 @@ WORKDIR /app
 ENV CI=1 \
     EXPO_NO_TELEMETRY=1
 
+# Web Whisper vendoring: which Transformers.js model to bake into the image
+# and which Hugging Face endpoint to fetch it from (set
+# https://hf-mirror.com where huggingface.co is blocked).
+ARG WHISPER_MODEL_ID=Xenova/whisper-base
+ARG HF_ENDPOINT=https://huggingface.co
+ENV WHISPER_MODEL_ID=${WHISPER_MODEL_ID} \
+    HF_ENDPOINT=${HF_ENDPOINT}
+
 # Install from the lockfile before copying sources so dependency layers cache.
+# --ignore-scripts keeps native builds (sharp -> node-gyp) out of the build.
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --ignore-scripts
 
 COPY . .
 
@@ -25,15 +34,20 @@ ENV EXPO_PUBLIC_MOCK_MODE=false \
 
 RUN npm run export:check
 RUN npm run server:build
+# Vendor the Whisper engine bundle, ONNX Runtime WASM binaries and one model
+# into build/vendor; served from the container's own origin at /vendor/*.
+RUN npm run web:vendor
 
 FROM gcr.io/distroless/nodejs22-debian12:nonroot
 
 WORKDIR /app
 
 # The Expo export becomes /app/web; the compiled server becomes /app/server
-# (its entry point is /app/server/server/main.js).
+# (its entry point is /app/server/server/main.js). The vendored Whisper
+# engine + model become /app/web/vendor (same-origin /vendor/*).
 COPY --from=builder /app/dist /app/web
 COPY --from=builder /app/server-build /app/server
+COPY --from=builder /app/build/vendor /app/web/vendor
 
 ENV PORT=8080 \
     WEB_ROOT=/app/web \

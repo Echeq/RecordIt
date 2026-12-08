@@ -9,10 +9,13 @@ import {
 
 import type { RawSegment } from "../types";
 import {
-  CDN_LOAD_FAILURE_MESSAGE,
   DEFAULT_TRANSFORMERS_CDN,
   DEFAULT_WEB_WHISPER_MODEL,
+  FALLBACK_TRANSFORMERS_CDN,
+  LOCAL_TRANSFORMERS_URL,
+  VENDOR_FILES_MISSING_MESSAGE,
   appendSegmentBuffer,
+  cdnLoadFailureMessage,
   createWebWhisperAdapter,
   decimateChunk,
   detectWhisperDevice,
@@ -111,6 +114,7 @@ const fakeUrl = {
 interface FakeScript {
   type?: string;
   textContent?: string;
+  onerror?: (() => void) | null;
 }
 
 const fakeDocument = {
@@ -125,7 +129,7 @@ const fakeDocument = {
     if (tag !== "script") {
       throw new Error(`unexpected tag: ${tag}`);
     }
-    return { type: undefined, textContent: "" };
+    return { type: undefined, textContent: "", onerror: null };
   },
 };
 
@@ -662,11 +666,11 @@ describe("web whisper adapter", () => {
     expect(finals).toHaveLength(0);
   });
 
-  it("times out with the exact CDN message when the engine never loads", async () => {
+  it("times out with the list of tried URLs when the engine never loads", async () => {
     jest.useFakeTimers();
     installWeb();
     const errors: Error[] = [];
-    const adapter = createWebWhisperAdapter({ loadTimeoutMs: 50 });
+    const adapter = createWebWhisperAdapter({ loadTimeoutMs: 80 });
 
     const started = adapter.start(
       startOptions({
@@ -674,19 +678,144 @@ describe("web whisper adapter", () => {
         onError: (error) => errors.push(error),
       }),
     );
-    await jest.advanceTimersByTimeAsync(500);
+    await jest.advanceTimersByTimeAsync(1_000);
     await started;
 
-    expect(fakeDocument.scripts).toHaveLength(1);
+    // Candidates in order: same-origin /vendor, then the pinned public CDNs.
+    expect(fakeDocument.scripts).toHaveLength(3);
     expect(fakeDocument.scripts[0]?.type).toBe("module");
     expect(fakeDocument.scripts[0]?.textContent).toContain(
+      LOCAL_TRANSFORMERS_URL,
+    );
+    expect(fakeDocument.scripts[1]?.textContent).toContain(
       DEFAULT_TRANSFORMERS_CDN,
     );
+    expect(fakeDocument.scripts[2]?.textContent).toContain(
+      FALLBACK_TRANSFORMERS_CDN,
+    );
     expect(errors).toHaveLength(1);
-    expect(errors[0]!.message).toBe(CDN_LOAD_FAILURE_MESSAGE);
+    expect(errors[0]!.message).toBe(
+      cdnLoadFailureMessage([
+        LOCAL_TRANSFORMERS_URL,
+        DEFAULT_TRANSFORMERS_CDN,
+        FALLBACK_TRANSFORMERS_CDN,
+      ]),
+    );
+    expect(errors[0]!.message).toContain("Tried: ");
+    expect(errors[0]!.message.endsWith("Check your connection.")).toBe(true);
   });
 
-  it("fails fast with the CDN message when there is no document", async () => {
+  it("puts the EXPO_PUBLIC_TRANSFORMERS_CDN override first", async () => {
+    jest.useFakeTimers();
+    installWeb();
+    const previous = process.env.EXPO_PUBLIC_TRANSFORMERS_CDN;
+    process.env.EXPO_PUBLIC_TRANSFORMERS_CDN =
+      "https://mirror.example.test/transformers.min.js";
+    try {
+      const errors: Error[] = [];
+      const adapter = createWebWhisperAdapter({ loadTimeoutMs: 80 });
+
+      const started = adapter.start(
+        startOptions({
+          onFinal: () => undefined,
+          onError: (error) => errors.push(error),
+        }),
+      );
+      await jest.advanceTimersByTimeAsync(1_000);
+      await started;
+
+      expect(fakeDocument.scripts.length).toBeGreaterThanOrEqual(2);
+      expect(fakeDocument.scripts[0]?.textContent).toContain(
+        "https://mirror.example.test/transformers.min.js",
+      );
+      expect(fakeDocument.scripts[1]?.textContent).toContain(
+        LOCAL_TRANSFORMERS_URL,
+      );
+      expect(errors).toHaveLength(1);
+      expect(errors[0]!.message).toContain(
+        "https://mirror.example.test/transformers.min.js",
+      );
+    } finally {
+      if (previous === undefined) {
+        delete process.env.EXPO_PUBLIC_TRANSFORMERS_CDN;
+      } else {
+        process.env.EXPO_PUBLIC_TRANSFORMERS_CDN = previous;
+      }
+    }
+  });
+
+  it("collects every failed URL via onerror and lists them in the final error", async () => {
+    jest.useRealTimers();
+    installWeb();
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ loadTimeoutMs: 5_000 });
+
+    const started = adapter.start(
+      startOptions({
+        onFinal: () => undefined,
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    // Each candidate's module script fails; onerror moves on to the next one.
+    for (let index = 0; index < 3; index += 1) {
+      for (let tick = 0; tick < 10; tick += 1) {
+        await Promise.resolve();
+      }
+      expect(fakeDocument.scripts.length).toBe(index + 1);
+      fakeDocument.scripts[index]?.onerror?.();
+    }
+    for (let tick = 0; tick < 10; tick += 1) {
+      await Promise.resolve();
+    }
+    await started;
+
+    expect(fakeDocument.scripts).toHaveLength(3);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.message).toBe(
+      cdnLoadFailureMessage([
+        LOCAL_TRANSFORMERS_URL,
+        DEFAULT_TRANSFORMERS_CDN,
+        FALLBACK_TRANSFORMERS_CDN,
+      ]),
+    );
+  });
+
+  it("configures the vendored local model paths after the engine loads", async () => {
+    installWeb();
+    const env: Record<string, unknown> = {
+      allowLocalModels: false,
+      localModelPath: "",
+      allowRemoteModels: true,
+      backends: { onnx: { wasm: { wasmPaths: "https://cdn.example/" } } },
+    };
+    const created: unknown[] = [];
+    defineGlobal("transformers", {
+      env,
+      pipeline: jest.fn(async () => {
+        created.push(true);
+        return async () => ({ text: "你好" });
+      }),
+    });
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: () => undefined,
+        onError: () => undefined,
+      }),
+    );
+
+    expect(env.allowLocalModels).toBe(true);
+    expect(env.localModelPath).toBe("/vendor/models/");
+    expect(env.allowRemoteModels).toBe(false);
+    expect((env.backends as { onnx: { wasm: { wasmPaths: string } } }).onnx.wasm.wasmPaths).toBe(
+      "/vendor/dist/",
+    );
+    expect(created).toHaveLength(1);
+  });
+
+  it("fails fast with the tried-URL message when there is no document", async () => {
     defineGlobal("window", { isSecureContext: true });
     defineGlobal("navigator", {
       mediaDevices: {
@@ -707,10 +836,12 @@ describe("web whisper adapter", () => {
     );
 
     expect(errors).toHaveLength(1);
-    expect(errors[0]!.message).toBe(CDN_LOAD_FAILURE_MESSAGE);
+    expect(errors[0]!.message).toContain("Could not load the local Whisper engine. Tried: ");
+    expect(errors[0]!.message).toContain(LOCAL_TRANSFORMERS_URL);
+    expect(errors[0]!.message.endsWith("Check your connection.")).toBe(true);
   });
 
-  it("wraps pipeline creation failures in the CDN message", async () => {
+  it("surfaces pipeline failures with their original message", async () => {
     installWeb();
     defineGlobal("transformers", {
       pipeline: jest.fn(async () => {
@@ -728,6 +859,30 @@ describe("web whisper adapter", () => {
     );
 
     expect(errors).toHaveLength(1);
-    expect(errors[0]!.message).toBe(CDN_LOAD_FAILURE_MESSAGE);
+    expect(errors[0]!.message).toBe("boom");
+  });
+
+  it("reports missing vendor model files separately from load failures", async () => {
+    installWeb();
+    defineGlobal("transformers", {
+      pipeline: jest.fn(async () => {
+        throw new Error("Failed to fetch /vendor/models/Xenova/whisper-base: 404");
+      }),
+    });
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter();
+
+    await adapter.start(
+      startOptions({
+        onFinal: () => undefined,
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.message.startsWith(VENDOR_FILES_MISSING_MESSAGE)).toBe(
+      true,
+    );
+    expect(errors[0]!.message).toContain("whisper-base: 404");
   });
 });

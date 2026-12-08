@@ -10,6 +10,7 @@ module.exports = defineConfig([
       "node_modules/**",
       "web-build/**",
       "server-build/**",
+      "build/**",
     ],
   },
 ]);

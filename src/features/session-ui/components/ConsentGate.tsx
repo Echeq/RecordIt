@@ -124,7 +124,7 @@ export function ConsentGate({
 
       {usesWebWhisper ? (
         <Text style={styles.webNote} testID="consent-web-whisper-note">
-          Local Whisper runs in your browser; the first run downloads the model.
+          Whisper runs in your browser; the engine and model ship with this app - no CDN, no key. First use is instant.
         </Text>
       ) : null}
 

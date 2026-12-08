@@ -24,6 +24,7 @@
     "server:build": "tsc -p tsconfig.server.json",
     "server:test": "jest src/server --runInBand",
     "export:check": "expo export --platform web --output-dir dist",
+    "web:vendor": "node scripts/fetch-web-whisper.mjs",
     "container:build": "podman build --format docker -f Containerfile -t bingyan-recordit:distroless .",
     "container:run": "podman run --rm -p 8080:8080 bingyan-recordit:distroless"
   },
@@ -58,6 +59,7 @@
     "react-server-dom-webpack": "19.3.0"
   },
   "devDependencies": {
+    "@huggingface/transformers": "^3.8.1",
     "@testing-library/react-native": "^14.1.1",
     "@types/node": "^22.10.0",
     "@types/react": "~19.3.0",

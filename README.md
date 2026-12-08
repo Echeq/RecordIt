@@ -24,9 +24,12 @@ university students' needs.
 ASR runs on device (Apple on iOS 26, sherpa-onnx on Android). On the web,
 Local mode runs Whisper entirely in the browser through Transformers.js:
 on-device compute with no server and no API key, and audio never leaves the
-device — the Whisper model itself downloads once (~40-100 MB) on first use and
-is cached by the browser afterwards. Cloud mode sends 5 s audio segments to
-the companion proxy and then the transcription provider. Translation runs on
+device. In the shipped container the Whisper engine and model are vendored
+into the app's own origin (`/vendor/…`), so there is no CDN fetch, no key, and
+no first-use download — transcription is ready instantly; a dev-server build
+still fetches the model once (~40-100 MB) and caches it in the browser. Cloud
+mode sends 5 s audio segments to the companion proxy and then the
+transcription provider. Translation runs on
 device first; the cloud is a consent-gated fallback through a local proxy. On
 mobile no raw audio is uploaded. Provider keys exist only in the server
 process.
@@ -123,7 +126,9 @@ npm run container:run
 The container build sets `EXPO_PUBLIC_MOCK_MODE=false`, so the web demo records
 from the real browser microphone (`getUserMedia` / `MediaRecorder`). In Local
 mode, transcription runs **in the browser** with Whisper (Transformers.js):
-the model downloads once (~40-100 MB) and audio never leaves the device. In
+the engine and model ship with the image at `/vendor/*`, so there is no CDN
+fetch, no Hugging Face download, no key, and instant first use; audio never
+leaves the device. In
 Cloud mode, each 5 s segment goes to the proxy's `POST /v1/transcribe`.
 Recording needs **HTTPS or localhost** because browsers
 block the microphone on plain LAN HTTP. Open `http://localhost:8080` on the

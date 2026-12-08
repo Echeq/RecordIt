@@ -18,10 +18,13 @@ review artifact, not a substitute for the mobile app.
   the **real microphone** (`navigator.mediaDevices.getUserMedia` /
   `MediaRecorder`). In the default **Local mode**, transcription runs
   **in the browser** with Whisper (Transformers.js): on-device compute, no API
-  key, and no audio upload — the model is the only download (~40-100 MB, once,
-  then cached by the browser). In **Cloud mode**, each 5 s WebM/Opus segment is
-  posted to the companion proxy for server-side transcription. No mock replay
-  or browser Web Speech API is wired into the container build.
+  key, and no audio upload — the engine bundle, the Whisper model and the ONNX
+  Runtime WASM binaries are **vendored into the image** (see
+  [Self-hosted Whisper vendor](#self-hosted-whisper-vendor)), so first use
+  needs no CDN and no Hugging Face download. In **Cloud mode**, each 5 s
+  WebM/Opus segment is posted to the companion proxy for server-side
+  transcription. No mock replay or browser Web Speech API is wired into the
+  container build.
 - `WEB_ROOT=/app/web`, `PORT=8080`, `STUB_MODE=true`, `NODE_ENV=production`.
 
 ## Microphone needs HTTPS or localhost
@@ -100,21 +103,78 @@ image or expose it as an `EXPO_PUBLIC_*` variable.
 
 ## Local Whisper (in-browser, default)
 
-In Local mode the web build loads Transformers.js from its CDN at first start,
-downloads the Whisper model once (~40-100 MB; the browser caches it, so later
-sessions start offline-ready), and transcribes microphone PCM entirely on the
-device — 5 s buffers, one at a time. No audio is uploaded, and `POST
-/v1/transcribe` with its API key is only needed when the user picks Cloud
-mode. The microphone still requires **HTTPS or localhost** exactly as above.
+In Local mode the web build transcribes microphone PCM entirely on the device —
+5 s buffers, one at a time — using Whisper through Transformers.js. The engine
+bundle, the model and the ONNX Runtime WASM binaries ship **inside the image**
+at `/app/web/vendor`, so the browser fetches everything from the container's
+own origin: no CDN, no Hugging Face, no key, and instant first use. No audio is
+uploaded, and `POST /v1/transcribe` with its API key is only needed when the
+user picks Cloud mode. The microphone still requires **HTTPS or localhost**
+exactly as above.
+
+## Self-hosted Whisper vendor
+
+The builder stage runs `npm run web:vendor` after the export. The script
+(`scripts/fetch-web-whisper.mjs`) downloads the pinned Transformers.js engine
+bundle, the ONNX Runtime WASM binaries and one Whisper model from Hugging Face,
+and writes them into `build/vendor`; the runtime stage copies that directory to
+`/app/web/vendor`, so the server serves it same-origin at `/vendor/*`:
+
+```text
+/vendor/transformers.min.js                                  # engine (root)
+/vendor/dist/ort-wasm-simd-threaded*.wasm|.mjs               # ORT wasm
+/vendor/models/<model-id>/config.json                        # model files
+/vendor/models/<model-id>/onnx/*_quantized.onnx
+/vendor/manifest.json                                        # fetched-file manifest
+```
+
+| Build arg | Default | Purpose |
+| --- | --- | --- |
+| `WHISPER_MODEL_ID` | `Xenova/whisper-base` | Whisper model id vendored into the image (q8 weights). Must match the client's `EXPO_PUBLIC_WEB_WHISPER_MODEL` or the pipeline misses the local files. |
+| `HF_ENDPOINT` | `https://huggingface.co` | Hugging Face endpoint the build fetches the model from. Set `https://hf-mirror.com` where huggingface.co is blocked. |
+
+```sh
+podman build --format docker -f Containerfile \
+  --build-arg WHISPER_MODEL_ID=Xenova/whisper-base \
+  --build-arg HF_ENDPOINT=https://hf-mirror.com \
+  -t bingyan-recordit:distroless .
+```
+
+At runtime the loader tries engine sources in order: an explicit
+`cdnUrl` option, then the `EXPO_PUBLIC_TRANSFORMERS_CDN` env override (when
+set), then the same-origin `/vendor/transformers.min.js`, then the pinned
+jsDelivr and unpkg CDNs. After the engine loads, the adapter points
+`transformers.env` at the vendored paths (`localModelPath=/vendor/models/`,
+`wasmPaths=/vendor/dist/`, remote models disabled), so model and WASM traffic
+never leave the origin. With the vendor files present, an offline browser
+(after the page and assets are cached) can transcribe without touching any
+public host; only the initial page load needs the container itself.
+
+**Offline note:** the image needs network access only *while building* (npm
+registry, Hugging Face or its mirror). The runtime container needs no CDN and
+no Hugging Face access for Local mode — check the vendor files are served:
+
+```sh
+curl -fsS -o /dev/null -w "%{http_code}\n" http://localhost:8080/vendor/transformers.min.js
+# 200
+curl -fsS -o /dev/null -w "%{http_code}\n" \
+  http://localhost:8080/vendor/models/Xenova/whisper-base/config.json
+# 200
+curl -fsS -o /dev/null -w "%{http_code}\n" \
+  http://localhost:8080/vendor/dist/ort-wasm-simd-threaded.wasm
+# 200
+```
+
+If the model files are missing on the origin (build without `web:vendor`,
+wrong model id, or a stripped image), starting a session fails with
+`Local Whisper engine is missing vendor model files on this origin.` and no
+microphone is opened; if no engine source loads, the error is
+`Could not load the local Whisper engine. Tried: <urls>`.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `EXPO_PUBLIC_WEB_WHISPER_MODEL` | `Xenova/whisper-base` | Whisper model id the in-browser pipeline builds (q8 weights). Read at runtime. |
-| `EXPO_PUBLIC_TRANSFORMERS_CDN` | `https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1` | Origin the Transformers.js engine is fetched from at first start. The default is pinned in code (`DEFAULT_TRANSFORMERS_CDN`, Transformers.js 3.8.1); the adapter's `cdnUrl` option takes precedence. |
-
-If the CDN cannot be reached within 20 s, starting a session fails with
-`Could not load the local Whisper engine (CDN). Check your connection.` and no
-microphone is opened.
+| `EXPO_PUBLIC_WEB_WHISPER_MODEL` | `Xenova/whisper-base` | Whisper model id the in-browser pipeline builds (q8 weights). Read at runtime; must match the vendored `WHISPER_MODEL_ID`. |
+| `EXPO_PUBLIC_TRANSFORMERS_CDN` | empty | Optional override inserted ahead of the vendored engine in the loader order. Empty keeps the same-origin `/vendor/transformers.min.js` first among the defaults. |
 
 ## Server transcription
 
@@ -210,15 +270,21 @@ Measured on this machine after `npm run container:build` succeeded
 
 ```text
 $ podman images --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep bingyan-recordit
-localhost/bingyan-recordit:distroless 152 MB
+localhost/bingyan-recordit:distroless 266 MB
 
 $ curl -fsS http://127.0.0.1:8080/health
 {"ok":true,"mode":"stub"}
 $ curl -fsS http://192.168.1.9:8080/health
 {"ok":true,"mode":"stub"}
 
-$ curl -fsS -o /dev/null -w "%{http_code} %{content_type}\n" http://192.168.1.9:8080/tools
-200 text/html; charset=utf-8
+$ curl -fsS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/vendor/transformers.min.js
+200
+$ curl -fsS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/vendor/models/Xenova/whisper-base/config.json
+200
+$ curl -fsS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/vendor/dist/ort-wasm-simd-threaded.wasm
+200
+$ curl -fsS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/tools
+200
 
 $ podman inspect --format '{{.State.Health.Status}}' bingyan-host
 healthy
@@ -243,24 +309,27 @@ of an image without running it (distroless has no shell):
 podman create --name tmp-inspect bingyan-recordit:distroless
 podman cp tmp-inspect:/app/web ./tmp-web
 grep -R "Local Whisper" -n ./tmp-web/_expo/static/js | head
-grep -R "cdn.jsdelivr.net/npm/@huggingface/transformers" -n ./tmp-web/_expo/static/js | head
+grep -R "localModelPath" -n ./tmp-web/_expo/static/js | head
+grep -R '"/vendor/' -n ./tmp-web/_expo/static/js | head
 grep -R "Web server transcription" -n ./tmp-web/_expo/static/js | head
 grep -R "x-consent" -n ./tmp-web/_expo/static/js | head
 podman rm tmp-inspect && rm -rf ./tmp-web
 ```
 
 The greps hit the web bundle: `Local Whisper` is the default web ASR label,
-the transformers CDN URL proves the engine is loaded at runtime from jsDelivr,
-`Web server transcription (Whisper)` is the cloud-mode label, and `x-consent`
-appears in the `/v1/transcribe` upload adapter. `getUserMedia` remains in the
-web recorder port.
+`localModelPath` and the `"/vendor/…"` literals prove the engine and model are
+pinned to the image's own origin (the loader still lists the public CDNs as
+last-resort fallbacks), `Web server transcription (Whisper)` is the cloud-mode
+label, and `x-consent` appears in the `/v1/transcribe` upload adapter.
+`getUserMedia` remains in the web recorder port.
 
 ## Image size
 
 The runtime stage is `gcr.io/distroless/nodejs22-debian12:nonroot` plus the web
-export and compiled server. The measured uncompressed size is **152 MB**,
-matching the expected 110-160 MB range; the distroless layer itself is a large
-part of it. There is no `node_modules` in the runtime stage and no npm binary.
+export, the compiled server and the vendored Whisper engine + model (~107 MB in
+`build/vendor`). The measured uncompressed size is **266 MB**; the distroless
+layer and the vendored model are the large parts. There is no `node_modules` in
+the runtime stage and no npm binary.
 
 ## Healthcheck
 
