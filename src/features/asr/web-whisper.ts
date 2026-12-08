@@ -14,9 +14,11 @@
  * Every browser API is reached through `globalThis` guards, so importing this
  * module in Node or Jest never touches `window`, `navigator` or `document`.
  *
- * Inference runs on the main thread (a WASM device cannot easily be moved off
- * it without a worker); the serial queue keeps at most one segment in flight
- * so the UI thread is blocked once per segment, never continuously.
+ * Session creation and WASM inference run off the main thread through ONNX
+ * Runtime Web's proxy (worker) mode (`env.backends.onnx.wasm.proxy`), so
+ * loading and transcribing never freeze the UI. Multithreaded WASM is enabled
+ * only under cross-origin isolation (COOP/COEP), the only context where
+ * SharedArrayBuffer — and therefore ORT worker threads — can exist.
  */
 
 import type {
@@ -530,14 +532,47 @@ export interface TransformersEnvLike {
   allowRemoteModels?: boolean;
   backends?: {
     onnx?: {
-      wasm?: { wasmPaths?: string };
+      wasm?: { wasmPaths?: string; proxy?: boolean; numThreads?: number };
     };
+  };
+}
+
+/** ONNX Runtime Web WASM backend settings applied by this adapter. */
+export interface OnnxWasmConfig {
+  /** Always true: session creation and inference run on a proxy worker. */
+  readonly proxy: true;
+  /**
+   * 1 without cross-origin isolation (SharedArrayBuffer is unavailable, so
+   * ORT worker threads would fail); a small thread pool when the page is
+   * cross-origin isolated (COOP/COEP).
+   */
+  readonly numThreads: number;
+}
+
+/** Conservative thread ceiling for cross-origin-isolated pages. */
+const MAX_ONNX_WASM_THREADS = 4;
+
+/**
+ * Returns the WASM backend config for the local Whisper engine.
+ *
+ * Proxy mode is always on so the ONNX runtime never blocks the main thread.
+ * Multithreaded WASM needs SharedArrayBuffer, which exists only when the page
+ * is cross-origin isolated; forcing 1 thread elsewhere avoids the OOM and
+ * "SharedArrayBuffer is not defined" failures seen on plain pages.
+ * Pure and exported for tests.
+ */
+export function onnxWasmConfig(crossOriginIsolated: boolean): OnnxWasmConfig {
+  return {
+    proxy: true,
+    numThreads: crossOriginIsolated ? MAX_ONNX_WASM_THREADS : 1,
   };
 }
 
 /**
  * Points Transformers.js at the model and ONNX WASM binaries vendored into
- * this origin, so the pipeline never touches a remote host.
+ * this origin, so the pipeline never touches a remote host, and enables the
+ * proxy (worker) WASM backend so loading and inference stay off the main
+ * thread.
  */
 function configureTransformersEnv(module: TransformersModuleLike): void {
   const env = (module as { env?: TransformersEnvLike }).env;
@@ -550,6 +585,12 @@ function configureTransformersEnv(module: TransformersModuleLike): void {
   const wasm = env.backends?.onnx?.wasm;
   if (wasm !== undefined && wasm !== null && typeof wasm === "object") {
     wasm.wasmPaths = VENDOR_WASM_PATH;
+    const config = onnxWasmConfig(
+      (globalThis as { crossOriginIsolated?: boolean })
+        .crossOriginIsolated === true,
+    );
+    wasm.proxy = config.proxy;
+    wasm.numThreads = config.numThreads;
   }
 }
 

@@ -20,6 +20,7 @@ import {
   decimateChunk,
   detectWhisperDevice,
   downsampleTo16k,
+  onnxWasmConfig,
   whisperLanguage,
 } from "../web-whisper";
 
@@ -843,10 +844,61 @@ describe("web whisper adapter", () => {
     expect(env.allowLocalModels).toBe(true);
     expect(env.localModelPath).toBe("/vendor/models/");
     expect(env.allowRemoteModels).toBe(false);
-    expect((env.backends as { onnx: { wasm: { wasmPaths: string } } }).onnx.wasm.wasmPaths).toBe(
-      "/vendor/dist/",
-    );
+    const wasm = (
+      env.backends as { onnx: { wasm: Record<string, unknown> } }
+    ).onnx.wasm;
+    expect(wasm.wasmPaths).toBe("/vendor/dist/");
+    // Proxy mode keeps loading + inference off the main thread; Jest runs
+    // without cross-origin isolation, so the thread pool is pinned to 1.
+    expect(wasm.proxy).toBe(true);
+    expect(wasm.numThreads).toBe(1);
     expect(created).toHaveLength(1);
+  });
+
+  it("keeps proxy mode on and raises threads only under cross-origin isolation", () => {
+    expect(onnxWasmConfig(false)).toEqual({ proxy: true, numThreads: 1 });
+    expect(onnxWasmConfig(true)).toEqual({ proxy: true, numThreads: 4 });
+  });
+
+  it("reads crossOriginIsolated from the page when configuring ONNX", async () => {
+    installWeb();
+    const previous = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "crossOriginIsolated",
+    );
+    defineGlobal("crossOriginIsolated", true);
+    try {
+      const env: Record<string, unknown> = {
+        backends: { onnx: { wasm: {} } },
+      };
+      defineGlobal("transformers", {
+        env,
+        pipeline: jest.fn(async () => async () => ({ text: "你好" })),
+      });
+      const adapter = createWebWhisperAdapter();
+
+      await adapter.start(
+        startOptions({
+          onFinal: () => undefined,
+          onError: () => undefined,
+        }),
+      );
+
+      const wasm = (
+        env.backends as {
+          onnx: { wasm: { proxy: boolean; numThreads: number } };
+        }
+      ).onnx.wasm;
+      expect(wasm.proxy).toBe(true);
+      expect(wasm.numThreads).toBe(4);
+    } finally {
+      if (previous === undefined) {
+        delete (globalThis as unknown as Record<string, unknown>)
+          .crossOriginIsolated;
+      } else {
+        Object.defineProperty(globalThis, "crossOriginIsolated", previous);
+      }
+    }
   });
 
   it("fails fast with the tried-URL message when there is no document", async () => {
