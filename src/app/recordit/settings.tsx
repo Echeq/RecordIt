@@ -13,13 +13,17 @@ import {
 
 import {
   DEFAULT_AI_SETTINGS,
+  SETTINGS_TOKEN_HINT,
+  SETTINGS_TOKEN_REQUIRED_MESSAGE,
   clearAiSettings,
   fetchSettingsStatus,
+  getSettingsToken,
   loadAiSettings,
   loadLocalModelChoice,
   providerPresets,
   saveAiSettings,
   saveLocalModelChoice,
+  setSettingsToken,
   syncAiSettingsToProxy,
   type AiProviderSetting,
   type AiSettings,
@@ -134,6 +138,14 @@ const LOCAL_MODEL_TABS: readonly {
 const LOCAL_MODEL_NOTE =
   "Applies to the next recording. Stored on this device.";
 
+/** Two-line hint under the Admin token field. */
+const ADMIN_TOKEN_HINT = `Required to change the key. Find it in the proxy logs:\n${SETTINGS_TOKEN_HINT}`;
+
+/** Appends the "where to find it" hint to a locked-state message. */
+function lockedFeedback(error: string): string {
+  return `${error} ${SETTINGS_TOKEN_HINT}`;
+}
+
 interface AiFieldProps {
   readonly label: string;
   readonly value: string;
@@ -193,6 +205,9 @@ export default function RecordItSettingsScreen() {
   );
   const [localModel, setLocalModel] = useState<LocalModelChoice>(() =>
     loadLocalModelChoice(),
+  );
+  const [adminToken, setAdminToken] = useState<string>(() =>
+    getSettingsToken(),
   );
   const [proxyStatus, setProxyStatus] = useState<AiSettingsStatus | null>(null);
   const [aiChecking, setAiChecking] = useState(true);
@@ -312,6 +327,13 @@ export default function RecordItSettingsScreen() {
       setAiError("Enter an API key before saving.");
       return;
     }
+    const token = adminToken.trim() || getSettingsToken();
+    if (token.length === 0) {
+      // Do not fire a request the proxy will reject: ask for the token first.
+      setAiError(SETTINGS_TOKEN_REQUIRED_MESSAGE);
+      return;
+    }
+    setSettingsToken(token);
 
     setAiBusy("save");
     setAiError(null);
@@ -337,19 +359,41 @@ export default function RecordItSettingsScreen() {
       showFeedback("Saved");
       return;
     }
+    if (result.kind === "locked") {
+      setAiError(lockedFeedback(result.error));
+      return;
+    }
     if (result.kind === "skipped") {
-      setAiError("Enter an API key before saving.");
+      setAiError(
+        result.reason === "no_token"
+          ? SETTINGS_TOKEN_REQUIRED_MESSAGE
+          : "Enter an API key before saving.",
+      );
       return;
     }
     setAiError(
       `Saved on this device, but the proxy did not accept it: ${result.error}`,
     );
-  }, [aiBusy, draft, showFeedback, storedAi.apiKey, updateDraft]);
+  }, [
+    adminToken,
+    aiBusy,
+    draft,
+    showFeedback,
+    storedAi.apiKey,
+    updateDraft,
+  ]);
 
   const onClearAi = useCallback(async (): Promise<void> => {
     if (aiBusy !== null) {
       return;
     }
+    const token = adminToken.trim() || getSettingsToken();
+    if (token.length === 0) {
+      setAiError(SETTINGS_TOKEN_REQUIRED_MESSAGE);
+      return;
+    }
+    setSettingsToken(token);
+
     setAiBusy("clear");
     setAiError(null);
     setAiFeedback(null);
@@ -366,12 +410,16 @@ export default function RecordItSettingsScreen() {
 
     if (result.kind === "cleared") {
       showFeedback("Cleared");
+    } else if (result.kind === "locked") {
+      setAiError(lockedFeedback(result.error));
+    } else if (result.kind === "skipped") {
+      setAiError(SETTINGS_TOKEN_REQUIRED_MESSAGE);
     } else {
       setAiError(
         `Cleared on this device, but the proxy did not confirm: ${result.error}`,
       );
     }
-  }, [aiBusy, showFeedback]);
+  }, [adminToken, aiBusy, showFeedback]);
 
   const configured = proxyStatus?.configured === true;
   const statusLabel = aiChecking
@@ -554,6 +602,15 @@ export default function RecordItSettingsScreen() {
                 }
                 testID="ai-transcribe-model"
                 value={draft.transcribeModel}
+              />
+              <AiField
+                hint={ADMIN_TOKEN_HINT}
+                label="Admin token"
+                onChangeText={(value) => setAdminToken(value)}
+                placeholder="From podman logs"
+                secure
+                testID="ai-admin-token"
+                value={adminToken}
               />
 
               <View style={styles.rememberRow}>

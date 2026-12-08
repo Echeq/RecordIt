@@ -6,8 +6,13 @@
  * this proxy through EXPO_PUBLIC_API_BASE_URL.
  */
 
+import { randomInt } from "node:crypto";
+
 /** Shape of the environment the server reads. */
 export type ServerEnv = Record<string, string | undefined>;
+
+/** Where the settings token came from. */
+export type SettingsTokenSource = "env" | "generated";
 
 /** Resolved server configuration. */
 export interface ServerConfig {
@@ -20,6 +25,14 @@ export interface ServerConfig {
   /** True when the deterministic stub provider must be used. */
   readonly stubMode: boolean;
   /**
+   * Admin token that must accompany POST/DELETE /v1/settings. Never returned
+   * over HTTP; a generated token is logged once at startup so the operator can
+   * copy it into Settings → AI API → Admin token.
+   */
+  readonly settingsToken: string;
+  /** Whether `settingsToken` came from SETTINGS_TOKEN or was generated. */
+  readonly settingsTokenSource: SettingsTokenSource;
+  /**
    * Optional directory of an exported Expo web build. When set, the server
    * also serves that export on the same port as the proxy.
    */
@@ -30,6 +43,28 @@ export const DEFAULT_PORT = 8787;
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 export const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
 export const DEFAULT_OPENAI_TRANSCRIBE_MODEL = "whisper-1";
+
+/** Length of a generated settings token. */
+export const SETTINGS_TOKEN_LENGTH = 8;
+
+/**
+ * Alphabet for generated tokens. Digits 2-9 and uppercase letters without
+ * O and I keep the token unambiguous when read from logs.
+ */
+export const SETTINGS_TOKEN_ALPHABET =
+  "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/** Generates a random, unambiguous settings token. */
+export function generateSettingsToken(): string {
+  let token = "";
+  for (let index = 0; index < SETTINGS_TOKEN_LENGTH; index += 1) {
+    token +=
+      SETTINGS_TOKEN_ALPHABET[
+        randomInt(SETTINGS_TOKEN_ALPHABET.length)
+      ];
+  }
+  return token;
+}
 
 function parsePort(raw: string | undefined): number {
   if (raw === undefined || raw.trim().length === 0) {
@@ -68,6 +103,9 @@ export function loadConfig(env: ServerEnv = process.env): ServerConfig {
   const baseUrlRaw = (env.OPENAI_BASE_URL ?? "").trim();
   const modelRaw = (env.OPENAI_MODEL ?? "").trim();
   const transcribeModelRaw = (env.OPENAI_TRANSCRIBE_MODEL ?? "").trim();
+  const settingsTokenRaw = (env.SETTINGS_TOKEN ?? "").trim();
+  const settingsToken =
+    settingsTokenRaw.length > 0 ? settingsTokenRaw : generateSettingsToken();
 
   return {
     port: parsePort(env.PORT),
@@ -82,6 +120,9 @@ export function loadConfig(env: ServerEnv = process.env): ServerConfig {
         ? transcribeModelRaw
         : DEFAULT_OPENAI_TRANSCRIBE_MODEL,
     stubMode: forcedStub || apiKeyRaw.length === 0,
+    settingsToken,
+    settingsTokenSource:
+      settingsTokenRaw.length > 0 ? "env" : "generated",
     webRoot: parseOptionalPath(env.WEB_ROOT),
   };
 }

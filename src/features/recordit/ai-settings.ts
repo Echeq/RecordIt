@@ -88,6 +88,25 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
 /** `localStorage` key used only when `remember` is on. */
 export const AI_SETTINGS_STORAGE_KEY = "recordit-ai-settings";
 
+/**
+ * `sessionStorage` key for the admin token. Session storage keeps the token in
+ * this tab only and drops it when the tab closes, which is all the settings
+ * mutation needs.
+ */
+export const SETTINGS_TOKEN_STORAGE_KEY = "recordit-settings-token";
+
+/** Message the proxy returns for a missing or wrong admin token. */
+export const SETTINGS_LOCKED_MESSAGE =
+  "Settings are locked. Enter the admin token from the proxy logs (Settings → AI API → Admin token).";
+
+/** Where to find the admin token; shown next to a locked-state error. */
+export const SETTINGS_TOKEN_HINT =
+  'Run `podman logs bingyan-host | grep "settings token"` (or set `SETTINGS_TOKEN` when running the container).';
+
+/** Prompt shown when Save/Clear is pressed without an admin token. */
+export const SETTINGS_TOKEN_REQUIRED_MESSAGE =
+  "Enter the admin token before saving or clearing.";
+
 /** Runtime status reported by `GET /v1/settings` (no key is ever returned). */
 export interface AiSettingsStatus {
   readonly configured: boolean;
@@ -102,7 +121,11 @@ export interface AiSettingsStatus {
 /** Result of pushing a stored key to the proxy. */
 export type AiSettingsSyncResult =
   | { readonly kind: "synced"; readonly status: AiSettingsStatus }
-  | { readonly kind: "skipped"; readonly reason: "no_key" }
+  | {
+      readonly kind: "skipped";
+      readonly reason: "no_key" | "no_token";
+    }
+  | { readonly kind: "locked"; readonly error: string }
   | { readonly kind: "failed"; readonly error: string };
 
 /** Result of reading the proxy's runtime status. */
@@ -113,6 +136,8 @@ export type AiSettingsFetchResult =
 /** Result of clearing both the proxy and the local copy. */
 export type AiSettingsClearResult =
   | { readonly kind: "cleared" }
+  | { readonly kind: "skipped"; readonly reason: "no_token" }
+  | { readonly kind: "locked"; readonly error: string }
   | { readonly kind: "failed"; readonly error: string };
 
 interface StorageLike {
@@ -159,6 +184,84 @@ function resolveStorage(): StorageLike | null {
     // Same guard for the `window` indirection.
   }
   return null;
+}
+
+function resolveSessionStorage(): StorageLike | null {
+  try {
+    const direct = (globalThis as { sessionStorage?: StorageLike })
+      .sessionStorage;
+    if (direct !== undefined && direct !== null) {
+      return direct;
+    }
+  } catch {
+    // Accessing `sessionStorage` can throw in private or sandboxed contexts.
+  }
+  try {
+    const globalWindow = (
+      globalThis as { window?: { sessionStorage?: StorageLike } }
+    ).window;
+    if (globalWindow?.sessionStorage !== undefined) {
+      return globalWindow.sessionStorage;
+    }
+  } catch {
+    // Same guard for the `window` indirection.
+  }
+  return null;
+}
+
+/**
+ * The admin token, mirrored in memory so native and Jest can use it without
+ * session storage. It is never written to `localStorage`.
+ */
+let memoryToken = "";
+
+/** Reads the admin token from session storage, falling back to memory. */
+export function getSettingsToken(): string {
+  const store = resolveSessionStorage();
+  if (store !== null) {
+    try {
+      const raw = store.getItem(SETTINGS_TOKEN_STORAGE_KEY);
+      if (raw !== null) {
+        memoryToken = raw.trim();
+        return memoryToken;
+      }
+    } catch {
+      // Unreadable storage falls back to the in-memory token.
+    }
+  }
+  return memoryToken;
+}
+
+/** Stores the admin token in session storage (and memory). */
+export function setSettingsToken(token: string): string {
+  const value = token.trim();
+  memoryToken = value;
+  const store = resolveSessionStorage();
+  if (store !== null) {
+    try {
+      if (value.length > 0) {
+        store.setItem(SETTINGS_TOKEN_STORAGE_KEY, value);
+      } else {
+        store.removeItem(SETTINGS_TOKEN_STORAGE_KEY);
+      }
+    } catch {
+      // In-memory persistence is enough for this tab.
+    }
+  }
+  return value;
+}
+
+/** Forgets the admin token in both session storage and memory. */
+export function clearSettingsToken(): void {
+  memoryToken = "";
+  const store = resolveSessionStorage();
+  if (store !== null) {
+    try {
+      store.removeItem(SETTINGS_TOKEN_STORAGE_KEY);
+    } catch {
+      // Nothing else can be done without storage.
+    }
+  }
 }
 
 function resolveFetch(): FetchLike | null {
@@ -405,6 +508,12 @@ export async function syncAiSettingsToProxy(): Promise<AiSettingsSyncResult> {
   if (settings.apiKey.length === 0) {
     return { kind: "skipped", reason: "no_key" };
   }
+  const token = getSettingsToken();
+  if (token.length === 0) {
+    // No admin token means no request: the proxy would answer 401 anyway and
+    // app startup must not spam the logs.
+    return { kind: "skipped", reason: "no_token" };
+  }
 
   const doFetch = resolveFetch();
   if (doFetch === null) {
@@ -426,9 +535,15 @@ export async function syncAiSettingsToProxy(): Promise<AiSettingsSyncResult> {
   try {
     const response = await doFetch(settingsEndpoint(), {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        "x-settings-token": token,
+      },
       body: JSON.stringify(body),
     });
+    if (response.status === 401) {
+      return { kind: "locked", error: await httpError(response) };
+    }
     if (!response.ok) {
       return { kind: "failed", error: await httpError(response) };
     }
@@ -462,18 +577,31 @@ export async function fetchSettingsStatus(): Promise<AiSettingsFetchResult> {
  * cannot be pushed again by a later reload.
  */
 export async function clearAiSettings(): Promise<AiSettingsClearResult> {
+  const token = getSettingsToken();
   let result: AiSettingsClearResult;
-  const doFetch = resolveFetch();
-  if (doFetch === null) {
-    result = { kind: "failed", error: "Network requests are not available." };
+  if (token.length === 0) {
+    // Do not fire a DELETE the proxy will reject; the UI asks for the token.
+    result = { kind: "skipped", reason: "no_token" };
   } else {
-    try {
-      const response = await doFetch(settingsEndpoint(), { method: "DELETE" });
-      result = response.ok
-        ? { kind: "cleared" }
-        : { kind: "failed", error: await httpError(response) };
-    } catch (error) {
-      result = { kind: "failed", error: errorMessage(error) };
+    const doFetch = resolveFetch();
+    if (doFetch === null) {
+      result = { kind: "failed", error: "Network requests are not available." };
+    } else {
+      try {
+        const response = await doFetch(settingsEndpoint(), {
+          method: "DELETE",
+          headers: { "x-settings-token": token },
+        });
+        if (response.status === 401) {
+          result = { kind: "locked", error: await httpError(response) };
+        } else if (response.ok) {
+          result = { kind: "cleared" };
+        } else {
+          result = { kind: "failed", error: await httpError(response) };
+        }
+      } catch (error) {
+        result = { kind: "failed", error: errorMessage(error) };
+      }
     }
   }
 

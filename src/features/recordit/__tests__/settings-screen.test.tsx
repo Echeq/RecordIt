@@ -2,6 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals
 import { Platform } from "react-native";
 import { fireEvent, render } from "@testing-library/react-native";
 import SettingsScreen from "@/app/recordit/settings";
+import {
+  SETTINGS_LOCKED_MESSAGE,
+  SETTINGS_TOKEN_HINT,
+  SETTINGS_TOKEN_REQUIRED_MESSAGE,
+  clearSettingsToken,
+  setSettingsToken,
+} from "@/features/recordit/ai-settings";
 
 jest.mock("expo-router", () => ({
   router: {
@@ -32,8 +39,13 @@ const originalStorage = Object.getOwnPropertyDescriptor(
   globalThis,
   "localStorage",
 );
+const originalSessionStorage = Object.getOwnPropertyDescriptor(
+  globalThis,
+  "sessionStorage",
+);
 
 let values: Map<string, string>;
+let sessionValues: Map<string, string>;
 
 const originalOS = Platform.OS;
 
@@ -42,6 +54,8 @@ describe("RecordIt settings screen", () => {
     // The local-model card is web-only; jest-expo defaults to a native OS.
     (Platform as { OS: string }).OS = "web";
     values = createStorage();
+    sessionValues = createStorage();
+    clearSettingsToken();
     Object.defineProperty(globalThis, "localStorage", {
       configurable: true,
       writable: true,
@@ -52,6 +66,19 @@ describe("RecordIt settings screen", () => {
         },
         removeItem: (key: string) => {
           values.delete(key);
+        },
+      },
+    });
+    Object.defineProperty(globalThis, "sessionStorage", {
+      configurable: true,
+      writable: true,
+      value: {
+        getItem: (key: string) => sessionValues.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          sessionValues.set(key, value);
+        },
+        removeItem: (key: string) => {
+          sessionValues.delete(key);
         },
       },
     });
@@ -67,11 +94,21 @@ describe("RecordIt settings screen", () => {
 
   afterEach(() => {
     (Platform as { OS: string }).OS = originalOS;
+    clearSettingsToken();
     (globalThis as { fetch?: unknown }).fetch = originalFetch;
     if (originalStorage !== undefined) {
       Object.defineProperty(globalThis, "localStorage", originalStorage);
     } else {
       Reflect.deleteProperty(globalThis, "localStorage");
+    }
+    if (originalSessionStorage !== undefined) {
+      Object.defineProperty(
+        globalThis,
+        "sessionStorage",
+        originalSessionStorage,
+      );
+    } else {
+      Reflect.deleteProperty(globalThis, "sessionStorage");
     }
   });
 
@@ -152,5 +189,85 @@ describe("RecordIt settings screen", () => {
     expect(view.getByTestId("ai-section")).toBeTruthy();
     expect(view.getByText("Configured")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders a secure Admin token field with the podman hint", async () => {
+    const view = await render(<SettingsScreen />);
+
+    await fireEvent.press(view.getByTestId("processing-cloud"));
+
+    const field = view.getByTestId("ai-admin-token");
+    expect(field.props.placeholder).toBe("From podman logs");
+    expect(field.props.secureTextEntry).toBe(true);
+    expect(view.getByText(/podman logs bingyan-host/)).toBeTruthy();
+  });
+
+  it("blocks Save and prompts for the admin token when none is stored", async () => {
+    const fetchMock = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ configured: false }),
+    }));
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("processing-cloud"));
+    await fireEvent.changeText(view.getByTestId("ai-api-key"), "sk-test");
+
+    await fireEvent.press(view.getByTestId("ai-save"));
+
+    expect(await view.findByText(SETTINGS_TOKEN_REQUIRED_MESSAGE)).toBeTruthy();
+    // Only the mount-time status GET ran; Save did not fire a locked POST.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the locked message and podman hint when POST returns 401", async () => {
+    setSettingsToken("TEST2345");
+    const fetchMock = jest.fn(
+      async (
+        _input: string,
+        init?: {
+          readonly method?: string;
+          readonly headers?: Record<string, string>;
+        },
+      ) => {
+        if (init?.method === "POST") {
+          return {
+            ok: false,
+            status: 401,
+            json: async () => ({
+              error: {
+                code: "settings_locked",
+                message: SETTINGS_LOCKED_MESSAGE,
+              },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ configured: false }),
+        };
+      },
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("processing-cloud"));
+    await fireEvent.changeText(view.getByTestId("ai-api-key"), "sk-test");
+
+    await fireEvent.press(view.getByTestId("ai-save"));
+
+    expect(
+      await view.findByText(
+        `${SETTINGS_LOCKED_MESSAGE} ${SETTINGS_TOKEN_HINT}`,
+      ),
+    ).toBeTruthy();
+    const postCall = fetchMock.mock.calls.find(
+      ([, init]) => init?.method === "POST",
+    );
+    expect(postCall?.[1]?.headers).toMatchObject({
+      "x-settings-token": "TEST2345",
+    });
   });
 });

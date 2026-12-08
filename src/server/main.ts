@@ -31,6 +31,10 @@ import { serveStatic } from "./static";
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
+/** Message returned when POST/DELETE /v1/settings lacks a valid token. */
+export const SETTINGS_LOCKED_MESSAGE =
+  "Settings are locked. Enter the admin token from the proxy logs (Settings → AI API → Admin token).";
+
 type BodyRead =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly error: ApiError };
@@ -57,7 +61,7 @@ function setCors(res: ServerResponse): void {
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
   res.setHeader(
     "Access-Control-Allow-Headers",
-    "content-type, x-language, x-consent",
+    "content-type, x-language, x-consent, x-settings-token",
   );
   res.setHeader("Access-Control-Max-Age", "86400");
 }
@@ -214,10 +218,27 @@ function headerValue(value: string | string[] | undefined): string {
   return value ?? "";
 }
 
+function isSettingsAuthorized(
+  req: IncomingMessage,
+  settingsToken: string,
+): boolean {
+  const provided = headerValue(req.headers["x-settings-token"]).trim();
+  return provided.length > 0 && provided === settingsToken;
+}
+
+function sendSettingsLocked(res: ServerResponse): void {
+  sendJson(
+    res,
+    401,
+    errorBody("settings_locked", SETTINGS_LOCKED_MESSAGE),
+  );
+}
+
 async function route(
   req: IncomingMessage,
   res: ServerResponse,
   deps: HandlerDeps,
+  settingsToken: string,
 ): Promise<void> {
   setCors(res);
 
@@ -257,6 +278,13 @@ async function route(
     if (req.method === "GET") {
       sendJson(res, 200, deps.credentials.publicView());
       return;
+    }
+
+    if (req.method === "DELETE" || req.method === "POST") {
+      if (!isSettingsAuthorized(req, settingsToken)) {
+        sendSettingsLocked(res);
+        return;
+      }
     }
 
     if (req.method === "DELETE") {
@@ -383,7 +411,7 @@ export function createBingyanServer(config: ServerConfig): Server {
   };
 
   return createServer((req, res) => {
-    void route(req, res, deps).catch(() => {
+    void route(req, res, deps, config.settingsToken).catch(() => {
       if (!res.headersSent) {
         sendJson(
           res,
@@ -401,6 +429,15 @@ if (require.main === module) {
   const config = loadConfig();
   const mode: ServerMode = config.stubMode ? "stub" : "live";
   const server = createBingyanServer(config);
+
+  // Log the admin token exactly once. A generated token is the only way to
+  // unlock Settings → AI API after a restart; an env-provided token is never
+  // echoed (the operator already has it).
+  if (config.settingsTokenSource === "generated") {
+    console.log(`[server] settings token: ${config.settingsToken}`);
+  } else {
+    console.log("[server] SETTINGS_TOKEN is set");
+  }
 
   server.on("error", (error: Error) => {
     // Message only: never log request payloads or secrets.

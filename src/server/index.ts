@@ -10,9 +10,13 @@ export {
   DEFAULT_OPENAI_MODEL,
   DEFAULT_OPENAI_TRANSCRIBE_MODEL,
   DEFAULT_PORT,
+  SETTINGS_TOKEN_ALPHABET,
+  SETTINGS_TOKEN_LENGTH,
+  generateSettingsToken,
   loadConfig,
   type ServerConfig,
   type ServerEnv,
+  type SettingsTokenSource,
 } from "./config";
 export {
   createCredentialStore,

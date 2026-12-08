@@ -31,9 +31,12 @@ storage.
 | `OPENAI_MODEL` | `gpt-4o-mini` | Chat completion model. |
 | `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Speech-to-text model used by `POST /v1/transcribe`. |
 | `STUB_MODE` | `false` | `true` forces the deterministic offline stub. Without a key the stub turns on automatically. |
+| `SETTINGS_TOKEN` | generated | Admin token required by `POST`/`DELETE /v1/settings`. When unset, an 8-character token is generated and logged once at startup; when set, the value is used and never logged. |
 
 Keys live only in the server process environment. Nothing logs key values or
-transcript text.
+transcript text. The generated settings token is the one exception: it is
+printed once at startup so the operator can enter it in Settings → AI API →
+Admin token.
 
 ## Modes
 
@@ -148,6 +151,27 @@ provider only when `x-consent: true` is present.
 optional off-topic notes and provenance. Every citation references a real
 input segment id.
 
+### `GET|POST|DELETE /v1/settings`
+
+Runtime provider credentials. `GET` is public and returns only the status
+projection (`configured`, `baseUrl`, `chatModel`, `transcribeModel`,
+`provider`, `source`) — never the key.
+
+`POST` and `DELETE` change credentials and require the admin token:
+
+| Header | Required | Value |
+| --- | --- | --- |
+| `x-settings-token` | yes for POST/DELETE | `SETTINGS_TOKEN`, or the token generated at startup |
+
+- The proxy logs a generated token once: `[server] settings token: XXXX`.
+  Read it with `podman logs bingyan-host | grep "settings token"` and enter it
+  in Settings → AI API → Admin token.
+- When `SETTINGS_TOKEN` is set, the proxy logs `[server] SETTINGS_TOKEN is set`
+  and never echoes the value.
+- Missing or wrong token returns `401 settings_locked`. The token is never
+  included in a response body.
+- CORS allows the `x-settings-token` request header.
+
 ## Errors
 
 Errors use one envelope:
@@ -162,6 +186,7 @@ Errors use one envelope:
 | 400 | `invalid_json` | Body is not valid JSON. |
 | 400 | `audio_not_allowed` | Body contained an `audio` or `pcm` field. |
 | 403 | `consent_required` | The required consent flag is not `true`. |
+| 401 | `settings_locked` | `POST`/`DELETE /v1/settings` was called without a valid `x-settings-token`. |
 | 404 | `not_found` | Unknown path. |
 | 405 | `method_not_allowed` | Wrong verb for a known path. |
 | 413 | `payload_too_large` | JSON body exceeds 2 MB, or transcribe audio exceeds 10 MB. |
@@ -179,9 +204,18 @@ The suite is in-process: no sockets, no network, no real keys. It covers
 consent rejection, malformed bodies, audio rejection, stub determinism and a
 fake live provider returning invalid JSON (typed `502`, no crash). The
 transcription tests cover consent, language/MIME/empty/oversize rejection,
-the `503` no-key path and a fake provider returning text.
+the `503` no-key path and a fake provider returning text. The settings-token
+tests start the real HTTP transport on a loopback port and cover the public
+`GET`, CORS, 401 for a missing or wrong token, 200 with the token, and token
+absence from every response body.
 
 ## Security notes
+
+- `POST`/`DELETE /v1/settings` are locked behind `SETTINGS_TOKEN`, so exposing
+  the proxy through a tunnel no longer lets a visitor change or clear the
+  provider key. `GET /v1/settings` stays public because it never returns the
+  key. Treat the token like a password; it is only printed in the container
+  logs.
 
 - The app must only ever receive `EXPO_PUBLIC_API_BASE_URL`. Any
   `EXPO_PUBLIC_*` value is embedded in the client bundle, so never put a

@@ -34,6 +34,14 @@ function installStorage(storage: StorageLike): void {
   });
 }
 
+function installSessionStorage(storage: StorageLike): void {
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: storage,
+    writable: true,
+  });
+}
+
 function freshAi(): AiModule {
   jest.resetModules();
   return jest.requireActual("@/features/recordit/ai-settings") as AiModule;
@@ -56,9 +64,14 @@ interface FetchCallInit {
 const originalFetch = globalThis.fetch;
 const originalEnv = process.env.EXPO_PUBLIC_API_BASE_URL;
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+const originalSessionStorage = Object.getOwnPropertyDescriptor(
+  globalThis,
+  "sessionStorage",
+);
 
 beforeEach(() => {
   installStorage(createStorage());
+  installSessionStorage(createStorage());
   (globalThis as { fetch?: unknown }).fetch = originalFetch;
 });
 
@@ -73,6 +86,11 @@ afterEach(() => {
     Object.defineProperty(globalThis, "localStorage", originalStorage);
   } else {
     Reflect.deleteProperty(globalThis, "localStorage");
+  }
+  if (originalSessionStorage !== undefined) {
+    Object.defineProperty(globalThis, "sessionStorage", originalSessionStorage);
+  } else {
+    Reflect.deleteProperty(globalThis, "sessionStorage");
   }
 });
 
@@ -241,6 +259,7 @@ describe("recordit AI settings", () => {
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
+    ai.setSettingsToken("TEST2345");
 
     const result = await ai.syncAiSettingsToProxy();
 
@@ -250,7 +269,10 @@ describe("recordit AI settings", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://proxy.test/v1/settings");
     expect(init?.method).toBe("POST");
-    expect(init?.headers).toEqual({ "content-type": "application/json" });
+    expect(init?.headers).toEqual({
+      "content-type": "application/json",
+      "x-settings-token": "TEST2345",
+    });
     expect(JSON.parse(init?.body ?? "{}")).toEqual({
       apiKey: "sk-test",
       baseUrl: "https://api.example.test/v1",
@@ -292,6 +314,7 @@ describe("recordit AI settings", () => {
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
+    ai.setSettingsToken("TEST2345");
 
     const result = await ai.syncAiSettingsToProxy();
 
@@ -330,6 +353,7 @@ describe("recordit AI settings", () => {
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
+    ai.setSettingsToken("TEST2345");
 
     const result = await ai.syncAiSettingsToProxy();
 
@@ -360,6 +384,7 @@ describe("recordit AI settings", () => {
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
+    ai.setSettingsToken("TEST2345");
 
     const result = await ai.clearAiSettings();
 
@@ -368,6 +393,7 @@ describe("recordit AI settings", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/v1/settings");
     expect(init?.method).toBe("DELETE");
+    expect(init?.headers).toEqual({ "x-settings-token": "TEST2345" });
     expect(storage.removeItem).toHaveBeenCalledWith(STORAGE_KEY);
     expect(storage.getItem(STORAGE_KEY)).toBeNull();
 
@@ -388,6 +414,119 @@ describe("recordit AI settings", () => {
 
     expect(result).toEqual({ kind: "skipped", reason: "no_key" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("stores the admin token in sessionStorage, not localStorage", () => {
+    const session = createStorage();
+    const storage = createStorage();
+    installSessionStorage(session);
+    installStorage(storage);
+    const ai = freshAi();
+
+    expect(ai.getSettingsToken()).toBe("");
+    ai.setSettingsToken("  TEST2345  ");
+
+    expect(session.setItem).toHaveBeenCalledWith(
+      "recordit-settings-token",
+      "TEST2345",
+    );
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(freshAi().getSettingsToken()).toBe("TEST2345");
+
+    ai.clearSettingsToken();
+    expect(session.removeItem).toHaveBeenCalledWith("recordit-settings-token");
+    expect(freshAi().getSettingsToken()).toBe("");
+  });
+
+  it("skips the proxy push when no admin token is stored", async () => {
+    installStorage(
+      createStorage(
+        JSON.stringify({
+          apiKey: "sk-test",
+          baseUrl: "https://api.openai.com/v1",
+          chatModel: "gpt-4o-mini",
+          transcribeModel: "whisper-1",
+          remember: true,
+        }),
+      ),
+    );
+    const fetchMock = jest.fn(
+      async (_input: string, _init?: FetchCallInit) =>
+        jsonResponse({ configured: false }),
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+    const ai = freshAi();
+
+    const result = await ai.syncAiSettingsToProxy();
+
+    expect(result).toEqual({ kind: "skipped", reason: "no_token" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("maps a 401 to a typed locked result with the admin header", async () => {
+    installStorage(
+      createStorage(
+        JSON.stringify({
+          apiKey: "sk-test",
+          baseUrl: "https://api.openai.com/v1",
+          chatModel: "gpt-4o-mini",
+          transcribeModel: "whisper-1",
+          remember: true,
+        }),
+      ),
+    );
+    const fetchMock = jest.fn(
+      async (_input: string, _init?: FetchCallInit) =>
+        jsonResponse(
+          {
+            error: {
+              code: "settings_locked",
+              message: "Settings are locked. Enter the admin token from the proxy logs (Settings → AI API → Admin token).",
+            },
+          },
+          401,
+        ),
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+    const ai = freshAi();
+    ai.setSettingsToken("TEST2345");
+
+    const result = await ai.syncAiSettingsToProxy();
+
+    expect(result).toEqual({
+      kind: "locked",
+      error:
+        "Settings are locked. Enter the admin token from the proxy logs (Settings → AI API → Admin token).",
+    });
+    expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({
+      "x-settings-token": "TEST2345",
+    });
+  });
+
+  it("does not fire DELETE without an admin token and still clears locally", async () => {
+    const storage = createStorage(
+      JSON.stringify({
+        apiKey: "sk-test",
+        baseUrl: "https://api.openai.com/v1",
+        chatModel: "gpt-4o-mini",
+        transcribeModel: "whisper-1",
+        remember: true,
+      }),
+    );
+    installStorage(storage);
+    const fetchMock = jest.fn(
+      async (_input: string, _init?: FetchCallInit) =>
+        jsonResponse({ configured: false }),
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+    const ai = freshAi();
+
+    const result = await ai.clearAiSettings();
+
+    expect(result).toEqual({ kind: "skipped", reason: "no_token" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(storage.removeItem).toHaveBeenCalledWith(STORAGE_KEY);
+    expect(storage.getItem(STORAGE_KEY)).toBeNull();
   });
 
   it("keeps the key in memory only when remember is off", () => {
@@ -498,6 +637,7 @@ describe("recordit local model choice", () => {
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
+    ai.setSettingsToken("TEST2345");
 
     const result = await ai.syncAiSettingsToProxy();
 

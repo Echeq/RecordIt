@@ -27,7 +27,8 @@ review artifact, not a substitute for the mobile app.
   WebM/Opus segment is posted to the companion proxy for server-side
   transcription. No mock replay or browser Web Speech API is wired into the
   container build.
-- `WEB_ROOT=/app/web`, `PORT=8080`, `STUB_MODE=true`, `NODE_ENV=production`.
+- `WEB_ROOT=/app/web`, `PORT=8080`, `STUB_MODE=true`, `NODE_ENV=production`;
+  `SETTINGS_TOKEN` is optional and generated at startup when unset.
 
 ## Microphone needs HTTPS or localhost
 
@@ -87,6 +88,16 @@ posts to the proxy's `POST /v1/settings`, so no `-e OPENAI_API_KEY` is needed
 and the key is never returned to the client. **Clear** deletes it with
 `DELETE /v1/settings`.
 
+Changing the key requires the **Admin token** field in the same section. The
+token lives in this tab's `sessionStorage` only (never `localStorage`) and is
+sent as `x-settings-token`. `GET /v1/settings` stays public because it only
+returns the status projection, never the key. Without a valid token,
+`POST`/`DELETE /v1/settings` return:
+
+```json
+{"error":{"code":"settings_locked","message":"Settings are locked. Enter the admin token from the proxy logs (Settings → AI API → Admin token)."}}
+```
+
 - The container keeps the key **in memory only**, so restarting it clears the
   key. Reload the page after a restart to push a remembered key again.
 - **Remember on this device** is optional and stores the key in this browser's
@@ -107,6 +118,64 @@ podman run -d --name bingyan-host -p 8080:8080 \
 
 Keep a key passed this way in the server process only; never bake it into the
 image or expose it as an `EXPO_PUBLIC_*` variable.
+
+## Settings admin token
+
+Credential-changing calls are locked behind an admin token:
+
+| Method | Path | Auth |
+| --- | --- | --- |
+| `GET` | `/v1/settings` | public (status only, never the key) |
+| `POST` | `/v1/settings` | `x-settings-token: <token>` required |
+| `DELETE` | `/v1/settings` | `x-settings-token: <token>` required |
+
+`SETTINGS_TOKEN` is optional. When it is unset, the proxy generates an
+8-character alphanumeric token at startup and logs it **once**:
+
+```text
+[server] settings token: 7KQ9M2XA
+```
+
+Read it from the running container and paste it into **Settings → AI API →
+Admin token** (the field is secure and stored in that tab's `sessionStorage`):
+
+```sh
+podman logs bingyan-host | grep "settings token"
+```
+
+When `SETTINGS_TOKEN` is set, the log contains `[server] SETTINGS_TOKEN is set`
+instead and the token is never echoed. Enter the same value in the Admin token
+field.
+
+```sh
+podman run -d --name bingyan-host -p 8080:8080 \
+  -e SETTINGS_TOKEN="$SETTINGS_TOKEN" \
+  bingyan-recordit:distroless
+```
+
+Without the header (or with a wrong one) `POST`/`DELETE` return **401** with
+code `settings_locked`; `GET` remains open so the UI can show status:
+
+```sh
+curl -s -o /dev/null -w "%{http_code}\n" -X POST \
+  -H "content-type: application/json" -d '{"provider":"openai"}' \
+  http://localhost:8080/v1/settings
+# 401
+
+curl -s -o /dev/null -w "%{http_code}\n" -X POST \
+  -H "content-type: application/json" -H "x-settings-token: 7KQ9M2XA" \
+  -d '{"apiKey":"sk-...","provider":"openai"}' \
+  http://localhost:8080/v1/settings
+# 200
+```
+
+CORS allows `x-settings-token`, so the browser Settings screen can send it.
+
+**Security note:** exposing the demo through an HTTPS tunnel no longer lets
+anyone change the provider key. Translation, study packs, transcription and the
+public settings status still work over the tunnel, but a visitor without the
+admin token cannot overwrite or clear the key. Treat the token like a password;
+it is only printed in the container logs.
 
 ## Provider matrix (mode × provider)
 
