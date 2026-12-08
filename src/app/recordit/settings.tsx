@@ -57,7 +57,7 @@ const MODE_OPTIONS: readonly ModeOption[] = [
     title: "On-device (phone power)",
     body: "Speech recognition and translation run on this phone. Best privacy.",
     webBody:
-      "Browser speech recognition. No API key. On Chromium/Linux the browser speech service may be unavailable.",
+      "Runs Whisper in your browser. First use downloads a ~40-100 MB model; audio never leaves this device.",
   },
   {
     id: "cloud",

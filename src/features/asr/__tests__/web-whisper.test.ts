@@ -1,0 +1,733 @@
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
+
+import type { RawSegment } from "../types";
+import {
+  CDN_LOAD_FAILURE_MESSAGE,
+  DEFAULT_TRANSFORMERS_CDN,
+  DEFAULT_WEB_WHISPER_MODEL,
+  appendSegmentBuffer,
+  createWebWhisperAdapter,
+  decimateChunk,
+  detectWhisperDevice,
+  downsampleTo16k,
+  whisperLanguage,
+} from "../web-whisper";
+
+interface FakeTrack {
+  stopped: boolean;
+  stop(): void;
+}
+
+interface FakeStream {
+  getTracks(): FakeTrack[];
+}
+
+class FakeAudioContext {
+  static instances: FakeAudioContext[] = [];
+
+  sampleRate = 48_000;
+  readonly destination = { name: "destination" };
+  readonly addModule = jest.fn<() => Promise<void>>(async () => undefined);
+  readonly resume = jest.fn<() => Promise<void>>(async () => undefined);
+  readonly close = jest.fn<() => Promise<void>>(async () => undefined);
+  readonly sourceConnect = jest.fn();
+  readonly sourceDisconnect = jest.fn();
+  readonly gainConnect = jest.fn();
+  readonly gainDisconnect = jest.fn();
+
+  constructor() {
+    FakeAudioContext.instances.push(this);
+  }
+
+  get audioWorklet(): { addModule(url: string): Promise<void> } {
+    return { addModule: this.addModule };
+  }
+
+  createMediaStreamSource(): {
+    connect(node: unknown): void;
+    disconnect(): void;
+  } {
+    return { connect: this.sourceConnect, disconnect: this.sourceDisconnect };
+  }
+
+  createGain(): {
+    gain: { value: number };
+    connect(node: unknown): void;
+    disconnect(): void;
+  } {
+    return {
+      gain: { value: 1 },
+      connect: this.gainConnect,
+      disconnect: this.gainDisconnect,
+    };
+  }
+}
+
+class FakeAudioWorkletNode {
+  static instances: FakeAudioWorkletNode[] = [];
+
+  readonly port: {
+    onmessage: ((event: { readonly data?: unknown }) => void) | null;
+  } = { onmessage: null };
+  readonly connect = jest.fn();
+  readonly disconnect = jest.fn();
+
+  constructor(_context: unknown, readonly name: string) {
+    FakeAudioWorkletNode.instances.push(this);
+  }
+}
+
+class FakeBlob {
+  readonly parts: unknown[];
+  readonly type: string;
+
+  constructor(parts: unknown[], options?: { type?: string }) {
+    this.parts = parts;
+    this.type = options?.type ?? "";
+  }
+}
+
+const fakeUrl = {
+  created: [] as string[],
+  revoked: [] as string[],
+  createObjectURL(blob: unknown): string {
+    void blob;
+    const url = `blob:fake-${fakeUrl.created.length}`;
+    fakeUrl.created.push(url);
+    return url;
+  },
+  revokeObjectURL(url: string): void {
+    fakeUrl.revoked.push(url);
+  },
+};
+
+interface FakeScript {
+  type?: string;
+  textContent?: string;
+}
+
+const fakeDocument = {
+  scripts: [] as FakeScript[],
+  head: {
+    appendChild(node: unknown): unknown {
+      fakeDocument.scripts.push(node as FakeScript);
+      return node;
+    },
+  },
+  createElement(tag: string): FakeScript {
+    if (tag !== "script") {
+      throw new Error(`unexpected tag: ${tag}`);
+    }
+    return { type: undefined, textContent: "" };
+  },
+};
+
+const captured = {
+  window: Object.getOwnPropertyDescriptor(globalThis, "window"),
+  navigator: Object.getOwnPropertyDescriptor(globalThis, "navigator"),
+  document: Object.getOwnPropertyDescriptor(globalThis, "document"),
+  transformers: Object.getOwnPropertyDescriptor(globalThis, "transformers"),
+  AudioContext: Object.getOwnPropertyDescriptor(globalThis, "AudioContext"),
+  AudioWorkletNode: Object.getOwnPropertyDescriptor(
+    globalThis,
+    "AudioWorkletNode",
+  ),
+  Blob: Object.getOwnPropertyDescriptor(globalThis, "Blob"),
+  URL: Object.getOwnPropertyDescriptor(globalThis, "URL"),
+};
+
+function defineGlobal(name: string, value: unknown): void {
+  Object.defineProperty(globalThis, name, {
+    value,
+    configurable: true,
+    writable: true,
+  });
+}
+
+function restoreGlobal(
+  name: string,
+  descriptor: PropertyDescriptor | undefined,
+): void {
+  if (descriptor !== undefined) {
+    Object.defineProperty(globalThis, name, descriptor);
+  } else {
+    delete (globalThis as unknown as Record<string, unknown>)[name];
+  }
+}
+
+function fakeTrack(): FakeTrack {
+  return {
+    stopped: false,
+    stop() {
+      this.stopped = true;
+    },
+  };
+}
+
+function installWeb(options: { secure?: boolean; gpu?: boolean } = {}): {
+  tracks: FakeTrack[];
+} {
+  const tracks: FakeTrack[] = [];
+  const stream: FakeStream = { getTracks: () => tracks };
+  defineGlobal("window", { isSecureContext: options.secure ?? true });
+  defineGlobal("navigator", {
+    mediaDevices: {
+      async getUserMedia() {
+        const track = fakeTrack();
+        tracks.push(track);
+        return stream;
+      },
+    },
+    ...(options.gpu ? { gpu: {} } : {}),
+  });
+  defineGlobal("document", fakeDocument);
+  defineGlobal("Blob", FakeBlob);
+  defineGlobal("URL", fakeUrl);
+  defineGlobal("AudioContext", FakeAudioContext);
+  defineGlobal("AudioWorkletNode", FakeAudioWorkletNode);
+  return { tracks };
+}
+
+interface InstalledTransformers {
+  created: {
+    readonly task: string;
+    readonly modelId: string;
+    readonly options?: unknown;
+  }[];
+  transcribed: {
+    readonly audio: Float32Array;
+    readonly options?: unknown;
+  }[];
+}
+
+function installTransformers(
+  respond: (audio: Float32Array) => unknown = () => ({ text: "你好世界" }),
+): InstalledTransformers {
+  const created: InstalledTransformers["created"] = [];
+  const transcribed: InstalledTransformers["transcribed"] = [];
+  const pipeline = jest.fn(
+    async (audio: Float32Array, options?: unknown): Promise<unknown> => {
+      transcribed.push({ audio, options });
+      return respond(audio);
+    },
+  );
+  defineGlobal("transformers", {
+    pipeline: jest.fn(
+      async (
+        task: string,
+        modelId: string,
+        options?: unknown,
+      ): Promise<unknown> => {
+        created.push({ task, modelId, options });
+        return pipeline;
+      },
+    ),
+  });
+  return { created, transcribed };
+}
+
+function startOptions(overrides: {
+  language?: "zh" | "en";
+  onFinal: (segment: RawSegment) => void;
+  onError: (error: Error) => void;
+}) {
+  return {
+    sessionId: "session-web-whisper",
+    language: overrides.language ?? "zh",
+    onPartial: () => undefined,
+    onFinal: overrides.onFinal,
+    onError: overrides.onError,
+  };
+}
+
+/** Flushes the adapter's serial inference queue. */
+async function drainQueue(): Promise<void> {
+  for (let index = 0; index < 20; index += 1) {
+    await Promise.resolve();
+  }
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
+
+function samplesOf(length: number, value = 0.25): Float32Array {
+  const samples = new Float32Array(length);
+  samples[0] = value;
+  return samples;
+}
+
+beforeEach(() => {
+  FakeAudioContext.instances = [];
+  FakeAudioWorkletNode.instances = [];
+  fakeDocument.scripts = [];
+  fakeUrl.created = [];
+  fakeUrl.revoked = [];
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+  restoreGlobal("window", captured.window);
+  restoreGlobal("navigator", captured.navigator);
+  restoreGlobal("document", captured.document);
+  restoreGlobal("transformers", captured.transformers);
+  restoreGlobal("AudioContext", captured.AudioContext);
+  restoreGlobal("AudioWorkletNode", captured.AudioWorkletNode);
+  restoreGlobal("Blob", captured.Blob);
+  restoreGlobal("URL", captured.URL);
+});
+
+describe("downsampleTo16k", () => {
+  it("decimates with the index-floor mapping at 48 kHz", () => {
+    const samples = new Float32Array([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(downsampleTo16k(samples, 48_000)).toEqual(
+      new Float32Array([0, 3, 6]),
+    );
+  });
+
+  it("returns a copy at the target rate and clamps short inputs", () => {
+    const samples = new Float32Array([0.5, 0.25]);
+    const out = downsampleTo16k(samples, 16_000);
+    expect(out).toEqual(samples);
+    expect(out).not.toBe(samples);
+    expect(downsampleTo16k(new Float32Array(2), 48_000)).toEqual(
+      new Float32Array(0),
+    );
+    expect(downsampleTo16k(new Float32Array(0), 44_100)).toEqual(
+      new Float32Array(0),
+    );
+  });
+
+  it("produces exactly 16 kHz worth of samples for 44.1 kHz input", () => {
+    const samples = new Float32Array(44_100);
+    for (let index = 0; index < samples.length; index += 1) {
+      samples[index] = index;
+    }
+    const out = downsampleTo16k(samples, 44_100);
+    expect(out.length).toBe(16_000);
+    expect(out[0]).toBe(0);
+    expect(out[1]).toBe(2);
+  });
+});
+
+describe("decimateChunk", () => {
+  it("holds back unconsumed native samples for cross-chunk continuity", () => {
+    const first = new Float32Array(48_000);
+    for (let index = 0; index < first.length; index += 1) {
+      first[index] = index;
+    }
+    const firstChunk = decimateChunk(first, 48_000);
+    expect(firstChunk.out16k.length).toBe(16_000);
+    expect(firstChunk.out16k[0]).toBe(0);
+    expect(firstChunk.out16k[15_999]).toBe(47_997);
+    expect(Array.from(firstChunk.holdSamples)).toEqual([47_998, 47_999]);
+
+    const second = new Float32Array(48_000);
+    for (let index = 0; index < second.length; index += 1) {
+      second[index] = 48_000 + index;
+    }
+    const joined = new Float32Array(
+      firstChunk.holdSamples.length + second.length,
+    );
+    joined.set(firstChunk.holdSamples, 0);
+    joined.set(second, firstChunk.holdSamples.length);
+    const secondChunk = decimateChunk(joined, 48_000);
+    expect(secondChunk.out16k[0]).toBe(47_998);
+    expect(secondChunk.out16k[1]).toBe(48_001);
+    expect(secondChunk.out16k.length).toBe(16_000);
+  });
+
+  it("passes through at the target rate and keeps too-short chunks whole", () => {
+    const samples = new Float32Array([0.5, 0.75]);
+    const passthrough = decimateChunk(samples, 16_000);
+    expect(passthrough.out16k).toEqual(samples);
+    expect(passthrough.holdSamples).toEqual(new Float32Array(0));
+
+    const short = decimateChunk(new Float32Array(2), 48_000);
+    expect(short.out16k).toEqual(new Float32Array(0));
+    expect(short.holdSamples.length).toBe(2);
+  });
+});
+
+describe("appendSegmentBuffer", () => {
+  it("splits complete segment-sized buffers and keeps the tail", () => {
+    const split = appendSegmentBuffer(null, new Float32Array(35_000), 1000);
+    expect(split.full).toHaveLength(2);
+    expect(split.full[0]?.length).toBe(16_000);
+    expect(split.full[1]?.length).toBe(16_000);
+    expect(split.tail.length).toBe(3_000);
+  });
+
+  it("continues from the tail on the next append", () => {
+    const first = appendSegmentBuffer(null, new Float32Array(35_000), 1000);
+    const second = appendSegmentBuffer(
+      first.tail,
+      new Float32Array(13_000),
+      1000,
+    );
+    expect(second.full).toHaveLength(1);
+    expect(second.full[0]?.length).toBe(16_000);
+    expect(second.tail.length).toBe(0);
+  });
+});
+
+describe("whisperLanguage", () => {
+  it("defaults to zh and maps en", () => {
+    expect(whisperLanguage(undefined)).toBe("zh");
+    expect(whisperLanguage("zh")).toBe("zh");
+    expect(whisperLanguage("en")).toBe("en");
+  });
+});
+
+describe("detectWhisperDevice", () => {
+  it("prefers webgpu when navigator.gpu exists and falls back to wasm", () => {
+    defineGlobal("navigator", { gpu: {} });
+    expect(detectWhisperDevice()).toBe("webgpu");
+    defineGlobal("navigator", {});
+    expect(detectWhisperDevice()).toBe("wasm");
+    defineGlobal("navigator", undefined);
+    expect(detectWhisperDevice()).toBe("wasm");
+  });
+});
+
+describe("web whisper adapter capabilities", () => {
+  it("advertises on-device final-only transcription and ignores push", () => {
+    const adapter = createWebWhisperAdapter();
+    expect(adapter.name).toBe("web-whisper");
+    expect(adapter.source).toBe("on_device");
+    expect(adapter.capabilities()).toMatchObject({
+      interim: false,
+      continuous: true,
+      onDevice: true,
+      language: "zh",
+      languages: ["zh", "en"],
+    });
+    expect(
+      adapter.push({
+        data: new Uint8Array(0),
+        startMs: 0,
+        sampleRate: 16_000,
+        channels: 1,
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe("web whisper adapter", () => {
+  it("reports the HTTPS/localhost message outside a secure context", async () => {
+    installWeb({ secure: false });
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter();
+
+    await adapter.start(
+      startOptions({
+        onFinal: () => undefined,
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.message).toContain("HTTPS or localhost");
+  });
+
+  it("transcribes full buffers with the default model and emits final segments", async () => {
+    installWeb();
+    const transformers = installTransformers();
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        language: "zh",
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    expect(transformers.created).toHaveLength(1);
+    expect(transformers.created[0]).toEqual({
+      task: "automatic-speech-recognition",
+      modelId: DEFAULT_WEB_WHISPER_MODEL,
+      options: { dtype: "q8", device: "wasm" },
+    });
+
+    const node = FakeAudioWorkletNode.instances[0];
+    expect(node?.name).toBe("recordit-pcm-tap");
+    const context = FakeAudioContext.instances[0];
+    expect(context).toBeDefined();
+
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(48_000) });
+    }
+    await drainQueue();
+
+    expect(errors).toHaveLength(0);
+    expect(finals).toHaveLength(1);
+    expect(finals[0]).toMatchObject({
+      text: "你好世界",
+      confidence: 0.85,
+      isFinal: true,
+      startMs: 0,
+      endMs: 5000,
+    });
+    expect(transformers.transcribed[0]?.audio.length).toBe(80_000);
+    expect(transformers.transcribed[0]?.options).toEqual({
+      language: "zh",
+      task: "transcribe",
+      return_timestamps: false,
+    });
+
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(48_000) });
+    }
+    await drainQueue();
+
+    expect(finals).toHaveLength(2);
+    expect(finals[1]!.startMs).toBeGreaterThanOrEqual(finals[0]!.endMs);
+    expect(finals[1]!.endMs).toBeGreaterThan(finals[1]!.startMs);
+    expect(errors).toHaveLength(0);
+  });
+
+  it("maps the en language and honours a model override", async () => {
+    installWeb({ gpu: true });
+    const transformers = installTransformers();
+    const adapter = createWebWhisperAdapter({
+      modelId: "Xenova/whisper-tiny",
+      segmentMs: 5000,
+    });
+
+    await adapter.start(
+      startOptions({
+        language: "en",
+        onFinal: () => undefined,
+        onError: () => undefined,
+      }),
+    );
+
+    expect(transformers.created[0]?.modelId).toBe("Xenova/whisper-tiny");
+    expect(transformers.created[0]?.options).toEqual({
+      dtype: "q8",
+      device: "webgpu",
+    });
+
+    const node = FakeAudioWorkletNode.instances[0];
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(48_000) });
+    }
+    await drainQueue();
+    expect(transformers.transcribed[0]?.options).toEqual({
+      language: "en",
+      task: "transcribe",
+      return_timestamps: false,
+    });
+  });
+
+  it("uses EXPO_PUBLIC_WEB_WHISPER_MODEL when set", async () => {
+    installWeb();
+    const transformers = installTransformers();
+    const previous = process.env.EXPO_PUBLIC_WEB_WHISPER_MODEL;
+    process.env.EXPO_PUBLIC_WEB_WHISPER_MODEL = "Xenova/whisper-small";
+    try {
+      const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+      await adapter.start(
+        startOptions({
+          onFinal: () => undefined,
+          onError: () => undefined,
+        }),
+      );
+      expect(transformers.created[0]?.modelId).toBe("Xenova/whisper-small");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.EXPO_PUBLIC_WEB_WHISPER_MODEL;
+      } else {
+        process.env.EXPO_PUBLIC_WEB_WHISPER_MODEL = previous;
+      }
+    }
+  });
+
+  it("skips empty transcripts and keeps the timestamps monotonic", async () => {
+    installWeb();
+    const transformers = installTransformers(() => ({ text: "   " }));
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    const node = FakeAudioWorkletNode.instances[0];
+    for (let index = 0; index < 10; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(48_000) });
+    }
+    await drainQueue();
+
+    expect(transformers.transcribed).toHaveLength(2);
+    expect(finals).toHaveLength(0);
+    expect(errors).toHaveLength(0);
+  });
+
+  it("turns inference failures into onError events", async () => {
+    installWeb();
+    installTransformers(() => {
+      throw new Error("model exploded");
+    });
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    const node = FakeAudioWorkletNode.instances[0];
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(48_000) });
+    }
+    await drainQueue();
+
+    expect(finals).toHaveLength(0);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.message).toBe("model exploded");
+  });
+
+  it("flushes the partial buffer on stop and tears down the audio graph", async () => {
+    const installed = installWeb();
+    installTransformers(() => ({ text: "尾部" }));
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    const node = FakeAudioWorkletNode.instances[0];
+    const context = FakeAudioContext.instances[0];
+    node?.port.onmessage?.({ data: samplesOf(48_000) });
+    node?.port.onmessage?.({ data: samplesOf(48_000) });
+
+    await adapter.stop();
+    await drainQueue();
+
+    expect(errors).toHaveLength(0);
+    expect(finals).toHaveLength(1);
+    expect(finals[0]).toMatchObject({ text: "尾部", startMs: 0, endMs: 2000 });
+    expect(context?.close).toHaveBeenCalled();
+    expect(node?.disconnect).toHaveBeenCalled();
+    expect(context?.gainDisconnect).toHaveBeenCalled();
+    expect(fakeUrl.revoked).toHaveLength(1);
+    expect(installed.tracks).toHaveLength(1);
+    expect(installed.tracks[0]?.stopped).toBe(true);
+
+    // Messages after stop are ignored.
+    node?.port.onmessage?.({ data: samplesOf(48_000) });
+    await drainQueue();
+    expect(finals).toHaveLength(1);
+  });
+
+  it("drops a partial buffer shorter than 0.5 s on stop", async () => {
+    installWeb();
+    installTransformers();
+    const finals: RawSegment[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: () => undefined,
+      }),
+    );
+
+    const node = FakeAudioWorkletNode.instances[0];
+    // 12 000 native samples -> 4 000 samples at 16 kHz (< 0.5 s).
+    node?.port.onmessage?.({ data: samplesOf(12_000) });
+    await adapter.stop();
+    await drainQueue();
+
+    expect(finals).toHaveLength(0);
+  });
+
+  it("times out with the exact CDN message when the engine never loads", async () => {
+    jest.useFakeTimers();
+    installWeb();
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ loadTimeoutMs: 50 });
+
+    const started = adapter.start(
+      startOptions({
+        onFinal: () => undefined,
+        onError: (error) => errors.push(error),
+      }),
+    );
+    await jest.advanceTimersByTimeAsync(500);
+    await started;
+
+    expect(fakeDocument.scripts).toHaveLength(1);
+    expect(fakeDocument.scripts[0]?.type).toBe("module");
+    expect(fakeDocument.scripts[0]?.textContent).toContain(
+      DEFAULT_TRANSFORMERS_CDN,
+    );
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.message).toBe(CDN_LOAD_FAILURE_MESSAGE);
+  });
+
+  it("fails fast with the CDN message when there is no document", async () => {
+    defineGlobal("window", { isSecureContext: true });
+    defineGlobal("navigator", {
+      mediaDevices: {
+        async getUserMedia() {
+          const stream: FakeStream = { getTracks: () => [] };
+          return stream;
+        },
+      },
+    });
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter();
+
+    await adapter.start(
+      startOptions({
+        onFinal: () => undefined,
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.message).toBe(CDN_LOAD_FAILURE_MESSAGE);
+  });
+
+  it("wraps pipeline creation failures in the CDN message", async () => {
+    installWeb();
+    defineGlobal("transformers", {
+      pipeline: jest.fn(async () => {
+        throw new Error("boom");
+      }),
+    });
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter();
+
+    await adapter.start(
+      startOptions({
+        onFinal: () => undefined,
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.message).toBe(CDN_LOAD_FAILURE_MESSAGE);
+  });
+});

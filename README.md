@@ -21,11 +21,15 @@ university students' needs.
   the study-pack job is resumable and falls back to a local extractive provider.
 - Replays a recorded fixture offline in Demo mode, with a persistent DEMO badge.
 
-ASR runs on device (Apple on iOS 26, sherpa-onnx on Android). Translation runs
-on device first; the cloud is a consent-gated fallback through a local proxy.
-On mobile no raw audio is uploaded; the web demo's server ASR sends 5 s audio
-segments to the proxy and then the transcription provider. Provider keys exist
-only in the server process.
+ASR runs on device (Apple on iOS 26, sherpa-onnx on Android). On the web,
+Local mode runs Whisper entirely in the browser through Transformers.js:
+on-device compute with no server and no API key, and audio never leaves the
+device — the Whisper model itself downloads once (~40-100 MB) on first use and
+is cached by the browser afterwards. Cloud mode sends 5 s audio segments to
+the companion proxy and then the transcription provider. Translation runs on
+device first; the cloud is a consent-gated fallback through a local proxy. On
+mobile no raw audio is uploaded. Provider keys exist only in the server
+process.
 The MVP has no Hustoday or Bingyan integration; the pack export is the seam for
 a future one.
 
@@ -91,8 +95,9 @@ safety notes.
 
 Schedule (`/`) and Notes (`/notes`) are placeholder screens; the working flows
 start in the Tools tab (`/tools`) under **RecordIt**. In the browser, recording
-uses the real microphone and server-side Whisper through the companion proxy,
-which need **HTTPS or localhost**; see
+uses the real microphone, which needs **HTTPS or localhost**; Local mode
+transcribes with in-browser Whisper (no key), while Cloud mode sends segments
+to the companion proxy's server Whisper. See
 [Container demo](#container-demo-web-only) for the tunnel note.
 
 ```sh
@@ -116,9 +121,11 @@ npm run container:run
 ```
 
 The container build sets `EXPO_PUBLIC_MOCK_MODE=false`, so the web demo records
-from the real browser microphone (`getUserMedia` / `MediaRecorder`) and
-transcribes with server-side Whisper: each 5 s segment goes to the proxy's
-`POST /v1/transcribe`. Recording needs **HTTPS or localhost** because browsers
+from the real browser microphone (`getUserMedia` / `MediaRecorder`). In Local
+mode, transcription runs **in the browser** with Whisper (Transformers.js):
+the model downloads once (~40-100 MB) and audio never leaves the device. In
+Cloud mode, each 5 s segment goes to the proxy's `POST /v1/transcribe`.
+Recording needs **HTTPS or localhost** because browsers
 block the microphone on plain LAN HTTP. Open `http://localhost:8080` on the
 host, or put a tunnel in front for a phone:
 
@@ -128,8 +135,10 @@ cloudflared tunnel --url http://localhost:8080
 ngrok http 8080
 ```
 
-Without a key the host still starts and `/health` works, but transcription
-returns `503 transcription_unavailable`. To enable transcription, live
+Local (in-browser) Whisper needs no key. The key only unlocks the proxy's
+server Whisper plus live translation and study packs: without one the host
+still starts and `/health` works, but cloud transcription returns
+`503 transcription_unavailable`. To enable cloud transcription, live
 translation and live study packs, run the container with a key and stub mode
 off (placeholders only — never commit a real key):
 

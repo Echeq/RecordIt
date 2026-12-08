@@ -11,7 +11,7 @@ moves through it, how to run it, and how to verify the live path on hardware.
 | `src/ui/` | Hustoday-style design system: light-theme tokens for color, spacing, radii, typography, and shadow, plus presentation-only components such as `Screen`, `Card`, `ListRow`, `PrimaryButton`, `SegmentedTabs`, `BottomTabBar`, and `Badge`. It holds no business logic, navigation, storage, or network calls. |
 | `src/domain/` | Persistence- and transport-agnostic models: session, segment, consent, translation, job, and study-pack types; typed errors; the `LecturePack JSON v1` schema and validator; repository interfaces; SQLite and in-memory implementations; and append-only migrations. |
 | `src/features/recorder/` | Recorder state machine, recorder service, crash journal and launch reconciliation, the `expo-audio` adapter built on `AudioStream` for native, and the browser adapter built on `navigator.mediaDevices.getUserMedia` + `MediaRecorder`: real int16 PCM plus a WAV file per part on native, a `blob:` object URL on web. Background recording, pause/resume part rotation, and `onRecordingFileChanged` keep `Session.audioPath` current. |
-| `src/features/asr/` | Runtime ASR adapters and selection: Apple on-device for iOS 26, `expo-speech-recognition` for iOS 18-25 with 45-55 s restarts, sherpa-onnx for Android, the browser `SpeechRecognition` / `webkitSpeechRecognition` adapter, the default web server-ASR adapter that posts 5 s segments to `/v1/transcribe`, a mock adapter, the pure selector, and finalization plus text stitching. |
+| `src/features/asr/` | Runtime ASR adapters and selection: Apple on-device for iOS 26, `expo-speech-recognition` for iOS 18-25 with 45-55 s restarts, sherpa-onnx for Android, the in-browser `webWhisper` adapter (Transformers.js: AudioWorklet PCM → 16 kHz → serial q8 inference over 5 s segments), the browser `SpeechRecognition` / `webkitSpeechRecognition` adapter, the web server-ASR adapter that posts 5 s segments to `/v1/transcribe`, a mock adapter, the pure selector, and finalization plus text stitching. |
 | `src/features/translation/` | ML Kit on-device engine, cloud engine through the proxy, mock engine, the pure engine-selection policy, and the coordinator that persists lane-tagged translations. |
 | `src/features/study-pack/` | Transcript chunker, reducer, local extractive provider, cloud provider, and the resumable idempotent job runner. |
 | `src/features/session-ui/` | Live-session view model and components: consent gate, recording indicator, dual lane, language toggle, and degraded banner. |
@@ -59,6 +59,12 @@ unavailable it falls back to an in-memory value, so the screens stay usable in
 Jest and on a read-only device. The live-session factory reads the mode when it
 builds the translator.
 
+On the web the mode also picks the ASR backend (`selectWebAsrMode` in
+`src/features/session-ui/default-deps.ts`): `on_device` uses the in-browser
+`webWhisper` adapter (Transformers.js, no API key), `cloud` uses the server
+transcription path through the proxy, and an explicit `EXPO_PUBLIC_WEB_ASR`
+value (`whisper`, `server` or `browser`) overrides the mapping.
+
 ## Data flow
 
 1. The consent gate records the granted scopes before recording starts.
@@ -82,10 +88,14 @@ tests and the demo replay. Both satisfy the same interfaces, so the pipeline
 above is identical in both modes.
 
 On the web build the pipeline swaps only its edges: the recorder port uses
-`navigator.mediaDevices.getUserMedia` + `MediaRecorder`, ASR is server-side
-Whisper through `POST /v1/transcribe` (5 s segments) with the browser
-`SpeechRecognition` adapter kept as an alternative, translation calls the
-same-origin proxy because a browser has no ML Kit, and the repositories are the
+`navigator.mediaDevices.getUserMedia` + `MediaRecorder`, ASR defaults to the
+in-browser `webWhisper` adapter — an AudioWorklet taps Float32 PCM, a chunked
+decimator resamples it to 16 kHz without dropping boundary samples, and a
+serial queue transcribes each 5 s buffer with the q8 Whisper model so no audio
+leaves the device — with the server Whisper path (`POST /v1/transcribe`,
+5 s segments) in cloud mode and the browser `SpeechRecognition` adapter kept
+as an override alternative, translation calls the same-origin proxy because a
+browser has no ML Kit, and the repositories are the
 in-memory implementations (no SQLite in the tab, so a session ends on reload).
 
 ## Conventions
@@ -148,6 +158,9 @@ and iOS toolchains; this repository does not run them from its scripts.
 | --- | --- | --- | --- |
 | `EXPO_PUBLIC_API_BASE_URL` | `http://localhost:8787` | App | Base URL of the companion proxy. Embedded in the client bundle, so it must never hold a secret. |
 | `EXPO_PUBLIC_MOCK_MODE` | `false` | App | Replay recorded fixtures instead of calling the API when `true`. |
+| `EXPO_PUBLIC_WEB_ASR` | empty | App | Pin the web ASR backend: `whisper` (in-browser Transformers.js), `server` (proxy `/v1/transcribe`) or `browser` (Web Speech). An unknown value falls back to the processing mode. |
+| `EXPO_PUBLIC_WEB_WHISPER_MODEL` | `Xenova/whisper-base` | App | Whisper model id for the in-browser `webWhisper` adapter. |
+| `EXPO_PUBLIC_TRANSFORMERS_CDN` | `https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1` | App | Default CDN the Transformers.js engine loads from at first start; pinned in code as `DEFAULT_TRANSFORMERS_CDN`, with the adapter's `cdnUrl` option taking precedence. |
 | `PORT` | `8787` | Server | HTTP listen port for the proxy. |
 | `STUB_MODE` | `false` | Server | Force the deterministic offline stub provider when `true`. Without an `OPENAI_API_KEY` the stub also turns on automatically. |
 | `OPENAI_API_KEY` | empty | Server only | Provider key for live translation, study packs and `/v1/transcribe`. Never commit it and never send it to the app. |
@@ -169,7 +182,8 @@ and iOS toolchains; this repository does not run them from its scripts.
 | Recording stopped or partial file | Pause/resume rotated to a new WAV part, an interruption killed the stream, or the app was killed mid-session | Check `Session.audioPath`: it points at the current part. Earlier `<stem>-partN.wav` files stay on device. If the stream died, the recorder reports a typed error; stop the session so the journal reconciles, then start a new one. Do not move or edit parts while a session is active. |
 | ASR unavailable | Unsupported OS, missing engine, or denied microphone/speech permission | Check the selector result and permissions; offer demo replay. Do not fabricate a transcript. |
 | `transcription_unavailable` (503) | The web proxy has no `OPENAI_API_KEY`, so server-side Whisper is disabled | Restart the container with `-e OPENAI_API_KEY=<your-key>`. `STUB_MODE=true` does not enable transcription; keep the key in the server process and never expose it as `EXPO_PUBLIC_*`. |
-| `Transcription: network request failed` in the browser | The proxy container is stopped, not reachable on the page origin, or the provider request failed | Server ASR is the default web path: confirm `GET /health` on the same origin, then check the container logs and that `OPENAI_API_KEY` reaches the server. Do not fall back to browser Web Speech; a transcript failure should surface as a typed error. |
+| `Transcription: network request failed` in the browser | Cloud mode is selected but the proxy container is stopped, not reachable on the page origin, or the provider request failed | Confirm `GET /health` on the same origin, then check the container logs and that `OPENAI_API_KEY` reaches the server. Do not fall back to browser Web Speech; a transcript failure should surface as a typed error. |
+| `Could not load the local Whisper engine (CDN)` | Transformers.js could not be fetched from `https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1` within 20 s — offline, a blocked CDN, or a corporate proxy | Check connectivity to the CDN and retry; no microphone is opened until the engine is ready. If the CDN stays unreachable, switch to Cloud mode with a key (`EXPO_PUBLIC_WEB_ASR=server`) or the Web Speech adapter (`EXPO_PUBLIC_WEB_ASR=browser`). |
 | Translation model missing | ML Kit language pair not downloaded, or the device cannot download it | Start the model download, switch to cloud mode when consent and connectivity allow, or keep the degraded on-device label. |
 | Cloud consent denied | `translation_cloud` or `summary_cloud` scope was not granted | Stay on-device for translation and use the local extractive pack. Explain the limitation in the banner. |
 | Offline | No network while the cloud lane is selected | Keep on-device lanes running; the cloud lane resumes when connectivity returns. |

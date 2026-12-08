@@ -50,26 +50,27 @@ function targetCode(pair: LanguagePair): TargetLang {
   return "en";
 }
 
-/** Web ASR backends: browser SpeechRecognition or the proxy Whisper path. */
-export type WebAsrMode = "browser" | "server";
+/** Web ASR backends: local in-browser Whisper, browser SpeechRecognition or the proxy Whisper path. */
+export type WebAsrMode = "browser" | "server" | "whisper";
 
 /**
  * Picks the web transcription backend.
  *
- * An explicit `EXPO_PUBLIC_WEB_ASR` value of `"browser"` or `"server"` wins.
- * Otherwise the user's processing mode decides: On-device uses the browser
- * SpeechRecognition API (no API key), Cloud AI uses the proxy Whisper endpoint
- * (requires a key). Kept pure so the mapping is unit-testable.
+ * An explicit `EXPO_PUBLIC_WEB_ASR` value of `"browser"`, `"server"` or
+ * `"whisper"` wins. Otherwise the user's processing mode decides: On-device
+ * uses the in-browser Whisper adapter (Transformers.js, no API key), Cloud AI
+ * uses the proxy Whisper endpoint (requires a key). Kept pure so the mapping
+ * is unit-testable.
  */
 export function selectWebAsrMode(
   mode: ProcessingMode,
   envOverride: string | undefined,
 ): WebAsrMode {
   const override = envOverride?.trim().toLowerCase();
-  if (override === "browser" || override === "server") {
+  if (override === "browser" || override === "server" || override === "whisper") {
     return override;
   }
-  return mode === "cloud" ? "server" : "browser";
+  return mode === "cloud" ? "server" : "whisper";
 }
 
 function createTranscriptFeed(
@@ -293,16 +294,25 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     ? ""
     : (process.env.EXPO_PUBLIC_API_BASE_URL ?? "http://localhost:8787");
 
-  // On web, On-device maps to the browser SpeechRecognition API (no API key)
-  // and Cloud AI maps to the proxy Whisper path. `EXPO_PUBLIC_WEB_ASR` can pin
-  // either backend explicitly.
+  // On web, On-device maps to the in-browser Whisper adapter (no API key; the
+  // model downloads once and audio never leaves the device) and Cloud AI maps
+  // to the proxy Whisper path. `EXPO_PUBLIC_WEB_ASR` can pin any backend
+  // explicitly.
   const webAsrMode = selectWebAsrMode(
     settings.processingMode,
     process.env.EXPO_PUBLIC_WEB_ASR,
   );
 
   const selection: AsrSelection = isWeb
-    ? webAsrMode === "browser"
+    ? webAsrMode === "whisper"
+      ? {
+          kind: "web",
+          supported: true,
+          source: "on_device",
+          adapter: asrFeature.createWebWhisperAdapter({ segmentMs: 5000 }),
+          reason: "Local Whisper runs in your browser.",
+        }
+      : webAsrMode === "browser"
       ? {
           kind: "web",
           supported: true,
@@ -400,7 +410,9 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     now: () => Date.now(),
     sessionId: `session-${Date.now().toString(36)}`,
     asrLabel: isWeb
-      ? webAsrMode === "browser"
+      ? webAsrMode === "whisper"
+        ? "Local Whisper (on-device)"
+        : webAsrMode === "browser"
         ? "Browser speech"
         : "Web server transcription (Whisper)"
       : selection.supported

@@ -22,7 +22,7 @@ export interface ConsentGateProps {
   initial?: Partial<ConsentSelection>;
   /**
    * Forces the web server-transcription note. Defaults to web + the companion
-   * proxy ASR mode (any value of EXPO_PUBLIC_WEB_ASR other than "browser").
+   * proxy ASR mode (`EXPO_PUBLIC_WEB_ASR=server`).
    */
   webServerAsr?: boolean;
 }
@@ -90,10 +90,11 @@ export function ConsentGate({
   );
   const [showPrivacy, setShowPrivacy] = useState(false);
 
+  const webAsrOverride = process.env.EXPO_PUBLIC_WEB_ASR?.trim().toLowerCase();
   const usesWebServerAsr =
-    webServerAsr ??
-    (Platform.OS === "web" &&
-      process.env.EXPO_PUBLIC_WEB_ASR?.trim().toLowerCase() !== "browser");
+    webServerAsr ?? (Platform.OS === "web" && webAsrOverride === "server");
+  const usesWebWhisper =
+    Platform.OS === "web" && !usesWebServerAsr && webAsrOverride !== "browser";
 
   const canAccept = record && transcribe && !busy;
 
@@ -118,6 +119,12 @@ export function ConsentGate({
         <Text style={styles.webNote} testID="consent-web-mic-note">
           Your browser will ask for microphone access when recording starts.
           Microphone access requires HTTPS or localhost.
+        </Text>
+      ) : null}
+
+      {usesWebWhisper ? (
+        <Text style={styles.webNote} testID="consent-web-whisper-note">
+          Local Whisper runs in your browser; the first run downloads the model.
         </Text>
       ) : null}
 

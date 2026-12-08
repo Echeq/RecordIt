@@ -58,5 +58,24 @@ export type {
   WebServerAsrOptions,
 } from "./web-server";
 
+export {
+  DEFAULT_TRANSFORMERS_CDN,
+  DEFAULT_WEB_WHISPER_MODEL,
+  DEFAULT_WEB_WHISPER_SEGMENT_MS,
+  TARGET_AUDIO_SAMPLE_RATE as WEB_WHISPER_TARGET_SAMPLE_RATE,
+  CDN_LOAD_FAILURE_MESSAGE,
+  appendSegmentBuffer,
+  createWebWhisperAdapter,
+  decimateChunk,
+  detectWhisperDevice,
+  downsampleTo16k,
+  whisperLanguage,
+} from "./web-whisper";
+export type {
+  TransformersModuleLike,
+  WebWhisperOptions,
+  WhisperPipelineLike,
+} from "./web-whisper";
+
 export { selectAsrAdapter, selectAsrForDevice } from "./selector";
 export type { AsrSelectOptions } from "./selector";

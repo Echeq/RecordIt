@@ -16,9 +16,12 @@ review artifact, not a substitute for the mobile app.
   - `POST /v1/transcribe` (server-side Whisper; always live, needs a key)
 - The web app is built with `EXPO_PUBLIC_MOCK_MODE=false`, so the browser uses
   the **real microphone** (`navigator.mediaDevices.getUserMedia` /
-  `MediaRecorder`) and posts each 5 s WebM/Opus segment to the companion proxy
-  for server-side transcription. Server ASR is the default web path; no mock
-  replay or browser Web Speech API is wired into the container build.
+  `MediaRecorder`). In the default **Local mode**, transcription runs
+  **in the browser** with Whisper (Transformers.js): on-device compute, no API
+  key, and no audio upload — the model is the only download (~40-100 MB, once,
+  then cached by the browser). In **Cloud mode**, each 5 s WebM/Opus segment is
+  posted to the companion proxy for server-side transcription. No mock replay
+  or browser Web Speech API is wired into the container build.
 - `WEB_ROOT=/app/web`, `PORT=8080`, `STUB_MODE=true`, `NODE_ENV=production`.
 
 ## Microphone needs HTTPS or localhost
@@ -94,6 +97,24 @@ podman run -d --name bingyan-host -p 8080:8080 \
 
 Keep a key passed this way in the server process only; never bake it into the
 image or expose it as an `EXPO_PUBLIC_*` variable.
+
+## Local Whisper (in-browser, default)
+
+In Local mode the web build loads Transformers.js from its CDN at first start,
+downloads the Whisper model once (~40-100 MB; the browser caches it, so later
+sessions start offline-ready), and transcribes microphone PCM entirely on the
+device — 5 s buffers, one at a time. No audio is uploaded, and `POST
+/v1/transcribe` with its API key is only needed when the user picks Cloud
+mode. The microphone still requires **HTTPS or localhost** exactly as above.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `EXPO_PUBLIC_WEB_WHISPER_MODEL` | `Xenova/whisper-base` | Whisper model id the in-browser pipeline builds (q8 weights). Read at runtime. |
+| `EXPO_PUBLIC_TRANSFORMERS_CDN` | `https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1` | Origin the Transformers.js engine is fetched from at first start. The default is pinned in code (`DEFAULT_TRANSFORMERS_CDN`, Transformers.js 3.8.1); the adapter's `cdnUrl` option takes precedence. |
+
+If the CDN cannot be reached within 20 s, starting a session fails with
+`Could not load the local Whisper engine (CDN). Check your connection.` and no
+microphone is opened.
 
 ## Server transcription
 
@@ -221,14 +242,18 @@ of an image without running it (distroless has no shell):
 ```sh
 podman create --name tmp-inspect bingyan-recordit:distroless
 podman cp tmp-inspect:/app/web ./tmp-web
+grep -R "Local Whisper" -n ./tmp-web/_expo/static/js | head
+grep -R "cdn.jsdelivr.net/npm/@huggingface/transformers" -n ./tmp-web/_expo/static/js | head
 grep -R "Web server transcription" -n ./tmp-web/_expo/static/js | head
 grep -R "x-consent" -n ./tmp-web/_expo/static/js | head
 podman rm tmp-inspect && rm -rf ./tmp-web
 ```
 
-Both greps hit the web bundle: `Web server transcription (Whisper)` is the
-default web ASR label, and `x-consent` appears in the `/v1/transcribe` upload
-adapter. `getUserMedia` remains in the web recorder port.
+The greps hit the web bundle: `Local Whisper` is the default web ASR label,
+the transformers CDN URL proves the engine is loaded at runtime from jsDelivr,
+`Web server transcription (Whisper)` is the cloud-mode label, and `x-consent`
+appears in the `/v1/transcribe` upload adapter. `getUserMedia` remains in the
+web recorder port.
 
 ## Image size
 
