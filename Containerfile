@@ -11,12 +11,16 @@ WORKDIR /app
 ENV CI=1 \
     EXPO_NO_TELEMETRY=1
 
-# Web Whisper vendoring: which Transformers.js model to bake into the image
-# and which Hugging Face endpoint to fetch it from (set
-# https://hf-mirror.com where huggingface.co is blocked).
+# Web Whisper vendoring: which Transformers.js models to bake into the image
+# and which Hugging Face endpoint to fetch them from (set
+# https://hf-mirror.com where huggingface.co is blocked). WHISPER_MODEL_IDS
+# ships both model sizes so the Settings local-model selector works offline;
+# WHISPER_MODEL_ID stays the build-compatible default.
 ARG WHISPER_MODEL_ID=Xenova/whisper-base
+ARG WHISPER_MODEL_IDS=Xenova/whisper-base,Xenova/whisper-small
 ARG HF_ENDPOINT=https://huggingface.co
 ENV WHISPER_MODEL_ID=${WHISPER_MODEL_ID} \
+    WHISPER_MODEL_IDS=${WHISPER_MODEL_IDS} \
     HF_ENDPOINT=${HF_ENDPOINT}
 
 # Install from the lockfile before copying sources so dependency layers cache.

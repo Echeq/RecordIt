@@ -40,6 +40,8 @@ const DEFAULT_LOAD_TIMEOUT_MS = 20_000;
 const CDN_POLL_INTERVAL_MS = 50;
 /** A partial buffer shorter than this is dropped instead of transcribed. */
 const MIN_FLUSH_SAMPLES = 8_000;
+/** stop() stops waiting for in-flight inference after this long. */
+const STOP_QUEUE_TIMEOUT_MS = 8_000;
 /** Segments whose RMS is below this count as silence and are not transcribed. */
 export const DEFAULT_SILENCE_RMS = 0.002;
 /** Repetition guard passed to the Whisper generation config. */
@@ -51,6 +53,13 @@ const NO_REPEAT_NGRAM_SIZE = 3;
  * output instead of Traditional characters.
  */
 export const ZH_SIMPLIFIED_INITIAL_PROMPT = "以下是普通话的句子。";
+
+/**
+ * Prompt passed to Whisper for `en` sessions. A lecture-style sentence biases
+ * the decoder toward complete, correctly-cased English sentences.
+ */
+export const EN_INITIAL_PROMPT =
+  "The following is an English lecture sentence.";
 
 export const TARGET_AUDIO_SAMPLE_RATE = TARGET_SAMPLE_RATE;
 export const DEFAULT_WEB_WHISPER_MODEL = "Xenova/whisper-base";
@@ -105,6 +114,7 @@ export interface WhisperPipelineLike {
       readonly initial_prompt?: string;
       readonly return_timestamps?: boolean;
       readonly no_repeat_ngram_size?: number;
+      readonly do_sample?: boolean;
     },
   ): Promise<unknown>;
 }
@@ -426,6 +436,61 @@ export function segmentRms(samples: Float32Array): number {
     sumSquares += sample * sample;
   }
   return Math.sqrt(sumSquares / samples.length);
+}
+
+/** RMS window length for edge trimming: 10 ms at the 16 kHz target rate. */
+const TRIM_WINDOW_MS = 10;
+
+/**
+ * Trims leading and trailing samples below the RMS-window threshold while
+ * keeping `padMs` of context around the loud region, so Whisper sees tight
+ * audio instead of long silent run-ups that invite hallucinated filler.
+ *
+ * The scan is windowed (10 ms RMS at 16 kHz) so one noise spike at an edge
+ * cannot anchor the trim alone. Interior quiet passages are never cut: only
+ * the first and last loud windows matter. When every window is below the
+ * threshold the original array is returned untouched. Pure and exported for
+ * tests.
+ */
+export function trimSilenceEdges(
+  samples: Float32Array,
+  threshold: number = DEFAULT_SILENCE_RMS,
+  padMs: number = 120,
+): Float32Array {
+  if (samples.length === 0) {
+    return samples;
+  }
+  const windowSamples = Math.max(
+    1,
+    Math.round((TARGET_SAMPLE_RATE * TRIM_WINDOW_MS) / 1000),
+  );
+  const padSamples = Math.max(
+    0,
+    Math.round((TARGET_SAMPLE_RATE * Math.max(0, padMs)) / 1000),
+  );
+  let firstLoudStart = -1;
+  let lastLoudEnd = -1;
+  for (let start = 0; start < samples.length; start += windowSamples) {
+    const end = Math.min(samples.length, start + windowSamples);
+    let sumSquares = 0;
+    for (let index = start; index < end; index += 1) {
+      const sample = samples[index]!;
+      sumSquares += sample * sample;
+    }
+    if (Math.sqrt(sumSquares / (end - start)) >= threshold) {
+      if (firstLoudStart === -1) {
+        firstLoudStart = start;
+      }
+      lastLoudEnd = end;
+    }
+  }
+  // Everything is below the threshold: keep the original.
+  if (firstLoudStart === -1) {
+    return samples;
+  }
+  const from = Math.max(0, firstLoudStart - padSamples);
+  const to = Math.min(samples.length, lastLoudEnd + padSamples);
+  return samples.slice(from, to);
 }
 
 /**
@@ -958,21 +1023,28 @@ export function createWebWhisperAdapter(
         if (segmentRms(audio) < silenceRms) {
           return;
         }
+        // Feed Whisper tight audio: leading/trailing near-silence wastes
+        // decoder capacity and invites hallucinated filler at the edges.
+        const trimmed = trimSilenceEdges(audio, silenceRms);
         const language = whisperLanguage(startOptions.language);
         const inferenceOptions = {
           language,
           task: "transcribe",
           return_timestamps: false,
           no_repeat_ngram_size: NO_REPEAT_NGRAM_SIZE,
-          // Bias Mandarin sessions toward Simplified Chinese output; English
-          // sessions start from an unprompted decoder.
+          // Greedy decoding: sampled generations hallucinate more, which the
+          // repetition guard then has to clean up.
+          do_sample: false,
+          // Prompt the decoder per language: Mandarin sessions bias toward
+          // Simplified Chinese output, English sessions toward complete
+          // lecture-style sentences.
           ...(language === "zh"
             ? { initial_prompt: ZH_SIMPLIFIED_INITIAL_PROMPT }
-            : {}),
+            : { initial_prompt: EN_INITIAL_PROMPT }),
         };
         let output: unknown;
         try {
-          output = await current(audio, inferenceOptions);
+          output = await current(trimmed, inferenceOptions);
         } catch (error) {
           if (!mentionsNoRepeatNgram(error)) {
             throw error;
@@ -984,7 +1056,7 @@ export function createWebWhisperAdapter(
             ...withoutGuard
           } = inferenceOptions;
           void _omitted;
-          output = await current(audio, withoutGuard);
+          output = await current(trimmed, withoutGuard);
         }
         const collapsed = collapseRepeats(extractTranscript(output)).trim();
         if (collapsed === "") {
@@ -1240,7 +1312,27 @@ export function createWebWhisperAdapter(
       }
 
       teardownAudio();
-      await queue;
+      // The mic is already torn down above, so audio cannot be re-opened by
+      // anything but an explicit start(). In-flight Whisper inference drains
+      // through the queue; a wedged ONNX worker can hang it forever, so race
+      // the drain with a timer and always resolve. A late inference may still
+      // emit one final segment afterwards through its captured callbacks —
+      // acceptable.
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          resolve();
+        }, STOP_QUEUE_TIMEOUT_MS);
+        void queue.then(
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+        );
+      });
       callbacks = null;
     },
     dispose() {

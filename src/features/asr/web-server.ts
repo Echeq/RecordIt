@@ -23,6 +23,8 @@ import type {
 const DEFAULT_SEGMENT_MS = 5000;
 const MIN_SEGMENT_MS = 500;
 const CONFIDENCE = 0.9;
+/** stop() stops waiting for onstop or the upload queue after this long. */
+const STOP_TIMEOUT_MS = 3000;
 
 const SECURE_CONTEXT_MESSAGE =
   "Microphone requires HTTPS or localhost. Open the app over HTTPS (tunnel) or on localhost.";
@@ -591,6 +593,8 @@ export function createWebServerAsrAdapter(
       const current = recorder;
       recorder = null;
       if (current !== null && current.state !== "inactive") {
+        // MediaRecorder's onstop is not guaranteed to fire; race it with a
+        // timer so a wedged recorder cannot keep the session stopping.
         await new Promise<void>((resolve) => {
           const previous = current.onstop;
           let settled = false;
@@ -601,20 +605,39 @@ export function createWebServerAsrAdapter(
             settled = true;
             resolve();
           };
+          const timer = setTimeout(done, STOP_TIMEOUT_MS);
           current.onstop = () => {
+            clearTimeout(timer);
             previous?.();
             done();
           };
           try {
             current.stop();
           } catch {
+            clearTimeout(timer);
             done();
           }
         });
       }
 
       releaseStream();
-      await queue;
+      // In-flight segment uploads drain through the queue; a hung fetch must
+      // not keep the session in "stopping", so race the drain with a timer.
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          resolve();
+        }, STOP_TIMEOUT_MS);
+        void queue.then(
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+        );
+      });
       callbacks = null;
     },
     dispose() {

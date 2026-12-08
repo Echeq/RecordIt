@@ -7,7 +7,9 @@
  * jsDelivr or huggingface.co at runtime.
  *
  * Inputs (environment):
- * - `WHISPER_MODEL_ID` — Transformers.js model id, default `Xenova/whisper-base`.
+ * - `WHISPER_MODEL_IDS` — comma-separated Transformers.js model ids, default
+ *   `Xenova/whisper-base` (falls back to `WHISPER_MODEL_ID` when unset).
+ * - `WHISPER_MODEL_ID` — single legacy model id, default `Xenova/whisper-base`.
  * - `HF_ENDPOINT` — Hugging Face endpoint, default `https://huggingface.co`
  *   (set `https://hf-mirror.com` where HF is blocked).
  *
@@ -44,7 +46,14 @@ const vendorRoot = path.resolve(repoRoot, "build", "vendor");
 const modelsRoot = path.resolve(vendorRoot, "models");
 const distRoot = path.resolve(vendorRoot, "dist");
 
-const modelId = process.env.WHISPER_MODEL_ID?.trim() || "Xenova/whisper-base";
+const modelIds = (
+  process.env.WHISPER_MODEL_IDS?.trim() ||
+  process.env.WHISPER_MODEL_ID?.trim() ||
+  "Xenova/whisper-base"
+)
+  .split(",")
+  .map((id) => id.trim())
+  .filter((id) => id.length > 0);
 const hfEndpoint = process.env.HF_ENDPOINT?.trim() || "https://huggingface.co";
 
 /** @type {typeof import("@huggingface/transformers")} */
@@ -77,7 +86,7 @@ function listFilesRecursive(dir) {
 
 async function main() {
   console.log(`[web:vendor] transformers ${T.env.version ?? "3.8.1"}`);
-  console.log(`[web:vendor] model ${modelId}`);
+  console.log(`[web:vendor] models ${modelIds.join(", ")}`);
   console.log(`[web:vendor] endpoint ${hfEndpoint}`);
 
   mkdirSync(modelsRoot, { recursive: true });
@@ -87,19 +96,26 @@ async function main() {
   // generation_config.json, preprocessor_config.json, tokenizer files and the
   // q8 ONNX weights under `onnx/`. The same resolution logic runs in the
   // browser later, so the vendored layout matches the requested URLs.
-  try {
-    await T.pipeline("automatic-speech-recognition", modelId, {
-      dtype: "q8",
-      // Node cannot use the "wasm" device; "cpu" (onnxruntime-node) is only
-      // used to drive the model-file downloads here.
-      device: "cpu",
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(
-      `[web:vendor] Could not download "${modelId}" from ${hfEndpoint}: ${message}`,
-      { cause: error },
-    );
+  for (const modelId of modelIds) {
+    try {
+      await T.pipeline("automatic-speech-recognition", modelId, {
+        dtype: "q8",
+        // Node cannot use the "wasm" device; "cpu" (onnxruntime-node) is only
+        // used to drive the model-file downloads here.
+        device: "cpu",
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `[web:vendor] Could not download "${modelId}" from ${hfEndpoint}: ${message}`,
+        { cause: error },
+      );
+    }
+
+    const modelDir = path.join(modelsRoot, ...modelId.split("/"));
+    if (!existsSync(modelDir)) {
+      throw new Error(`[web:vendor] Model directory was not created: ${modelDir}`);
+    }
   }
 
   // Engine bundle goes to the vendor root so the loader's
@@ -132,11 +148,6 @@ async function main() {
     copyFileSync(source, path.join(distRoot, name));
   }
 
-  const modelDir = path.join(modelsRoot, ...modelId.split("/"));
-  if (!existsSync(modelDir)) {
-    throw new Error(`[web:vendor] Model directory was not created: ${modelDir}`);
-  }
-
   const files = [
     ...listFilesRecursive(modelsRoot),
     ...listFilesRecursive(distRoot),
@@ -148,7 +159,10 @@ async function main() {
     .sort((a, b) => a.path.localeCompare(b.path));
 
   const manifest = {
-    modelId,
+    // Every vendored model id; the Settings local-model selector picks one.
+    modelIds,
+    // Back-compat: the first id is the default the app loads.
+    modelId: modelIds[0],
     hfEndpoint,
     transformersVersion: T.env.version ?? "3.8.1",
     generatedAt: new Date().toISOString(),

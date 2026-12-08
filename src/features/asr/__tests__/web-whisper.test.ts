@@ -11,6 +11,7 @@ import type { RawSegment } from "../types";
 import {
   DEFAULT_TRANSFORMERS_CDN,
   DEFAULT_WEB_WHISPER_MODEL,
+  EN_INITIAL_PROMPT,
   FALLBACK_TRANSFORMERS_CDN,
   LOCAL_TRANSFORMERS_URL,
   VENDOR_FILES_MISSING_MESSAGE,
@@ -24,6 +25,7 @@ import {
   downsampleTo16k,
   onnxWasmConfig,
   segmentRms,
+  trimSilenceEdges,
   whisperLanguage,
 } from "../web-whisper";
 
@@ -430,6 +432,61 @@ describe("segmentRms", () => {
   });
 });
 
+describe("trimSilenceEdges", () => {
+  /** 1 s at 16 kHz: silence [0, 4800), loud [4800, 11200), silence [11200, 16000). */
+  function edgeSilence(): Float32Array {
+    const samples = new Float32Array(16_000);
+    for (let index = 4_800; index < 11_200; index += 1) {
+      samples[index] = 0.5;
+    }
+    return samples;
+  }
+
+  it("trims silent edges down to the loud region", () => {
+    const samples = edgeSilence();
+    const trimmed = trimSilenceEdges(samples, 0.002, 0);
+    // The first loud 10 ms window starts at sample 4800 and the last one
+    // ends at 11200; with no pad only that region survives.
+    expect(trimmed.length).toBe(6_400);
+    expect(trimmed[0]).toBe(0.5);
+    expect(trimmed[6_399]).toBe(0.5);
+  });
+
+  it("keeps padMs of context around the loud region", () => {
+    const samples = edgeSilence();
+    // 120 ms of pad at 16 kHz is 1920 samples per side.
+    const trimmed = trimSilenceEdges(samples, 0.002, 120);
+    expect(trimmed.length).toBe(6_400 + 2 * 1_920);
+    expect(trimmed[0]).toBe(0);
+    expect(trimmed[1_919]).toBe(0);
+    expect(trimmed[1_920]).toBe(0.5);
+    expect(trimmed[trimmed.length - 1]).toBe(0);
+  });
+
+  it("keeps interior quiet passages and clamps the pad at the edges", () => {
+    // Loud edges with a silent middle: only the edges matter, and the pad
+    // cannot reach past the buffer ends, so nothing is trimmed at all.
+    const samples = new Float32Array(16_000);
+    for (let index = 0; index < 6_000; index += 1) {
+      samples[index] = 0.5;
+    }
+    for (let index = 10_000; index < 16_000; index += 1) {
+      samples[index] = 0.5;
+    }
+    expect(trimSilenceEdges(samples, 0.002, 120).length).toBe(16_000);
+
+    // A buffer with no silent edges stays whole: the pad is clamped.
+    const loud = samplesOf(16_000, 0.25);
+    expect(trimSilenceEdges(loud, 0.002, 120).length).toBe(16_000);
+  });
+
+  it("returns the original when every window is below the threshold", () => {
+    const silent = new Float32Array(16_000);
+    expect(trimSilenceEdges(silent, 0.002, 120)).toBe(silent);
+    expect(trimSilenceEdges(new Float32Array(0)).length).toBe(0);
+  });
+});
+
 describe("collapseRepeats", () => {
   it("collapses the user's hallucination loop to one occurrence", () => {
     expect(collapseRepeats("咱們 先去 先去 先去 先去 先去 先去")).toBe(
@@ -572,6 +629,7 @@ describe("web whisper adapter", () => {
       initial_prompt: ZH_SIMPLIFIED_INITIAL_PROMPT,
       return_timestamps: false,
       no_repeat_ngram_size: 3,
+      do_sample: false,
     });
 
     for (let index = 0; index < 5; index += 1) {
@@ -615,14 +673,16 @@ describe("web whisper adapter", () => {
     expect(transformers.transcribed[0]?.options).toEqual({
       language: "en",
       task: "transcribe",
+      initial_prompt: EN_INITIAL_PROMPT,
       return_timestamps: false,
       no_repeat_ngram_size: 3,
+      do_sample: false,
     });
-    // English sessions must not carry the Chinese prompt.
+    // English sessions carry the English lecture prompt, never the Chinese one.
     expect(
       (transformers.transcribed[0]?.options as { initial_prompt?: string })
         .initial_prompt,
-    ).toBeUndefined();
+    ).toBe(EN_INITIAL_PROMPT);
   });
 
   it("uses EXPO_PUBLIC_WEB_WHISPER_MODEL when set", async () => {
@@ -760,6 +820,58 @@ describe("web whisper adapter", () => {
     expect(finals).toHaveLength(0);
   });
 
+  it("resolves stop within the race and tears audio down when the queue hangs", async () => {
+    jest.useFakeTimers();
+    const installed = installWeb();
+    // An inference that never resolves: the queue hangs forever.
+    let inferenceCalls = 0;
+    defineGlobal("transformers", {
+      pipeline: async (): Promise<
+        (audio: Float32Array) => Promise<unknown>
+      > => {
+        return async () => {
+          inferenceCalls += 1;
+          return new Promise(() => undefined);
+        };
+      },
+    });
+    const finals: RawSegment[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 1000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: () => undefined,
+      }),
+    );
+
+    const node = FakeAudioWorkletNode.instances[0];
+    const context = FakeAudioContext.instances[0];
+    // One full 1 s segment goes to the queue; its inference hangs.
+    node?.port.onmessage?.({ data: samplesOf(16_000) });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(inferenceCalls).toBe(1);
+
+    const stopping = adapter.stop();
+    // Teardown happens immediately, before the queue race settles: the mic
+    // must be released without waiting for the hung inference.
+    expect(installed.tracks[0]?.stopped).toBe(true);
+    expect(context?.close).toHaveBeenCalled();
+    expect(node?.disconnect).toHaveBeenCalled();
+
+    const expectation = expect(stopping).resolves.toBeUndefined();
+    await jest.advanceTimersByTimeAsync(8_000);
+    await expectation;
+
+    // After the timed-out stop the adapter cannot re-open audio: later
+    // messages produce no new inference and no new capture tracks.
+    node?.port.onmessage?.({ data: samplesOf(16_000) });
+    await jest.advanceTimersByTimeAsync(8_000);
+    expect(inferenceCalls).toBe(1);
+    expect(installed.tracks).toHaveLength(1);
+    expect(finals).toHaveLength(0);
+  });
+
   it("skips silent segments and does not transcribe them", async () => {
     installWeb();
     const transformers = installTransformers();
@@ -821,6 +933,38 @@ describe("web whisper adapter", () => {
     await drainQueue();
 
     expect(transformers.transcribed).toHaveLength(0);
+  });
+
+  it("hands Whisper a silence-trimmed buffer", async () => {
+    installWeb();
+    const transformers = installTransformers();
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: () => undefined,
+        onError: () => undefined,
+      }),
+    );
+
+    const node = FakeAudioWorkletNode.instances[0];
+    // One 1 s chunk: leading 0.25 s of silence, then a loud tone. stop()
+    // flushes it (>= 0.5 s) through the trimming step.
+    const chunk = new Float32Array(16_000);
+    for (let index = 4_000; index < 16_000; index += 1) {
+      chunk[index] = 0.5;
+    }
+    node?.port.onmessage?.({ data: chunk });
+    await adapter.stop();
+    await drainQueue();
+
+    expect(transformers.transcribed).toHaveLength(1);
+    const audio = transformers.transcribed[0]!.audio;
+    // Loud starts at sample 4000; the default 120 ms pad keeps 1920 samples
+    // of context, so the trim starts at 2080 and runs to the end.
+    expect(audio.length).toBe(16_000 - 2_080);
+    expect(audio[0]).toBe(0);
+    expect(audio[1_920]).toBe(0.5);
   });
 
   it("skips a silent partial buffer when stop flushes it", async () => {
@@ -923,19 +1067,22 @@ describe("web whisper adapter", () => {
     expect(finals).toHaveLength(1);
     expect(finals[0]).toMatchObject({ text: "你好世界" });
     expect(transformers.transcribed).toHaveLength(2);
-    // First call: full guard. Second call: guard dropped, prompt retained.
+    // First call: full guard. Second call: guard dropped, prompt and greedy
+    // decoding retained.
     expect(transformers.transcribed[0]?.options).toEqual({
       language: "zh",
       task: "transcribe",
       initial_prompt: ZH_SIMPLIFIED_INITIAL_PROMPT,
       return_timestamps: false,
       no_repeat_ngram_size: 3,
+      do_sample: false,
     });
     expect(transformers.transcribed[1]?.options).toEqual({
       language: "zh",
       task: "transcribe",
       initial_prompt: ZH_SIMPLIFIED_INITIAL_PROMPT,
       return_timestamps: false,
+      do_sample: false,
     });
   });
 

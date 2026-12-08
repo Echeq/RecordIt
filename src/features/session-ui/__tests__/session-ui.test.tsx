@@ -374,3 +374,75 @@ describe("useLiveSession ASR errors", () => {
     expect(result.current.degraded).toBe("asr_unavailable");
   });
 });
+
+describe("useLiveSession stop reliability", () => {
+  it("stops the recorder after the transcript even when transcript.stop rejects", async () => {
+    const base = createMockLiveDeps("zh-es");
+    const order: string[] = [];
+    const deps: LiveSessionDeps = {
+      ...base,
+      transcript: {
+        ...base.transcript,
+        stop: async () => {
+          order.push("transcript");
+          throw new Error("ASR already dead");
+        },
+      },
+      recorder: {
+        ...base.recorder,
+        stop: async () => {
+          order.push("recorder");
+        },
+        forceStop: async () => {
+          order.push("forceStop");
+        },
+      },
+    };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      await result.current.actions.stop();
+    });
+
+    // Order is fixed: ASR first, then the recorder, then the forced final
+    // state — and the rejecting transcript stop does not skip the recorder.
+    expect(order).toEqual(["transcript", "recorder", "forceStop"]);
+  });
+
+  it("forces the session out of stopping when the recorder stop hangs", async () => {
+    const base = createMockLiveDeps("zh-es");
+    const forced: string[] = [];
+    const deps: LiveSessionDeps = {
+      ...base,
+      transcript: {
+        ...base.transcript,
+        stop: async () => undefined,
+      },
+      recorder: {
+        ...base.recorder,
+        stop: () => new Promise<void>(() => undefined),
+        forceStop: async () => {
+          forced.push("forced");
+        },
+      },
+    };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    jest.useFakeTimers();
+    try {
+      await act(async () => {
+        const stopping = result.current.actions.stop();
+        // Burn the transcription budget (idle here) then the recorder budget.
+        await jest.advanceTimersByTimeAsync(8_000);
+        await jest.advanceTimersByTimeAsync(5_000);
+        await stopping;
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+
+    // The hung recorder stop must not stop the hook from reaching the
+    // force-stop path: stop() resolves and the session leaves "stopping".
+    expect(forced).toEqual(["forced"]);
+  });
+});

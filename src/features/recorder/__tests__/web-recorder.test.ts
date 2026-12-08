@@ -261,4 +261,48 @@ describe("web recorder", () => {
     expect(FakeMediaRecorder.last?.options?.mimeType).toBe("audio/webm");
     await port.stop();
   });
+
+  it("resolves stop and releases the mic when onstop never fires", async () => {
+    jest.useFakeTimers();
+    const stopTrack = jest.fn();
+    const getUserMedia = jest.fn(
+      async (_constraints: { audio: true }) => streamWith(stopTrack),
+    );
+    setNavigator({ mediaDevices: { getUserMedia } });
+    setCreateObjectURL(jest.fn(() => "blob:salvaged"));
+
+    const files: string[] = [];
+    const port = createWebRecorderPort();
+    port.onRecordingFileChanged((filePath) => {
+      files.push(filePath);
+    });
+
+    await port.startRecording(OPTIONS);
+
+    // A wedged encoder: stop() switches state but never fires onstop.
+    const recorder = FakeMediaRecorder.last!;
+    recorder.stop = (): void => {
+      recorder.state = "inactive";
+    };
+
+    recorder.ondataavailable?.({ data: { size: 8 } });
+    const stopping = port.stop();
+    // stop() must not hang on the missing onstop.
+    const expectation = expect(stopping).resolves.toBeUndefined();
+    jest.advanceTimersByTime(2500);
+    await expectation;
+
+    // The microphone was force-released despite the wedged recorder.
+    expect(stopTrack).toHaveBeenCalledTimes(1);
+    // Whatever was collected is salvaged as the recording file.
+    expect(files).toEqual(["blob:salvaged"]);
+    // The stale handler is detached so it cannot finalize a future session.
+    expect(recorder.onstop).toBeNull();
+
+    // A fresh recording after the timed-out stop works normally again.
+    await port.startRecording(OPTIONS);
+    expect(FakeMediaRecorder.last).not.toBe(recorder);
+    expect(FakeMediaRecorder.last?.onstop).not.toBeNull();
+    await port.stop();
+  });
 });

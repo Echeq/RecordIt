@@ -66,6 +66,8 @@ export interface RecorderService {
   pause(): Promise<void>;
   resume(): Promise<void>;
   stop(): Promise<void>;
+  /** Forces a session stuck in "stopping" into "stopped". No-op otherwise. */
+  forceStop(): Promise<void>;
   /** Idempotent: clears journal, audio, segments and the session row. */
   deleteSession(sessionId: string): Promise<void>;
   /** Classifies a journal left by a previous process. Never auto-resumes. */
@@ -386,6 +388,31 @@ export function createRecorderService(
     });
   }
 
+  /**
+   * Final-state path for a stop that never completed: the port already had
+   * its chance to stop, so this never waits on it again — it fires the stop
+   * best-effort and dispatches `STOPPED` right away, so the UI always leaves
+   * "stopping" even when the port hung on its own stop request.
+   */
+  async function forceStop(): Promise<void> {
+    if (state.status !== "stopping") {
+      return;
+    }
+    void options.port.stop().catch(() => undefined);
+    portActive = false;
+    try {
+      await dispatch({ type: "STOPPED", at: now() });
+      emit({ type: "elapsed", elapsedMs: state.elapsedMs });
+      await patchSession({
+        status: "stopped",
+        endedAt: now(),
+        durationMs: state.elapsedMs,
+      });
+    } catch {
+      // Persistence failures must not keep the session in "stopping".
+    }
+  }
+
   async function deleteSession(sessionId: string): Promise<void> {
     if (
       state.sessionId === sessionId &&
@@ -499,6 +526,7 @@ export function createRecorderService(
     pause,
     resume,
     stop,
+    forceStop,
     deleteSession,
     recoverOnLaunch,
     dispose,

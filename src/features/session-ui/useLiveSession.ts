@@ -30,6 +30,12 @@ import type {
   LiveSessionViewModel,
   TranscriptRow,
 } from "./types";
+import { withTimeout } from "./with-timeout";
+
+/** Hard budget for the transcription stop; Stop must never hang on ASR. */
+const TRANSCRIPT_STOP_TIMEOUT_MS = 8_000;
+/** Hard budget for the recorder stop; Stop must never hang on the mic. */
+const RECORDER_STOP_TIMEOUT_MS = 5_000;
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -414,14 +420,39 @@ export function useLiveSession(
     if (!active) {
       return;
     }
+
+    setTranscriptionLoading(false);
+
+    // Transcription stops first so nothing records after the recorder
+    // stopped, and every step races a hard timeout: Stop must never hang in
+    // "stopping". Each failure is caught and continued — the force-stop below
+    // still ends the session.
     try {
-      await active.recorder.stop();
-    } catch (cause) {
-      setError(messageOf(cause));
-      setDegraded("recorder_error");
+      await withTimeout(
+        active.transcript.stop(),
+        TRANSCRIPT_STOP_TIMEOUT_MS,
+        "Transcription stop timed out",
+      );
+    } catch {
+      // A wedged or already-dead ASR engine must not block the session stop.
+    }
+
+    try {
+      await withTimeout(
+        active.recorder.stop(),
+        RECORDER_STOP_TIMEOUT_MS,
+        "Recorder stop timed out",
+      );
+    } catch {
+      // A wedged recorder port must not block the session stop either.
     } finally {
-      setTranscriptionLoading(false);
-      await active.transcript.stop().catch(() => undefined);
+      // Force the final state so the UI always leaves "stopping", even when
+      // the port ignored its stop request.
+      try {
+        await active.recorder.forceStop?.();
+      } catch {
+        // Best effort: the session must end regardless of port failures.
+      }
     }
   }, []);
 

@@ -14,7 +14,10 @@ import type {
 } from "@/features/recorder";
 import {
   fetchSettingsStatus,
+  loadLocalModelChoice,
   syncAiSettingsToProxy,
+  vendoredModelId,
+  type LocalModelChoice,
 } from "@/features/recordit/ai-settings";
 import type { LanguagePair } from "@/features/recordit/pairs";
 import { pairSource, pairTarget } from "@/features/recordit/pairs";
@@ -65,6 +68,29 @@ export type AiProviderKind = "openai" | "generic";
 /** Normalizes a status string from `GET /v1/settings` to a provider kind. */
 export function parseAiProvider(value: string | undefined): AiProviderKind {
   return value?.trim().toLowerCase() === "generic" ? "generic" : "openai";
+}
+
+/** Options built for the in-browser Whisper adapter from a device preference. */
+export interface WebWhisperAdapterOptions {
+  /** Vendored Transformers.js model id for the chosen local model size. */
+  readonly modelId: string;
+  /** Length of one transcribed buffer in ms. */
+  readonly segmentMs: number;
+}
+
+/**
+ * Maps the stored local-model choice onto the web Whisper adapter options.
+ *
+ * The model size is a device-only preference: `loadLocalModelChoice()` reads
+ * it from this device and the resulting `modelId` is passed explicitly so the
+ * adapter never has to guess. Kept pure so the modelId wiring is
+ * unit-testable.
+ */
+export function webWhisperOptions(
+  choice: LocalModelChoice,
+  segmentMs = 5_000,
+): WebWhisperAdapterOptions {
+  return { modelId: vendoredModelId(choice), segmentMs };
 }
 
 /**
@@ -361,7 +387,9 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
           kind: "web",
           supported: true,
           source: "on_device",
-          adapter: asrFeature.createWebWhisperAdapter({ segmentMs: 5000 }),
+          adapter: asrFeature.createWebWhisperAdapter(
+            webWhisperOptions(await loadLocalModelChoice()),
+          ),
           reason: "Local Whisper runs in your browser.",
         }
       : webAsrMode === "browser"

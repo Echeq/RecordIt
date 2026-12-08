@@ -16,12 +16,15 @@ import {
   clearAiSettings,
   fetchSettingsStatus,
   loadAiSettings,
+  loadLocalModelChoice,
   providerPresets,
   saveAiSettings,
+  saveLocalModelChoice,
   syncAiSettingsToProxy,
   type AiProviderSetting,
   type AiSettings,
   type AiSettingsStatus,
+  type LocalModelChoice,
 } from "@/features/recordit/ai-settings";
 import {
   getSettings,
@@ -119,6 +122,18 @@ const PROVIDER_TABS = PROVIDER_PRESETS.map((preset) => ({
 const PROVIDER_NOTE =
   "Chat models: translation and study pack. Audio transcription stays on-device (browser Whisper).";
 
+/** Local model selector options for the web on-device transcriber. */
+const LOCAL_MODEL_TABS: readonly {
+  readonly key: LocalModelChoice;
+  readonly label: string;
+}[] = [
+  { key: "base", label: "Balanced (base, ~50 MB)" },
+  { key: "small", label: "Accurate (small, ~250 MB)" },
+];
+
+const LOCAL_MODEL_NOTE =
+  "Applies to the next recording. Stored on this device.";
+
 interface AiFieldProps {
   readonly label: string;
   readonly value: string;
@@ -175,6 +190,9 @@ export default function RecordItSettingsScreen() {
   );
   const [providerChoice, setProviderChoice] = useState<ProviderChoice>(() =>
     providerChoiceOf(loadAiSettings()),
+  );
+  const [localModel, setLocalModel] = useState<LocalModelChoice>(() =>
+    loadLocalModelChoice(),
   );
   const [proxyStatus, setProxyStatus] = useState<AiSettingsStatus | null>(null);
   const [aiChecking, setAiChecking] = useState(true);
@@ -276,6 +294,13 @@ export default function RecordItSettingsScreen() {
     },
     [updateDraft],
   );
+
+  const onSelectLocalModel = useCallback((choice: string): void => {
+    if (choice !== "base" && choice !== "small") {
+      return;
+    }
+    setLocalModel(saveLocalModelChoice(choice));
+  }, []);
 
   const onSaveAi = useCallback(async (): Promise<void> => {
     if (aiBusy !== null) {
@@ -418,6 +443,39 @@ export default function RecordItSettingsScreen() {
             );
           })}
         </View>
+
+        {Platform.OS === "web" ? (
+          <View style={styles.section} testID="local-model-card">
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Local model</Text>
+              <Pill
+                label="On-device"
+                size="sm"
+                testID="local-model-pill"
+                variant="mint"
+              />
+            </View>
+            <Text style={styles.sectionSubtitle}>
+              Whisper model the browser downloads for on-device transcription.
+            </Text>
+            <View style={styles.aiCard}>
+              <View style={styles.field}>
+                <Text style={styles.fieldLabel}>Local model</Text>
+                <SegmentedTabs
+                  accessibilityLabel="Local model"
+                  items={LOCAL_MODEL_TABS}
+                  onChange={onSelectLocalModel}
+                  style={styles.providerTabs}
+                  testID="local-model"
+                  value={localModel}
+                />
+                <Text style={styles.fieldHint} testID="local-model-note">
+                  {LOCAL_MODEL_NOTE}
+                </Text>
+              </View>
+            </View>
+          </View>
+        ) : null}
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>

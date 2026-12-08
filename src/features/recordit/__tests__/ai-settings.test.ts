@@ -423,3 +423,93 @@ describe("recordit AI settings", () => {
     expect(reloaded.loadAiSettings().apiKey).toBe("");
   });
 });
+
+describe("recordit local model choice", () => {
+  const LOCAL_MODEL_KEY = "recordit-local-model";
+
+  it("maps choices onto vendored Transformers.js model ids", () => {
+    const ai = freshAi();
+
+    expect(ai.vendoredModelId("base")).toBe("Xenova/whisper-base");
+    expect(ai.vendoredModelId("small")).toBe("Xenova/whisper-small");
+  });
+
+  it("defaults to base without storage or a stored key", () => {
+    Reflect.deleteProperty(globalThis, "localStorage");
+    const ai = freshAi();
+    expect(ai.loadLocalModelChoice()).toBe("base");
+
+    installStorage(createStorage());
+    expect(freshAi().loadLocalModelChoice()).toBe("base");
+  });
+
+  it("round-trips the choice through localStorage", () => {
+    const storage = createStorage();
+    installStorage(storage);
+    const ai = freshAi();
+
+    expect(ai.saveLocalModelChoice("small")).toBe("small");
+    expect(storage.setItem).toHaveBeenCalledWith(
+      LOCAL_MODEL_KEY,
+      expect.any(String),
+    );
+    expect(JSON.parse(storage.getItem(LOCAL_MODEL_KEY) ?? "null")).toBe(
+      "small",
+    );
+
+    const reloaded = freshAi();
+    expect(reloaded.loadLocalModelChoice()).toBe("small");
+
+    // Switching back persists "base" over "small".
+    expect(reloaded.saveLocalModelChoice("base")).toBe("base");
+    expect(freshAi().loadLocalModelChoice()).toBe("base");
+  });
+
+  it("falls back to base for corrupt or unknown stored values", () => {
+    const storage = createStorage();
+    installStorage(storage);
+    storage.setItem(LOCAL_MODEL_KEY, "not-json");
+    expect(freshAi().loadLocalModelChoice()).toBe("base");
+
+    storage.setItem(LOCAL_MODEL_KEY, JSON.stringify("tiny"));
+    expect(freshAi().loadLocalModelChoice()).toBe("base");
+
+    storage.setItem(LOCAL_MODEL_KEY, JSON.stringify(2));
+    expect(freshAi().loadLocalModelChoice()).toBe("base");
+  });
+
+  it("never sends the local model choice to the proxy", async () => {
+    const storage = createStorage(
+      JSON.stringify({
+        apiKey: "sk-test",
+        baseUrl: "https://api.openai.com/v1",
+        chatModel: "gpt-4o-mini",
+        transcribeModel: "whisper-1",
+        provider: "openai",
+        remember: true,
+      }),
+    );
+    installStorage(storage);
+    storage.setItem(LOCAL_MODEL_KEY, JSON.stringify("small"));
+    process.env.EXPO_PUBLIC_API_BASE_URL = "";
+    const fetchMock = jest.fn(
+      async (_input: string, _init?: FetchCallInit) =>
+        jsonResponse({ configured: true, provider: "openai", source: "runtime" }),
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+    const ai = freshAi();
+
+    const result = await ai.syncAiSettingsToProxy();
+
+    expect(result.kind).toBe("synced");
+    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body ?? "{}");
+    expect(body).toEqual({
+      apiKey: "sk-test",
+      baseUrl: "https://api.openai.com/v1",
+      chatModel: "gpt-4o-mini",
+      transcribeModel: "whisper-1",
+      provider: "openai",
+    });
+    expect("localModel" in body).toBe(false);
+  });
+});

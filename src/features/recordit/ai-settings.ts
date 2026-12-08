@@ -275,6 +275,73 @@ export function saveAiSettings(settings: AiSettings): AiSettings {
 }
 
 /**
+ * Local Whisper model size for the on-device web transcriber.
+ *
+ * This is a device-only preference: it lives in its own `localStorage` key
+ * and is never part of the payload pushed to the proxy.
+ */
+export type LocalModelChoice = "base" | "small";
+
+/** Choice on a fresh install or when storage cannot be read. */
+export const DEFAULT_LOCAL_MODEL: LocalModelChoice = "base";
+
+/** `localStorage` key for the device-only local model choice. */
+export const LOCAL_MODEL_STORAGE_KEY = "recordit-local-model";
+
+/** Transformers.js model ids vendored into this origin, keyed by choice. */
+const VENDORED_MODEL_IDS: Record<LocalModelChoice, string> = {
+  base: "Xenova/whisper-base",
+  small: "Xenova/whisper-small",
+};
+
+/** Same-origin model id the web Whisper pipeline should load for a choice. */
+export function vendoredModelId(choice: LocalModelChoice): string {
+  return VENDORED_MODEL_IDS[choice] ?? VENDORED_MODEL_IDS.base;
+}
+
+function asLocalModelChoice(value: unknown): LocalModelChoice {
+  return value === "small" ? "small" : DEFAULT_LOCAL_MODEL;
+}
+
+/**
+ * Reads the local model choice, falling back to the default without storage
+ * (native or Jest), for missing keys and for corrupt or unknown values.
+ */
+export function loadLocalModelChoice(): LocalModelChoice {
+  const store = resolveStorage();
+  if (store !== null) {
+    try {
+      const raw = store.getItem(LOCAL_MODEL_STORAGE_KEY);
+      if (raw !== null) {
+        return asLocalModelChoice(JSON.parse(raw));
+      }
+    } catch {
+      // Unreadable or corrupt storage falls back to the default.
+    }
+  }
+  return DEFAULT_LOCAL_MODEL;
+}
+
+/**
+ * Persists the local model choice and returns the normalized value.
+ *
+ * Failures are swallowed: the in-memory value still applies for this
+ * process, which is all the current session needs.
+ */
+export function saveLocalModelChoice(choice: LocalModelChoice): LocalModelChoice {
+  const value = asLocalModelChoice(choice);
+  const store = resolveStorage();
+  if (store !== null) {
+    try {
+      store.setItem(LOCAL_MODEL_STORAGE_KEY, JSON.stringify(value));
+    } catch {
+      // In-memory persistence is enough for this process.
+    }
+  }
+  return value;
+}
+
+/**
  * Proxy origin for browser requests.
  *
  * Empty means same-origin, which is how the container serves the web build

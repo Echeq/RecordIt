@@ -37,6 +37,12 @@ export interface RecorderLike {
   pause(): Promise<void>;
   resume(): Promise<void>;
   stop(): Promise<void>;
+  /**
+   * Forces a stop that is stuck in "stopping" to its final "stopped" state so
+   * the UI never hangs there. Optional: the hook degrades gracefully when a
+   * test double omits it.
+   */
+  forceStop?(): Promise<void>;
   deleteSession(sessionId: string): Promise<void>;
 }
 

@@ -18,6 +18,8 @@ const UNAVAILABLE_MESSAGE =
 const TIMER_INTERVAL_MS = 100;
 const TIMING_SAMPLE_RATE = 16000;
 const TIMING_LEVEL = 0.5;
+/** onstop is not guaranteed to fire; stop() gives up waiting after this. */
+const STOP_TIMEOUT_MS = 2500;
 
 const MIME_CANDIDATES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
 
@@ -289,9 +291,36 @@ class WebRecorderPort implements RecorderPort {
     }
 
     if (stopped !== null) {
-      await stopped;
+      // MediaRecorder's onstop is not guaranteed to fire (a wedged encoder
+      // can swallow it); race it with a timer so stop() always resolves.
+      let timedOut = true;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          resolve();
+        }, STOP_TIMEOUT_MS);
+        void stopped.then(
+          () => {
+            timedOut = false;
+            clearTimeout(timer);
+            resolve();
+          },
+          () => {
+            timedOut = false;
+            clearTimeout(timer);
+            resolve();
+          },
+        );
+      });
+      if (timedOut && recorder !== null) {
+        // Detach the late handler so a stale onstop cannot finalize the
+        // chunks of a future session, then salvage whatever was collected.
+        recorder.onstop = null;
+        this.finalize();
+      }
     }
 
+    // On the timeout path this force-releases the tracks so the microphone
+    // really turns off even though onstop never fired.
     this.releaseStream();
     this.recorder = null;
     this.stopPromise = null;

@@ -1,6 +1,30 @@
 import { describe, expect, it } from "@jest/globals";
 
-import { parseAiProvider, selectWebAsrMode } from "../default-deps";
+import {
+  parseAiProvider,
+  selectWebAsrMode,
+  webWhisperOptions,
+} from "../default-deps";
+
+describe("webWhisperOptions", () => {
+  it("wires the local model choice onto the vendored model id", () => {
+    expect(webWhisperOptions("base")).toEqual({
+      modelId: "Xenova/whisper-base",
+      segmentMs: 5000,
+    });
+    expect(webWhisperOptions("small")).toEqual({
+      modelId: "Xenova/whisper-small",
+      segmentMs: 5000,
+    });
+  });
+
+  it("honours a custom segment length", () => {
+    expect(webWhisperOptions("small", 4_000)).toEqual({
+      modelId: "Xenova/whisper-small",
+      segmentMs: 4_000,
+    });
+  });
+});
 
 describe("selectWebAsrMode", () => {
   it("maps on-device to the in-browser Whisper adapter", () => {
