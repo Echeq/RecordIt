@@ -60,6 +60,8 @@ export interface LiveSessionViewModel {
   readonly degraded?: DegradedReason;
   readonly cloudConsent: boolean;
   readonly asrLabel: string;
+  /** True while the ASR engine is still starting after the recorder began. */
+  readonly transcriptionLoading: boolean;
   readonly error?: string;
 }
 

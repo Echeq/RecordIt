@@ -866,6 +866,10 @@ export function createWebWhisperAdapter(
   let segmentIndex = 0;
   let lastEndMs = 0;
   let queue: Promise<void> = Promise.resolve();
+  /** True between `pause()` and `resume()`: capture is suspended, not torn down. */
+  let paused = false;
+  /** Wall clock (ms) captured when the pause began. */
+  let pausedAtMs = 0;
   const silenceRms = options.silenceRms ?? DEFAULT_SILENCE_RMS;
 
   /**
@@ -1014,7 +1018,7 @@ export function createWebWhisperAdapter(
   }
 
   function handleWorkletMessage(event: { readonly data?: unknown }): void {
-    if (!active || callbacks === null) {
+    if (!active || paused || callbacks === null) {
       return;
     }
     const chunk = event.data;
@@ -1056,6 +1060,8 @@ export function createWebWhisperAdapter(
     async start(startOptions) {
       callbacks = startOptions;
       active = true;
+      paused = false;
+      pausedAtMs = 0;
       segmentIndex = 0;
       lastEndMs = 0;
       pendingNative = null;
@@ -1187,9 +1193,44 @@ export function createWebWhisperAdapter(
     push() {
       // The adapter reads the microphone directly; recorder PCM is ignored.
     },
+    pause() {
+      if (!active || paused) {
+        return;
+      }
+      paused = true;
+      pausedAtMs = Date.now();
+      // Drop the partial buffer and any pending native-rate samples: nothing
+      // recorded across the pause may be transcribed, so a resume cannot
+      // produce a giant mixed segment of nonsense.
+      pendingNative = null;
+      buffer = null;
+    },
+    resume() {
+      if (!active) {
+        return;
+      }
+      if (paused) {
+        // The paused duration counts as untranscribed audio time: skip that
+        // many segments so the next full buffer keeps the timeline monotonic
+        // instead of overwriting timestamps from before the pause.
+        const pausedDurationMs = Math.max(0, Date.now() - pausedAtMs);
+        const skippedSegments = Math.max(
+          1,
+          Math.ceil(pausedDurationMs / segmentMs),
+        );
+        segmentIndex += skippedSegments;
+        lastEndMs = Math.max(lastEndMs, segmentIndex * segmentMs);
+      }
+      paused = false;
+      pausedAtMs = 0;
+      pendingNative = null;
+      buffer = null;
+    },
     async stop() {
       const wasActive = active;
       active = false;
+      paused = false;
+      pausedAtMs = 0;
 
       const partial = buffer;
       buffer = null;

@@ -194,6 +194,12 @@ function createMockTranscript(): TranscriptFeed {
     push() {
       // The script advances on its own timers; audio chunks are ignored.
     },
+    pause() {
+      // The scripted mock ASR has nothing real to suspend.
+    },
+    resume() {
+      // The scripted mock ASR keeps running across a pause.
+    },
   };
 }
 

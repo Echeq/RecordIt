@@ -142,6 +142,7 @@ function describeSpeechError(event: SpeechErrorEventLike): string {
 export function createWebSpeechAdapter(): AsrAdapter {
   let recognition: SpeechRecognitionLike | null = null;
   let active = false;
+  let paused = false;
   let callbacks: AsrStartOptions | null = null;
   let sessionStartMs = 0;
   let lastEndMs = 0;
@@ -183,7 +184,7 @@ export function createWebSpeechAdapter(): AsrAdapter {
   }
 
   function handleResult(event: SpeechResultEventLike): void {
-    if (!active || callbacks === null) {
+    if (!active || paused || callbacks === null) {
       return;
     }
     restartDelayMs = INITIAL_RESTART_MS;
@@ -222,7 +223,9 @@ export function createWebSpeechAdapter(): AsrAdapter {
   }
 
   function handleError(event: SpeechErrorEventLike): void {
-    if (!active || callbacks === null) {
+    // Stopping the recognizer for a pause can surface an `aborted` error;
+    // while paused nothing is transcribed, so no error is reported either.
+    if (!active || paused || callbacks === null) {
       return;
     }
     callbacks.onError(new Error(describeSpeechError(event)));
@@ -240,7 +243,7 @@ export function createWebSpeechAdapter(): AsrAdapter {
     next.onerror = handleError;
     next.onend = () => {
       recognition = null;
-      if (active) {
+      if (active && !paused) {
         scheduleRestart();
       }
     };
@@ -260,6 +263,7 @@ export function createWebSpeechAdapter(): AsrAdapter {
 
   function stopRecognition(): void {
     active = false;
+    paused = false;
     clearRestartTimer();
     const current = recognition;
     recognition = null;
@@ -288,6 +292,7 @@ export function createWebSpeechAdapter(): AsrAdapter {
     async start(options) {
       callbacks = options;
       active = true;
+      paused = false;
       sessionStartMs = nowMs();
       lastEndMs = 0;
       restartDelayMs = INITIAL_RESTART_MS;
@@ -301,6 +306,34 @@ export function createWebSpeechAdapter(): AsrAdapter {
     },
     push() {
       // Browser recognition listens to the microphone itself; PCM is ignored.
+    },
+    pause() {
+      if (!active || paused) {
+        return;
+      }
+      paused = true;
+      clearRestartTimer();
+      const current = recognition;
+      recognition = null;
+      if (current !== null) {
+        try {
+          current.stop();
+        } catch {
+          // Stopping an already-stopped recognizer must stay idempotent.
+        }
+      }
+    },
+    resume() {
+      if (!active || !paused) {
+        return;
+      }
+      paused = false;
+      const constructor = recognitionConstructor();
+      if (constructor === null) {
+        reportUnsupported();
+        return;
+      }
+      openRecognition(constructor);
     },
     async stop() {
       stopRecognition();

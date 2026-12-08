@@ -55,6 +55,7 @@ const EMPTY_VIEW: LiveSessionViewModel = {
   translationMode: "auto",
   cloudConsent: false,
   asrLabel: "Chinese ASR",
+  transcriptionLoading: false,
 };
 
 /**
@@ -82,6 +83,7 @@ export function useLiveSession(
   const [degraded, setDegraded] = useState<DegradedReason | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [asrUnavailable, setAsrUnavailable] = useState(false);
+  const [transcriptionLoading, setTranscriptionLoading] = useState(false);
 
   const sessionIdRef = useRef(deps?.sessionId ?? createSessionId());
   const langRef = useRef<TargetLang>(deps?.language.get() ?? "en");
@@ -304,17 +306,7 @@ export function useLiveSession(
     }
 
     setError(undefined);
-
-    try {
-      await active.transcript.start(sessionIdRef.current);
-      setAsrUnavailable(false);
-    } catch (cause) {
-      const asrError =
-        cause instanceof Error ? cause : new Error(messageOf(cause));
-      setAsrUnavailable(true);
-      setDegraded("asr_unavailable");
-      setError(formatAsrStartError(asrError));
-    }
+    setTranscriptionLoading(true);
 
     try {
       const started = await active.recorder.start(sessionIdRef.current);
@@ -327,6 +319,25 @@ export function useLiveSession(
       setError(messageOf(cause));
       setDegraded("recorder_error");
     }
+
+    // The ASR engine can take seconds to load; it must not block the recorder
+    // from starting. Failures surface through the degraded banner, not as a
+    // failed session start.
+    void active.transcript
+      .start(sessionIdRef.current)
+      .then(() => {
+        setAsrUnavailable(false);
+      })
+      .catch((cause: unknown) => {
+        const asrError =
+          cause instanceof Error ? cause : new Error(messageOf(cause));
+        setAsrUnavailable(true);
+        setDegraded("asr_unavailable");
+        setError(formatAsrStartError(asrError));
+      })
+      .finally(() => {
+        setTranscriptionLoading(false);
+      });
   }, []);
 
   const arm = useCallback(
@@ -374,6 +385,8 @@ export function useLiveSession(
       return;
     }
     try {
+      // Transcription stops first so nothing records after the recorder paused.
+      active.transcript.pause?.();
       await active.recorder.pause();
     } catch (cause) {
       setError(messageOf(cause));
@@ -388,6 +401,8 @@ export function useLiveSession(
     }
     try {
       await active.recorder.resume();
+      // Transcription restarts only after the recorder is live again.
+      active.transcript.resume?.();
     } catch (cause) {
       setError(messageOf(cause));
       setDegraded("recorder_error");
@@ -405,6 +420,7 @@ export function useLiveSession(
       setError(messageOf(cause));
       setDegraded("recorder_error");
     } finally {
+      setTranscriptionLoading(false);
       await active.transcript.stop().catch(() => undefined);
     }
   }, []);
@@ -414,6 +430,8 @@ export function useLiveSession(
     if (!active) {
       return;
     }
+
+    setTranscriptionLoading(false);
 
     try {
       await active.transcript.stop();
@@ -490,6 +508,7 @@ export function useLiveSession(
     asrLabel: asrUnavailable
       ? "ASR unavailable"
       : (deps.asrLabel ?? "Chinese ASR"),
+    transcriptionLoading,
     error,
     actions,
   };

@@ -221,6 +221,12 @@ export default function LiveSessionScreen() {
             <Text style={styles.asrLabel}>{session.asrLabel}</Text>
           </View>
 
+          {session.transcriptionLoading ? (
+            <Text style={styles.transcriptionLoading} testID="transcription-loading">
+              Loading transcription engine…
+            </Text>
+          ) : null}
+
           {session.degraded !== undefined ? (
             <DegradedBanner
               reason={session.degraded}
@@ -383,6 +389,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     textAlign: "right",
+  },
+  transcriptionLoading: {
+    ...typography.caption,
+    color: colors.textSecondary,
   },
   inlineError: {
     ...typography.caption,

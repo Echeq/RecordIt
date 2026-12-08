@@ -1403,3 +1403,129 @@ describe("web whisper adapter", () => {
     expect(errors[0]!.message).toContain("whisper-base: 404");
   });
 });
+
+describe("web whisper pause/resume", () => {
+  it("drops the partial buffer on pause and resumes with a clean segment", async () => {
+    installWeb();
+    const transformers = installTransformers();
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    const node = FakeAudioWorkletNode.instances[0];
+    // One complete segment…
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
+    }
+    await drainQueue();
+    expect(finals).toHaveLength(1);
+    expect(finals[0]).toMatchObject({ startMs: 0, endMs: 5000 });
+
+    // …then a partial 2 s buffer that must be dropped by pause().
+    for (let index = 0; index < 2; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
+    }
+    adapter.pause!();
+    // Chunks arriving while paused are ignored.
+    for (let index = 0; index < 3; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
+    }
+    await drainQueue();
+
+    expect(transformers.transcribed).toHaveLength(1);
+    expect(finals).toHaveLength(1);
+    expect(errors).toHaveLength(0);
+
+    adapter.resume!();
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
+    }
+    await drainQueue();
+
+    expect(errors).toHaveLength(0);
+    expect(finals).toHaveLength(2);
+    // No exact-timestamp assertion: the resume timeline skip depends on the
+    // real clock. It must simply stay monotonic after the pause.
+    expect(finals[1]!.startMs).toBeGreaterThanOrEqual(finals[0]!.endMs);
+    expect(finals[1]!.endMs).toBeGreaterThan(finals[1]!.startMs);
+    expect(transformers.transcribed).toHaveLength(2);
+  });
+
+  it("still emits a segment whose inference was queued before the pause", async () => {
+    installWeb();
+    installTransformers();
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    const node = FakeAudioWorkletNode.instances[0];
+    // The full buffer is enqueued, but the inference has not run yet.
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
+    }
+    adapter.pause!();
+    await drainQueue();
+
+    expect(errors).toHaveLength(0);
+    expect(finals).toHaveLength(1);
+
+    await adapter.stop();
+  });
+
+  it("ignores every chunk pushed while paused", async () => {
+    installWeb();
+    const transformers = installTransformers();
+    const finals: RawSegment[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: () => undefined,
+      }),
+    );
+
+    const node = FakeAudioWorkletNode.instances[0];
+    adapter.pause!();
+    for (let index = 0; index < 10; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
+    }
+    await drainQueue();
+
+    expect(transformers.transcribed).toHaveLength(0);
+    expect(finals).toHaveLength(0);
+
+    adapter.resume!();
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
+    }
+    await drainQueue();
+
+    expect(transformers.transcribed).toHaveLength(1);
+    expect(finals).toHaveLength(1);
+    expect(finals[0]!.startMs).toBeGreaterThanOrEqual(5000);
+  });
+
+  it("does not resume an adapter that never started", async () => {
+    installWeb();
+    installTransformers();
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    expect(() => adapter.resume!()).not.toThrow();
+    expect(() => adapter.pause!()).not.toThrow();
+  });
+});

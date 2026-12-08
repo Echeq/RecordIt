@@ -314,6 +314,10 @@ export function createWebServerAsrAdapter(
   let sessionStartMs = 0;
   let lastEndMs = 0;
   let queue: Promise<void> = Promise.resolve();
+  /** True between `pause()` and `resume()`: segments are not recorded. */
+  let paused = false;
+  /** Recorder constructor and stream kept so `resume()` can restart capture. */
+  let activeConstructor: MediaRecorderConstructorLike | null = null;
 
   function clearTimer(): void {
     if (timer !== null) {
@@ -418,7 +422,7 @@ export function createWebServerAsrAdapter(
         }
       }
 
-      if (active) {
+      if (active && !paused) {
         startSegment(constructor, currentStream, startOptions);
       }
     };
@@ -447,7 +451,7 @@ export function createWebServerAsrAdapter(
     }
     if (current.state === "inactive") {
       recorder = null;
-      if (active) {
+      if (active && !paused) {
         startSegment(constructor, currentStream, startOptions);
       }
       return;
@@ -458,7 +462,7 @@ export function createWebServerAsrAdapter(
       if (recorder === current) {
         recorder = null;
       }
-      if (active) {
+      if (active && !paused) {
         startSegment(constructor, currentStream, startOptions);
       }
     }
@@ -480,6 +484,7 @@ export function createWebServerAsrAdapter(
       callbacks = startOptions;
       disposed = false;
       active = true;
+      paused = false;
       sessionStartMs = nowMs();
       lastEndMs = 0;
       queue = Promise.resolve();
@@ -506,6 +511,7 @@ export function createWebServerAsrAdapter(
       }
 
       mimeType = pickSegmentMime(constructor);
+      activeConstructor = constructor;
 
       let nextStream: MediaStreamLike;
       try {
@@ -540,8 +546,46 @@ export function createWebServerAsrAdapter(
     push() {
       // MediaRecorder reads the microphone directly; recorder PCM is ignored.
     },
+    pause() {
+      if (!active || paused) {
+        return;
+      }
+      paused = true;
+      clearTimer();
+      // Stop the open segment: its `onstop` enqueues the partial segment but
+      // the restart is guarded by `!paused`, so capture stays suspended.
+      const current = recorder;
+      if (current !== null && current.state !== "inactive") {
+        try {
+          current.stop();
+        } catch {
+          // Stopping an already-stopped recorder must stay idempotent.
+        }
+      }
+      recorder = null;
+    },
+    resume() {
+      if (!active || !paused) {
+        return;
+      }
+      paused = false;
+      const constructor = activeConstructor;
+      const currentStream = stream;
+      const startOptions = callbacks;
+      if (constructor === null || currentStream === null || startOptions === null) {
+        return;
+      }
+      startSegment(constructor, currentStream, startOptions);
+      if (!active) {
+        return;
+      }
+      timer = setInterval(() => {
+        rotate(constructor, currentStream, startOptions);
+      }, segmentMs);
+    },
     async stop() {
       active = false;
+      paused = false;
       clearTimer();
 
       const current = recorder;
@@ -576,6 +620,7 @@ export function createWebServerAsrAdapter(
     dispose() {
       disposed = true;
       active = false;
+      paused = false;
       clearTimer();
       const current = recorder;
       recorder = null;

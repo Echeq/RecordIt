@@ -68,6 +68,17 @@ export interface AsrAdapter {
   push(chunk: PcmChunk): Promise<void> | void;
   stop(): Promise<void>;
   dispose(): void;
+  /**
+   * Suspends capture and buffering without releasing the engine, so resuming
+   * cannot transcribe a giant buffer that mixes pre- and post-pause audio.
+   * Optional: adapters without a real pause are left running.
+   */
+  pause?(): void;
+  /**
+   * Resumes after `pause()`. The timeline (`RawSegment` timestamps) keeps
+   * advancing monotonically; the paused duration counts as untranscribed time.
+   */
+  resume?(): void;
 }
 
 /** Result of the platform/OS based selector. */

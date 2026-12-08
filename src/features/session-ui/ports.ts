@@ -70,6 +70,13 @@ export interface TranscriptFeed {
   stop(): Promise<void>;
   /** Feeds one recorder chunk to the ASR adapter. */
   push(chunk: PcmChunk): void;
+  /**
+   * Suspends transcription without stopping the session. Optional: feeds
+   * backed by adapters without a real pause are left running.
+   */
+  pause?(): void;
+  /** Resumes transcription after `pause()`. */
+  resume?(): void;
 }
 
 /** Persists the consent decision before the recorder is allowed to arm. */

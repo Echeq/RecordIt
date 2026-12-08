@@ -252,4 +252,81 @@ describe("web speech adapter", () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]!.message).toContain("SpeechRecognition");
   });
+
+  it("pauses capture and resumes with a fresh recognition", async () => {
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebSpeechAdapter();
+    await adapter.start({
+      sessionId: "session-pause",
+      language: "zh",
+      onPartial: () => undefined,
+      onFinal: (segment) => finals.push(segment),
+      onError: (error) => {
+        errors.push(error);
+      },
+    });
+
+    const first = FakeRecognition.instances[0]!;
+    emit(first, [{ text: "第一句", isFinal: true }]);
+    expect(finals).toHaveLength(1);
+
+    adapter.pause!();
+    expect(first.stopCalls).toBe(1);
+    // Double pause and further results stay inert while paused.
+    adapter.pause!();
+    emit(first, [{ text: "暂停期间", isFinal: true }]);
+    first.onerror?.({ error: "network" });
+    expect(finals).toHaveLength(1);
+    expect(errors).toHaveLength(0);
+
+    adapter.resume!();
+    const second = FakeRecognition.instances[1]!;
+    expect(second.startCalls).toBe(1);
+    emit(second, [{ text: "第二句", isFinal: true }]);
+    expect(finals).toHaveLength(2);
+    expect(finals[1]!.startMs).toBeGreaterThanOrEqual(finals[0]!.endMs);
+    expect(errors).toHaveLength(0);
+
+    await adapter.stop();
+    expect(second.stopCalls).toBe(1);
+  });
+
+  it("does not restart recognition when resume runs without a pause", async () => {
+    const adapter = createWebSpeechAdapter();
+    await adapter.start({
+      sessionId: "session-no-pause",
+      language: "zh",
+      onPartial: () => undefined,
+      onFinal: () => undefined,
+      onError: () => undefined,
+    });
+
+    adapter.resume!();
+    expect(FakeRecognition.instances).toHaveLength(1);
+
+    await adapter.stop();
+  });
+
+  it("reports an unsupported browser when resume cannot reopen", async () => {
+    const errors: Error[] = [];
+    const adapter = createWebSpeechAdapter();
+    await adapter.start({
+      sessionId: "session-resume-unsupported",
+      language: "zh",
+      onPartial: () => undefined,
+      onFinal: () => undefined,
+      onError: (error) => {
+        errors.push(error);
+      },
+    });
+
+    adapter.pause!();
+    // The API disappears between pause and resume.
+    setWindow({});
+    adapter.resume!();
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.message).toContain("SpeechRecognition is not available");
+  });
 });

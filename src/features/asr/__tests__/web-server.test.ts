@@ -411,4 +411,73 @@ describe("web server ASR adapter", () => {
       }),
     ).toBeUndefined();
   });
+
+  it("pauses capture and resumes with a fresh segment recorder", async () => {
+    jest.useFakeTimers();
+    installWeb();
+    const calls = installFetch(() => okResponse(`segment-${calls.length}`));
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebServerAsrAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+    expect(FakeMediaRecorder.instances).toHaveLength(1);
+
+    // Pausing stops the open recorder; its partial segment is still posted,
+    // but no new recorder starts and rotation stays off.
+    adapter.pause!();
+    expect(FakeMediaRecorder.instances).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(15_000);
+    expect(FakeMediaRecorder.instances).toHaveLength(1);
+    expect(errors).toHaveLength(0);
+
+    // Double pause and double resume stay inert.
+    adapter.pause!();
+    await adapter.resume!();
+    expect(FakeMediaRecorder.instances).toHaveLength(2);
+    expect(FakeMediaRecorder.instances[1]!.state).toBe("recording");
+    await adapter.resume!();
+    expect(FakeMediaRecorder.instances).toHaveLength(2);
+
+    // Rotation restarts after the resume.
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(FakeMediaRecorder.instances).toHaveLength(3);
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+
+    await adapter.stop();
+    expect(errors).toHaveLength(0);
+  });
+
+  it("stops cleanly while paused", async () => {
+    jest.useFakeTimers();
+    installWeb();
+    const calls = installFetch(() => okResponse("paused-tail"));
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebServerAsrAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    adapter.pause!();
+    await adapter.stop();
+
+    // The partial segment recorded before the pause still arrives.
+    expect(errors).toHaveLength(0);
+    expect(finals).toHaveLength(1);
+    expect(finals[0]!.text).toBe("paused-tail");
+    expect(calls).toHaveLength(1);
+
+    await jest.advanceTimersByTimeAsync(20_000);
+    expect(FakeMediaRecorder.instances).toHaveLength(1);
+  });
 });
