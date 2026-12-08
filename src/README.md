@@ -11,7 +11,7 @@ moves through it, how to run it, and how to verify the live path on hardware.
 | `src/ui/` | Hustoday-style design system: light-theme tokens for color, spacing, radii, typography, and shadow, plus presentation-only components such as `Screen`, `Card`, `ListRow`, `PrimaryButton`, `SegmentedTabs`, `BottomTabBar`, and `Badge`. It holds no business logic, navigation, storage, or network calls. |
 | `src/domain/` | Persistence- and transport-agnostic models: session, segment, consent, translation, job, and study-pack types; typed errors; the `LecturePack JSON v1` schema and validator; repository interfaces; SQLite and in-memory implementations; and append-only migrations. |
 | `src/features/recorder/` | Recorder state machine, recorder service, crash journal and launch reconciliation, the `expo-audio` adapter built on `AudioStream` for native, and the browser adapter built on `navigator.mediaDevices.getUserMedia` + `MediaRecorder`: real int16 PCM plus a WAV file per part on native, a `blob:` object URL on web. Background recording, pause/resume part rotation, and `onRecordingFileChanged` keep `Session.audioPath` current. |
-| `src/features/asr/` | Runtime ASR adapters and selection: Apple on-device for iOS 26, `expo-speech-recognition` for iOS 18-25 with 45-55 s restarts, sherpa-onnx for Android, the in-browser `webWhisper` adapter (Transformers.js: AudioWorklet PCM → 16 kHz → serial q8 inference over 5 s segments), the browser `SpeechRecognition` / `webkitSpeechRecognition` adapter, the web server-ASR adapter that posts 5 s segments to `/v1/transcribe`, a mock adapter, the pure selector, and finalization plus text stitching. |
+| `src/features/asr/` | Runtime ASR adapters and selection: Apple on-device for iOS 26, `expo-speech-recognition` for iOS 18-25 with 45-55 s restarts, sherpa-onnx for Android, the in-browser `webWhisper` adapter (Transformers.js: AudioWorklet PCM → 16 kHz `AudioContext` with a decimation fallback → serial q8 inference over 5 s segments, RMS silence gate, `collapseRepeats`, `no_repeat_ngram_size: 3`, Simplified-Chinese `initial_prompt`, ORT `proxy: true` with `numThreads` 1 unless cross-origin isolated, and an async WebGPU adapter probe that retries on a fresh-module WASM import), the browser `SpeechRecognition` / `webkitSpeechRecognition` adapter, the web server-ASR adapter that posts 5 s segments to `/v1/transcribe`, a mock adapter, the pure selector, and finalization plus text stitching. |
 | `src/features/translation/` | ML Kit on-device engine, cloud engine through the proxy, mock engine, the pure engine-selection policy, and the coordinator that persists lane-tagged translations. |
 | `src/features/study-pack/` | Transcript chunker, reducer, local extractive provider, cloud provider, and the resumable idempotent job runner. |
 | `src/features/session-ui/` | Live-session view model and components: consent gate, recording indicator, dual lane, language toggle, and degraded banner. |
@@ -89,14 +89,17 @@ above is identical in both modes.
 
 On the web build the pipeline swaps only its edges: the recorder port uses
 `navigator.mediaDevices.getUserMedia` + `MediaRecorder`, ASR defaults to the
-in-browser `webWhisper` adapter — an AudioWorklet taps Float32 PCM, a chunked
-decimator resamples it to 16 kHz without dropping boundary samples, and a
-serial queue transcribes each 5 s buffer with the q8 Whisper model so no audio
-leaves the device — with the server Whisper path (`POST /v1/transcribe`,
-5 s segments) in cloud mode and the browser `SpeechRecognition` adapter kept
-as an override alternative, translation calls the same-origin proxy because a
-browser has no ML Kit, and the repositories are the
-in-memory implementations (no SQLite in the tab, so a session ends on reload).
+in-browser `webWhisper` adapter — an AudioWorklet taps Float32 PCM, an
+`AudioContext` forced to 16 kHz delivers it directly (with a chunked decimator
+as fallback for browsers that ignore the forced rate), buffers under the RMS
+silence gate are dropped, and a serial queue transcribes each remaining 5 s
+buffer with the q8 Whisper model, collapsing repeated phrases and prompting
+Chinese sessions toward Simplified characters — with the server Whisper path
+(`POST /v1/transcribe`, 5 s segments) in cloud mode and the browser
+`SpeechRecognition` adapter kept as an override alternative, translation calls
+the same-origin proxy because a browser has no ML Kit, and the repositories are
+the in-memory implementations (no SQLite in the tab, so a session ends on
+reload).
 
 ## Conventions
 
@@ -172,7 +175,9 @@ and iOS toolchains; this repository does not run them from its scripts.
 
 | Symptom | Likely cause | Action |
 | --- | --- | --- |
-| "Microphone requires HTTPS or localhost" on web | The page is served from a plain HTTP origin that is not `localhost`/`127.0.0.1`, so `window.isSecureContext` is false and the browser blocks `getUserMedia` | Open the app on `http://localhost:8080`, or put an HTTPS tunnel in front (`cloudflared tunnel --url http://localhost:8080` or `ngrok http 8080`) and use the printed `https://…` URL. LAN HTTP keeps `/health` and SPA routes working but cannot record. |
+| "Microphone requires HTTPS or localhost" on web | The page is served from a plain HTTP origin that is not `localhost`/`127.0.0.1`, so `window.isSecureContext` is false and the browser blocks `getUserMedia` | Open the app on `http://localhost:8080`, or put an HTTPS tunnel in front (`omarchy pkg add cloudflared` then `cloudflared tunnel --url http://localhost:8080`, or `ngrok http 8080`) and use the printed `https://…` URL. LAN HTTP keeps `/health` and SPA routes working but cannot record. |
+| Transcript empty in a quiet room | The RMS silence gate treats buffers below `0.002` as silence and skips them, so quiet or distant speech produces no segments | Speak clearly and closer to the microphone; this is the intended behavior, not a failed load. Check the session is in Local mode and the engine loaded. |
+| Phone slower than PC | Local Whisper runs on the device; phones, especially iPhone/Safari, have much less WASM/WebGPU headroom than a PC | This is expected. For phone demos switch to Cloud AI (`processingMode: cloud` or `EXPO_PUBLIC_WEB_ASR=server`), which runs on the proxy and provider API; on-device stays available for offline or private runs. |
 | Microphone is busy | Another app or call holds the audio input; `AudioStream` can open only one microphone session | Stop the other recorder or call, return to the app, and start the session again. If the stream still fails, force-quit and relaunch; the recorder surfaces a typed error instead of pretending to record. |
 | "Expo Go is not supported" on start | The client is Expo Go, which has no `expo-audio` `AudioStream` or other native modules | Use `EXPO_PUBLIC_MOCK_MODE=true npx expo start` for a UI-only demo, or install a development build with `npx expo run:android`, or `npx eas-cli build --profile development --platform ios` from Linux. A Metro reload cannot add native modules. |
 | "Invalid project root: .../run:ios/android" | `npx expo run:ios/android` is not a command: the slash joins two different commands. iOS also needs macOS or EAS; Linux has no local iOS toolchain. | Run one command at a time: `npx expo run:android` on Linux, and `npx eas-cli build --profile development --platform ios` for iOS from Linux (or `npx expo run:ios` on macOS). |

@@ -36,6 +36,18 @@ process.
 The MVP has no Hustoday or Bingyan integration; the pack export is the seam for
 a future one.
 
+In Local mode the browser captures PCM through an `AudioContext` forced to
+16 kHz, falling back to the device rate with decimation when the browser ignores
+the request, and enables echo cancellation, noise suppression and automatic
+gain control. A 5 s buffer whose RMS is below the silence gate is skipped,
+transcription runs with `no_repeat_ngram_size: 3`, repeated phrases are
+collapsed, and Chinese sessions pass a Simplified-Chinese `initial_prompt`.
+
+Local runs on the user's device, so speed follows the hardware: a PC
+transcribes comfortably, while phones are slower, especially iPhone/Safari,
+where WebGPU and WASM are more constrained. Cloud AI runs on the proxy and the
+provider API and is the recommended path for phone demos.
+
 ## Prerequisites
 
 - Node.js 18 or newer and npm
@@ -131,14 +143,19 @@ fetch, no Hugging Face download, no key, and instant first use; audio never
 leaves the device. In
 Cloud mode, each 5 s segment goes to the proxy's `POST /v1/transcribe`.
 Recording needs **HTTPS or localhost** because browsers
-block the microphone on plain LAN HTTP. Open `http://localhost:8080` on the
-host, or put a tunnel in front for a phone:
+block the microphone on plain LAN HTTP: a phone that opens
+`http://<lan-ip>:8080` loads the UI but never gets the mic prompt. Open
+`http://localhost:8080` on the host, or put an HTTPS tunnel in front for a
+phone. `cloudflared` is not installed by default:
 
 ```sh
+omarchy pkg add cloudflared
 cloudflared tunnel --url http://localhost:8080
-# or
-ngrok http 8080
 ```
+
+Open the printed `https://…trycloudflare.com` URL on the phone. The tunnel needs
+no same-Wi-Fi network and no firewall change; `ngrok http 8080` is an
+alternative.
 
 Local (in-browser) Whisper needs no key. The key only unlocks the proxy's
 server Whisper plus live translation and study packs: without one the host

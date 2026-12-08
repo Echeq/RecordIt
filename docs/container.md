@@ -38,17 +38,20 @@ Browsers expose the microphone only in a **secure context**: HTTPS or
 
 The static page, `/health` and the proxy still work over LAN HTTP; only the
 microphone (and therefore recording and transcription) is blocked. To test
-recording on a phone, terminate a tunnel in front of the local port and open
-the tunnel URL instead:
+recording on a phone, terminate an HTTPS tunnel in front of the local port and
+open the tunnel URL instead. `cloudflared` is not installed by default:
 
 ```sh
+omarchy pkg add cloudflared
 cloudflared tunnel --url http://localhost:8080
-# or
-ngrok http 8080
 ```
 
 The tunnel gives the page an HTTPS origin, so the browser permits the
-microphone prompt. Use the `https://…` URL the tunnel prints, not the LAN IP.
+microphone prompt. Open the printed `https://…trycloudflare.com` URL on the
+phone: no same-Wi-Fi network is required and no firewall change is needed
+(UFW is not involved, because the tunnel is an outbound connection). `ngrok
+http 8080` is an alternative. A phone that opens `http://<lan-ip>:8080` loads
+the UI but the mic prompt never appears.
 
 ## What does not run
 
@@ -111,6 +114,21 @@ own origin: no CDN, no Hugging Face, no key, and instant first use. No audio is
 uploaded, and `POST /v1/transcribe` with its API key is only needed when the
 user picks Cloud mode. The microphone still requires **HTTPS or localhost**
 exactly as above.
+
+Capture runs through an `AudioContext` forced to 16 kHz, falling back to the
+device rate with decimation when the browser ignores the request, with echo
+cancellation, noise suppression and automatic gain control enabled. A buffer
+whose RMS is below the silence gate is skipped, inference runs with
+`no_repeat_ngram_size: 3` and repeated phrases are collapsed, and Chinese
+sessions pass a Simplified-Chinese `initial_prompt`. ONNX Runtime runs in proxy
+(worker) mode with one thread unless the page is cross-origin isolated, and a
+WebGPU attempt that fails is retried on WASM with a freshly imported engine.
+
+**Model switching:** `EXPO_PUBLIC_WEB_WHISPER_MODEL` picks the model the client
+builds (default `Xenova/whisper-base`). Use `Xenova/whisper-tiny` for phones and
+`Xenova/whisper-small` when accuracy matters more than speed. The vendored
+model must match via the `WHISPER_MODEL_ID` build arg, and the choice changes
+the size of `build/vendor` and therefore the image.
 
 ## Self-hosted Whisper vendor
 

@@ -146,6 +146,9 @@ written.
   working recovery for the G5 scenarios.
 - Consent, translation lane, degraded state, and pack provenance are visible in
   the UI; a fixture run is never presented as a live lecture.
+- Local web transcription quality and latency follow the device: a PC is fast,
+  while phones, especially iPhone/Safari, are slower. The Cloud path is the
+  recommended fallback for low-end phones and phone demos.
 
 ## User flow
 
