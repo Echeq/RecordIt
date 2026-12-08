@@ -47,5 +47,16 @@ export {
   webSpeechSupported,
 } from "./web-speech";
 
+export {
+  createWebServerAsrAdapter,
+  pickSegmentMime,
+  postSegment,
+  transcribeEndpoint,
+} from "./web-server";
+export type {
+  PostSegmentOptions,
+  WebServerAsrOptions,
+} from "./web-server";
+
 export { selectAsrAdapter, selectAsrForDevice } from "./selector";
 export type { AsrSelectOptions } from "./selector";

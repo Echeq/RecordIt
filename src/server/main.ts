@@ -13,9 +13,14 @@ import {
   type ServerResponse,
 } from "node:http";
 import { loadConfig, type ServerConfig } from "./config";
-import { ApiError, errorBody } from "./contracts";
+import {
+  ApiError,
+  errorBody,
+  MAX_TRANSCRIBE_AUDIO_BYTES,
+} from "./contracts";
 import {
   handleStudyPack,
+  handleTranscribe,
   handleTranslate,
   type HandlerDeps,
   type ServerMode,
@@ -27,6 +32,10 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 type BodyRead =
   | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly error: ApiError };
+
+type BinaryBodyRead =
+  | { readonly ok: true; readonly value: Buffer }
   | { readonly ok: false; readonly error: ApiError };
 
 function sendJson(
@@ -45,7 +54,10 @@ function sendJson(
 function setCors(res: ServerResponse): void {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "content-type");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "content-type, x-language, x-consent",
+  );
   res.setHeader("Access-Control-Max-Age", "86400");
 }
 
@@ -136,6 +148,71 @@ function readJsonBody(req: IncomingMessage): Promise<BodyRead> {
   });
 }
 
+function readBinaryBody(
+  req: IncomingMessage,
+  maxBytes: number,
+): Promise<BinaryBodyRead> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let tooLarge = false;
+    let settled = false;
+
+    const settle = (result: BinaryBodyRead): void => {
+      if (!settled) {
+        settled = true;
+        resolve(result);
+      }
+    };
+
+    req.on("data", (chunk: Buffer) => {
+      if (tooLarge) {
+        return;
+      }
+      size += chunk.length;
+      if (size > maxBytes) {
+        tooLarge = true;
+        chunks.length = 0;
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on("end", () => {
+      if (tooLarge) {
+        settle({
+          ok: false,
+          error: new ApiError(
+            413,
+            "payload_too_large",
+            "Request body exceeds the 10 MB limit.",
+          ),
+        });
+        return;
+      }
+      settle({ ok: true, value: Buffer.concat(chunks) });
+    });
+
+    req.on("error", () => {
+      settle({
+        ok: false,
+        error: new ApiError(
+          400,
+          "invalid_body",
+          "Could not read the request body.",
+        ),
+      });
+    });
+  });
+}
+
+function headerValue(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) {
+    return value[0] ?? "";
+  }
+  return value ?? "";
+}
+
 async function route(
   req: IncomingMessage,
   res: ServerResponse,
@@ -172,6 +249,39 @@ async function route(
       return;
     }
     sendJson(res, 200, { ok: true, mode: deps.mode });
+    return;
+  }
+
+  if (pathname === "/v1/transcribe") {
+    if (req.method !== "POST") {
+      methodNotAllowed(res, "POST");
+      return;
+    }
+    const language = headerValue(req.headers["x-language"])
+      .trim()
+      .toLowerCase();
+    const consentHeader = headerValue(req.headers["x-consent"])
+      .trim()
+      .toLowerCase();
+    const mimeType = headerValue(req.headers["content-type"])
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
+    const read = await readBinaryBody(req, MAX_TRANSCRIBE_AUDIO_BYTES);
+    if (!read.ok) {
+      sendJson(res, read.error.status, read.error.toBody());
+      return;
+    }
+    const result = await handleTranscribe(
+      {
+        audio: read.value,
+        mimeType,
+        language,
+        consent: consentHeader === "true",
+      },
+      deps,
+    );
+    sendJson(res, result.status, result.body);
     return;
   }
 

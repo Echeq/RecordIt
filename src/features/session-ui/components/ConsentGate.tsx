@@ -20,6 +20,11 @@ export interface ConsentGateProps {
   /** Disables the primary button while consent is being persisted. */
   busy?: boolean;
   initial?: Partial<ConsentSelection>;
+  /**
+   * Forces the web server-transcription note. Defaults to web + the companion
+   * proxy ASR mode (any value of EXPO_PUBLIC_WEB_ASR other than "browser").
+   */
+  webServerAsr?: boolean;
 }
 
 interface CheckboxRowProps {
@@ -73,6 +78,7 @@ export function ConsentGate({
   onAccept,
   busy = false,
   initial,
+  webServerAsr,
 }: ConsentGateProps): JSX.Element {
   const [record, setRecord] = useState(initial?.record ?? false);
   const [transcribe, setTranscribe] = useState(initial?.transcribe ?? false);
@@ -83,6 +89,11 @@ export function ConsentGate({
     initial?.cloudSummary ?? false,
   );
   const [showPrivacy, setShowPrivacy] = useState(false);
+
+  const usesWebServerAsr =
+    webServerAsr ??
+    (Platform.OS === "web" &&
+      process.env.EXPO_PUBLIC_WEB_ASR?.trim().toLowerCase() !== "browser");
 
   const canAccept = record && transcribe && !busy;
 
@@ -107,6 +118,14 @@ export function ConsentGate({
         <Text style={styles.webNote} testID="consent-web-mic-note">
           Your browser will ask for microphone access when recording starts.
           Microphone access requires HTTPS or localhost.
+        </Text>
+      ) : null}
+
+      {usesWebServerAsr ? (
+        <Text style={styles.webNote} testID="consent-web-server-asr-note">
+          Audio segments are sent to the local companion proxy for
+          transcription. The proxy may forward them to its configured AI
+          provider.
         </Text>
       ) : null}
 

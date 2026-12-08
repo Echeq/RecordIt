@@ -19,6 +19,11 @@ import {
 export interface Provider {
   translate(input: TranslateRequestBody): Promise<TranslationItem[]>;
   studyPack(input: StudyPackRequestBody): Promise<LecturePackV1>;
+  transcribe(
+    audio: Buffer,
+    mimeType: string,
+    language: "zh" | "en",
+  ): Promise<{ text: string }>;
 }
 
 interface ChatCompletionChoice {
@@ -250,6 +255,83 @@ export class OpenAiProvider implements Provider {
     });
 
     return translations;
+  }
+
+  async transcribe(
+    audio: Buffer,
+    mimeType: string,
+    language: "zh" | "en",
+  ): Promise<{ text: string }> {
+    const apiKey = this.config.openaiApiKey;
+    if (apiKey === undefined) {
+      throw new ApiError(
+        503,
+        "transcription_unavailable",
+        "Server transcription requires OPENAI_API_KEY. Set it on the proxy container.",
+      );
+    }
+
+    const form = new FormData();
+    // Copy into a fresh Uint8Array so the Blob owns an ArrayBuffer-backed view.
+    const audioPart = new Uint8Array(audio);
+    form.append(
+      "file",
+      new Blob([audioPart], { type: mimeType }),
+      "segment.webm",
+    );
+    form.append("model", this.config.transcribeModel);
+    form.append("language", language);
+    form.append("response_format", "json");
+
+    let response: Response;
+    try {
+      response = await fetch(
+        `${this.config.openaiBaseUrl}/audio/transcriptions`,
+        {
+          method: "POST",
+          headers: { authorization: `Bearer ${apiKey}` },
+          body: form,
+        },
+      );
+    } catch {
+      throw new ApiError(
+        502,
+        "provider_unavailable",
+        "The transcription provider could not be reached.",
+      );
+    }
+
+    if (!response.ok) {
+      throw new ApiError(
+        502,
+        "provider_error",
+        `The transcription provider returned HTTP ${response.status}.`,
+      );
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new ApiError(
+        502,
+        "invalid_provider_response",
+        "The transcription provider returned a response that is not valid JSON.",
+      );
+    }
+
+    const text =
+      typeof payload === "object" && payload !== null
+        ? (payload as { text?: unknown }).text
+        : undefined;
+    if (typeof text !== "string" || text.trim().length === 0) {
+      throw new ApiError(
+        502,
+        "invalid_provider_response",
+        "The transcription provider returned no text.",
+      );
+    }
+    return { text };
   }
 
   async studyPack(input: StudyPackRequestBody): Promise<LecturePackV1> {

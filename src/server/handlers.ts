@@ -10,9 +10,13 @@ import { validateLecturePack, type LecturePackV1 } from "../domain/lecturepack";
 import {
   ApiError,
   errorBody,
+  isAllowedAudioMimeType,
+  MAX_TRANSCRIBE_AUDIO_BYTES,
   validateStudyPackBody,
   validateTranslateBody,
   type StudyPackRequestBody,
+  type TranscribeRequestBody,
+  type TranscribeResponseBody,
   type TranslateRequestBody,
   type TranslationItem,
 } from "./contracts";
@@ -141,6 +145,76 @@ export async function handleTranslate(
         ? stubTranslate(input)
         : assertTranslations(await deps.provider.translate(input), input);
     return { status: 200, body: { translations } };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/**
+ * Handles POST /v1/transcribe.
+ *
+ * Raw audio arrives from the transport layer, which has already enforced the
+ * 10 MB read limit. Consent, language, emptiness, size and MIME type are
+ * validated here so the provider only ever sees an accepted payload.
+ */
+export async function handleTranscribe(
+  input: TranscribeRequestBody,
+  deps: HandlerDeps,
+): Promise<HandlerResult> {
+  if (input.consent !== true) {
+    return {
+      status: 403,
+      body: errorBody(
+        "consent_required",
+        "Cloud transcription consent is required.",
+      ),
+    };
+  }
+
+  if (input.language !== "zh" && input.language !== "en") {
+    return {
+      status: 400,
+      body: errorBody("validation_error", "Invalid transcribe request.", [
+        "x-language: expected zh or en",
+      ]),
+    };
+  }
+
+  if (input.audio.length === 0) {
+    return {
+      status: 400,
+      body: errorBody("validation_error", "Invalid transcribe request.", [
+        "audio: body must not be empty",
+      ]),
+    };
+  }
+
+  if (input.audio.length > MAX_TRANSCRIBE_AUDIO_BYTES) {
+    return {
+      status: 400,
+      body: errorBody("validation_error", "Invalid transcribe request.", [
+        "audio: body must not exceed 10 MB",
+      ]),
+    };
+  }
+
+  if (!isAllowedAudioMimeType(input.mimeType)) {
+    return {
+      status: 400,
+      body: errorBody("validation_error", "Invalid transcribe request.", [
+        "content-type: expected audio/webm, audio/mp4, audio/ogg or audio/wav",
+      ]),
+    };
+  }
+
+  try {
+    const result = await deps.provider.transcribe(
+      input.audio,
+      input.mimeType,
+      input.language,
+    );
+    const body: TranscribeResponseBody = { text: result.text };
+    return { status: 200, body };
   } catch (error) {
     return failure(error);
   }

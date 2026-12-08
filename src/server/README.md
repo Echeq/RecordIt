@@ -29,6 +29,7 @@ storage.
 | `OPENAI_API_KEY` | empty | Server-side provider key. Never commit it, never send it to the app. |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API base URL. |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Chat completion model. |
+| `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Speech-to-text model used by `POST /v1/transcribe`. |
 | `STUB_MODE` | `false` | `true` forces the deterministic offline stub. Without a key the stub turns on automatically. |
 
 Keys live only in the server process environment. Nothing logs key values or
@@ -44,9 +45,13 @@ transcript text.
 
 ## Endpoints
 
-All request and response bodies are JSON. Unknown fields, missing fields,
-empty segment arrays and raw `audio`/`pcm` fields are rejected. A
-client-supplied API key is never accepted. Maximum body size is 2 MB.
+`/v1/translate` and `/v1/study-pack` take JSON bodies (2 MB limit). Unknown
+fields, missing fields, empty segment arrays and raw `audio`/`pcm` fields are
+rejected. A client-supplied API key is never accepted.
+
+`/v1/transcribe` takes raw audio bytes (10 MB limit) with metadata in headers.
+Its response is JSON. The server never stores the audio and never returns or
+logs it.
 
 ### `GET /health`
 
@@ -73,6 +78,41 @@ client-supplied API key is never accepted. Maximum body size is 2 MB.
 ```
 
 One translation per input segment, in input order.
+
+### `POST /v1/transcribe`
+
+Server-side speech-to-text through the OpenAI transcription API. The request
+body is the raw audio, not JSON, and it is capped at **10 MB**.
+
+| Header | Required | Value |
+| --- | --- | --- |
+| `content-type` | yes | `audio/webm`, `audio/mp4`, `audio/ogg` or `audio/wav` |
+| `x-language` | yes | `zh` or `en` |
+| `x-consent` | yes | `true` (any other value is treated as no consent) |
+
+```bash
+curl -s -X POST localhost:8787/v1/transcribe \
+  -H "content-type: audio/webm" \
+  -H "x-language: zh" \
+  -H "x-consent: true" \
+  --data-binary @segment.webm
+```
+
+`200`
+
+```json
+{ "text": "今天讲线性代数" }
+```
+
+The proxy calls `${OPENAI_BASE_URL}/audio/transcriptions` with the configured
+`OPENAI_TRANSCRIBE_MODEL`. The provider key stays in the server process. If
+`OPENAI_API_KEY` is missing the endpoint returns `503
+transcription_unavailable`; it never falls back to a local or client-side
+transcription.
+
+Privacy: audio is held in memory only for the duration of the request, is
+never written to disk, and is never logged. It is forwarded to the configured
+provider only when `x-consent: true` is present.
 
 ### `POST /v1/study-pack`
 
@@ -124,8 +164,9 @@ Errors use one envelope:
 | 403 | `consent_required` | The required consent flag is not `true`. |
 | 404 | `not_found` | Unknown path. |
 | 405 | `method_not_allowed` | Wrong verb for a known path. |
-| 413 | `payload_too_large` | Body exceeds 2 MB. |
+| 413 | `payload_too_large` | JSON body exceeds 2 MB, or transcribe audio exceeds 10 MB. |
 | 502 | `provider_error` / `invalid_provider_response` / `provider_unavailable` | Live provider failed or returned malformed output. |
+| 503 | `transcription_unavailable` | `/v1/transcribe` was called without a server-side `OPENAI_API_KEY`. |
 | 500 | `internal_error` | Unexpected server failure. |
 
 ## Tests
@@ -136,7 +177,9 @@ npm run server:test   # jest src/server --runInBand
 
 The suite is in-process: no sockets, no network, no real keys. It covers
 consent rejection, malformed bodies, audio rejection, stub determinism and a
-fake live provider returning invalid JSON (typed `502`, no crash).
+fake live provider returning invalid JSON (typed `502`, no crash). The
+transcription tests cover consent, language/MIME/empty/oversize rejection,
+the `503` no-key path and a fake provider returning text.
 
 ## Security notes
 

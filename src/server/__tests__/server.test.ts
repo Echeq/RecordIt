@@ -82,6 +82,9 @@ function stubDeps(): HandlerDeps {
     studyPack: async () => {
       throw new Error("stub mode must not call the provider");
     },
+    transcribe: async () => {
+      throw new Error("stub mode must not call the provider");
+    },
   };
   return { mode: "stub", provider };
 }
@@ -308,6 +311,7 @@ describe("live mode failure handling", () => {
     const provider: Provider = {
       translate: async () => [],
       studyPack: async () => "not-a-json-pack" as unknown as LecturePackV1,
+      transcribe: async () => ({ text: "" }),
     };
     const result = await handleStudyPack(studyBody(), liveDeps(provider));
     expect(result.status).toBe(502);
@@ -331,6 +335,7 @@ describe("live mode failure handling", () => {
           offTopic: [],
           provenance: { generator: "cloud", generatedAt: 1 },
         }) as unknown as LecturePackV1,
+      transcribe: async () => ({ text: "" }),
     };
     const result = await handleStudyPack(studyBody(), liveDeps(provider));
     expect(result.status).toBe(502);
@@ -345,6 +350,9 @@ describe("live mode failure handling", () => {
         throw new Error("network down");
       },
       studyPack: async () => {
+        throw new Error("network down");
+      },
+      transcribe: async () => {
         throw new Error("network down");
       },
     };

@@ -9,8 +9,13 @@
 
 import type { PcmChunk } from "../recorder/types";
 
-/** Where transcript text came from. Mirrors the domain `SegmentSource` subset. */
-export type AsrSource = "on_device" | "mock";
+/**
+ * Where transcript text came from. Mirrors the domain `SegmentSource`.
+ *
+ * `cloud` covers server-side transcription through the companion proxy (for
+ * example the web `MediaRecorder` adapter); no provider key lives in the app.
+ */
+export type AsrSource = "on_device" | "cloud" | "mock";
 
 /** Language the classroom audio is transcribed in. */
 export type AsrLanguage = "zh" | "en";

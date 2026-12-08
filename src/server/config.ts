@@ -15,6 +15,8 @@ export interface ServerConfig {
   readonly openaiApiKey: string | undefined;
   readonly openaiBaseUrl: string;
   readonly openaiModel: string;
+  /** Speech-to-text model used by POST /v1/transcribe. */
+  readonly transcribeModel: string;
   /** True when the deterministic stub provider must be used. */
   readonly stubMode: boolean;
   /**
@@ -27,6 +29,7 @@ export interface ServerConfig {
 export const DEFAULT_PORT = 8787;
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 export const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
+export const DEFAULT_OPENAI_TRANSCRIBE_MODEL = "whisper-1";
 
 function parsePort(raw: string | undefined): number {
   if (raw === undefined || raw.trim().length === 0) {
@@ -64,6 +67,7 @@ export function loadConfig(env: ServerEnv = process.env): ServerConfig {
   const forcedStub = parseBoolean(env.STUB_MODE);
   const baseUrlRaw = (env.OPENAI_BASE_URL ?? "").trim();
   const modelRaw = (env.OPENAI_MODEL ?? "").trim();
+  const transcribeModelRaw = (env.OPENAI_TRANSCRIBE_MODEL ?? "").trim();
 
   return {
     port: parsePort(env.PORT),
@@ -73,6 +77,10 @@ export function loadConfig(env: ServerEnv = process.env): ServerConfig {
         ? stripTrailingSlash(baseUrlRaw)
         : DEFAULT_OPENAI_BASE_URL,
     openaiModel: modelRaw.length > 0 ? modelRaw : DEFAULT_OPENAI_MODEL,
+    transcribeModel:
+      transcribeModelRaw.length > 0
+        ? transcribeModelRaw
+        : DEFAULT_OPENAI_TRANSCRIBE_MODEL,
     stubMode: forcedStub || apiKeyRaw.length === 0,
     webRoot: parseOptionalPath(env.WEB_ROOT),
   };

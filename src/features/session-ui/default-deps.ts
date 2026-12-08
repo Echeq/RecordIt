@@ -6,7 +6,7 @@
  */
 
 import type { Repositories } from "@/domain/repositories";
-import type { AsrLanguage, RawSegment } from "@/features/asr";
+import type { AsrLanguage, AsrSelection, RawSegment } from "@/features/asr";
 import type {
   PcmChunk,
   RecorderFilePort,
@@ -249,7 +249,35 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     };
   }
 
-  const selection = asrFeature.selectAsrForDevice(false);
+  // Web uses the same-origin companion proxy for both ASR and translation. On
+  // native the proxy lives on localhost or an explicit API base URL.
+  const baseUrl = isWeb
+    ? ""
+    : (process.env.EXPO_PUBLIC_API_BASE_URL ?? "http://localhost:8787");
+
+  const useBrowserSpeech =
+    process.env.EXPO_PUBLIC_WEB_ASR?.trim().toLowerCase() === "browser";
+
+  // Default web ASR is server transcription through POST /v1/transcribe; the
+  // browser SpeechRecognition API stays available behind EXPO_PUBLIC_WEB_ASR.
+  const selection: AsrSelection = isWeb
+    ? useBrowserSpeech
+      ? {
+          kind: "web",
+          supported: true,
+          source: "on_device",
+          adapter: asrFeature.createWebSpeechAdapter(),
+          reason: "Web uses the browser SpeechRecognition API.",
+        }
+      : {
+          kind: "web",
+          supported: true,
+          source: "cloud",
+          adapter: asrFeature.createWebServerAsrAdapter({ baseUrl }),
+          reason:
+            "Web records short segments and transcribes them through the companion proxy.",
+        }
+    : asrFeature.selectAsrForDevice(false);
   const transcript = createTranscriptFeed(selection.adapter, selection.reason, source);
 
   let journal: string | null = null;
@@ -294,9 +322,6 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
         ? "cloud"
         : "on_device_only";
   const modeRef: { current: TranslationMode } = { current: mode };
-  const baseUrl = isWeb
-    ? ""
-    : (process.env.EXPO_PUBLIC_API_BASE_URL ?? "http://localhost:8787");
 
   const translator = translationFeature.createTranslationCoordinator({
     mlkit: translationFeature.createMlKitEngine(),
@@ -333,9 +358,13 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     },
     now: () => Date.now(),
     sessionId: `session-${Date.now().toString(36)}`,
-    asrLabel: selection.supported
-      ? `${source.toUpperCase()} → ${target.toUpperCase()} on-device ASR (${selection.kind})`
-      : `${source.toUpperCase()} → ${target.toUpperCase()} ASR unavailable`,
+    asrLabel: isWeb
+      ? useBrowserSpeech
+        ? "Browser speech"
+        : "Web server transcription (Whisper)"
+      : selection.supported
+        ? `${source.toUpperCase()} → ${target.toUpperCase()} on-device ASR (${selection.kind})`
+        : `${source.toUpperCase()} → ${target.toUpperCase()} ASR unavailable`,
     online: () => true,
     setTranslationMode(mode) {
       modeRef.current = mode;

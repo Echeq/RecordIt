@@ -14,6 +14,40 @@ export type SourceLang = "zh" | "en";
 /** Languages the proxy can translate into. */
 export type TargetLang = "en" | "es" | "zh";
 
+/** Audio containers accepted by POST /v1/transcribe. */
+export const ALLOWED_AUDIO_MIME_TYPES = [
+  "audio/webm",
+  "audio/mp4",
+  "audio/ogg",
+  "audio/wav",
+] as const;
+
+/** One of the MIME types accepted by POST /v1/transcribe. */
+export type AudioMimeType = (typeof ALLOWED_AUDIO_MIME_TYPES)[number];
+
+/** Maximum raw audio payload accepted by POST /v1/transcribe: 10 MB. */
+export const MAX_TRANSCRIBE_AUDIO_BYTES = 10 * 1024 * 1024;
+
+/** Returns true when `value` is an accepted raw-audio MIME type. */
+export function isAllowedAudioMimeType(
+  value: string,
+): value is AudioMimeType {
+  return (ALLOWED_AUDIO_MIME_TYPES as readonly string[]).includes(value);
+}
+
+/** Request body for POST /v1/transcribe, assembled from headers and raw bytes. */
+export interface TranscribeRequestBody {
+  readonly audio: Buffer;
+  readonly mimeType: string;
+  readonly language: string;
+  readonly consent: boolean;
+}
+
+/** Response body for POST /v1/transcribe. */
+export interface TranscribeResponseBody {
+  readonly text: string;
+}
+
 /** One Chinese transcript segment sent for translation. */
 export interface TranslateSegmentInput {
   readonly id: string;
