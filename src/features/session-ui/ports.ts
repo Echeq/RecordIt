@@ -61,6 +61,11 @@ export interface LanguageStoreLike {
 /** Stream of raw Chinese segments produced by the ASR adapter. */
 export interface TranscriptFeed {
   subscribe(listener: (segment: RawSegment) => void): () => void;
+  /**
+   * Reports ASR runtime failures (permission, network, unsupported) so the
+   * screen can explain an empty transcript lane instead of showing it silently.
+   */
+  subscribeError(listener: (error: Error) => void): () => void;
   start(sessionId: string): Promise<void>;
   stop(): Promise<void>;
   /** Feeds one recorder chunk to the ASR adapter. */

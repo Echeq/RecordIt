@@ -100,6 +100,44 @@ function confidenceOf(alternative: SpeechAlternativeLike): number {
   return Math.min(1, Math.max(0, value));
 }
 
+/**
+ * Turns a browser speech error into an actionable message.
+ *
+ * Chrome and Edge report short codes like `network` or `not-allowed`; an empty
+ * transcript lane is otherwise unexplained. Unknown codes keep the browser's
+ * own detail so nothing is lost.
+ */
+function describeSpeechError(event: SpeechErrorEventLike): string {
+  const code = event.error?.trim();
+  const detail = event.message?.trim();
+
+  switch (code) {
+    case "not-allowed":
+      return "Speech recognition failed (not-allowed): microphone access is blocked. Allow microphone access in the browser site settings.";
+    case "service-not-allowed":
+      return "Speech recognition failed (service-not-allowed): this browser's speech service is unavailable. Use Chrome/Edge or a native build.";
+    case "network":
+      return "Speech recognition failed (network): the browser's speech service is unreachable. Use Chrome/Edge or a native build.";
+    case "audio-capture":
+      return "Speech recognition failed (audio-capture): no microphone was found. Connect a microphone and try again.";
+    case "no-speech":
+      return "Speech recognition failed (no-speech): no speech was heard. Check the microphone and try again.";
+    case "aborted":
+      return "Speech recognition was aborted before it could start. Try again.";
+    case "language-not-supported":
+      return "Speech recognition failed (language-not-supported): this language is not available. Use Chrome/Edge or a native build.";
+    default:
+      if (detail !== undefined && detail !== "") {
+        return `Speech recognition failed${
+          code !== undefined && code !== "" ? ` (${code})` : ""
+        }: ${detail}`;
+      }
+      return `Speech recognition failed${
+        code !== undefined && code !== "" ? ` (${code})` : ""
+      }: unknown error`;
+  }
+}
+
 /** Creates the browser speech adapter. `push()` is a no-op by design. */
 export function createWebSpeechAdapter(): AsrAdapter {
   let recognition: SpeechRecognitionLike | null = null;
@@ -187,8 +225,7 @@ export function createWebSpeechAdapter(): AsrAdapter {
     if (!active || callbacks === null) {
       return;
     }
-    const detail = event.message ?? event.error ?? "unknown error";
-    callbacks.onError(new Error(`Speech recognition failed: ${detail}`));
+    callbacks.onError(new Error(describeSpeechError(event)));
   }
 
   function openRecognition(

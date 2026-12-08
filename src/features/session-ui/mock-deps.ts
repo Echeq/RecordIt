@@ -175,6 +175,10 @@ function createMockTranscript(): TranscriptFeed {
         listeners.delete(listener);
       };
     },
+    subscribeError() {
+      // The scripted mock ASR never fails.
+      return () => undefined;
+    },
     async start() {
       clearTimers();
       for (const entry of SCRIPT) {

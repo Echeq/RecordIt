@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import { fireEvent, render } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook } from "@testing-library/react-native";
 import { useState, type JSX } from "react";
 
 import type { TargetLang } from "@/features/translation";
@@ -10,7 +10,9 @@ import { DualLane } from "../components/DualLane";
 import { LanguageToggle } from "../components/LanguageToggle";
 import { RecordingIndicator } from "../components/RecordingIndicator";
 import { createMockLiveDeps } from "../mock-deps";
+import type { LiveSessionDeps, TranscriptFeed } from "../ports";
 import type { DegradedReason, TranscriptRow } from "../types";
+import { useLiveSession } from "../useLiveSession";
 
 const noop = (): void => undefined;
 
@@ -207,5 +209,79 @@ describe("DegradedBanner", () => {
     );
 
     expect(view.queryByTestId("degraded-detail")).toBeNull();
+  });
+});
+
+function controllableTranscript(): {
+  readonly feed: TranscriptFeed;
+  fail(error: Error): void;
+} {
+  const errorListeners = new Set<(error: Error) => void>();
+  const feed: TranscriptFeed = {
+    subscribe() {
+      return () => undefined;
+    },
+    subscribeError(listener) {
+      errorListeners.add(listener);
+      return () => {
+        errorListeners.delete(listener);
+      };
+    },
+    async start() {
+      return undefined;
+    },
+    async stop() {
+      return undefined;
+    },
+    push() {
+      return undefined;
+    },
+  };
+
+  return {
+    feed,
+    fail(error) {
+      for (const listener of errorListeners) {
+        listener(error);
+      }
+    },
+  };
+}
+
+describe("useLiveSession ASR errors", () => {
+  it("surfaces an ASR runtime error and marks ASR degraded", async () => {
+    const { feed, fail } = controllableTranscript();
+    const deps: LiveSessionDeps = {
+      ...createMockLiveDeps("zh-es"),
+      transcript: feed,
+    };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      fail(new Error("Speech recognition failed (network): unreachable"));
+    });
+
+    expect(result.current.error).toContain("Transcription:");
+    expect(result.current.error).toContain("(network)");
+    expect(result.current.error).toContain("Use Chrome/Edge");
+    expect(result.current.degraded).toBe("asr_unavailable");
+  });
+
+  it("adds the microphone hint for not-allowed", async () => {
+    const { feed, fail } = controllableTranscript();
+    const deps: LiveSessionDeps = {
+      ...createMockLiveDeps("zh-es"),
+      transcript: feed,
+    };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      fail(new Error("Speech recognition failed (not-allowed): blocked"));
+    });
+
+    expect(result.current.error).toContain(
+      "Allow microphone access in the browser site settings.",
+    );
+    expect(result.current.degraded).toBe("asr_unavailable");
   });
 });

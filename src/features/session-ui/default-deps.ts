@@ -62,9 +62,15 @@ function createTranscriptFeed(
   source: AsrLanguage,
 ): TranscriptFeed {
   const listeners = new Set<(segment: RawSegment) => void>();
+  const errorListeners = new Set<(error: Error) => void>();
   const emit = (segment: RawSegment): void => {
     for (const listener of listeners) {
       listener(segment);
+    }
+  };
+  const emitError = (error: Error): void => {
+    for (const listener of errorListeners) {
+      listener(error);
     }
   };
 
@@ -73,6 +79,12 @@ function createTranscriptFeed(
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    subscribeError(listener) {
+      errorListeners.add(listener);
+      return () => {
+        errorListeners.delete(listener);
       };
     },
     async start(sessionId) {
@@ -84,9 +96,11 @@ function createTranscriptFeed(
         language: source,
         onPartial: emit,
         onFinal: emit,
-        onError: () => {
-          // Adapter errors surface through the next status change; the feed
-          // itself never throws from a callback.
+        onError: (error) => {
+          // Runtime ASR failures (permission, network, unsupported) reach the
+          // screen through subscribeError; the feed never throws from a
+          // callback.
+          emitError(error);
         },
       });
     },

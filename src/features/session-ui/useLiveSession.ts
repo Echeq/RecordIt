@@ -18,6 +18,10 @@ import type {
 import type { ConsentScope, Segment } from "@/domain/types";
 
 import type { LiveSessionDeps } from "./ports";
+import {
+  formatAsrStartError,
+  formatTranscriptionError,
+} from "./transcription-error";
 import type {
   ConsentSelection,
   DegradedReason,
@@ -281,6 +285,18 @@ export function useLiveSession(
     });
   }, [deps, translateRow]);
 
+  // ASR runtime failures (permission, network, unsupported) -> banner + detail.
+  useEffect(() => {
+    if (!deps) {
+      return undefined;
+    }
+
+    return deps.transcript.subscribeError((asrError) => {
+      setError(formatTranscriptionError(asrError));
+      setDegraded("asr_unavailable");
+    });
+  }, [deps]);
+
   const start = useCallback(async (): Promise<void> => {
     const active = depsRef.current;
     if (!active) {
@@ -292,9 +308,12 @@ export function useLiveSession(
     try {
       await active.transcript.start(sessionIdRef.current);
       setAsrUnavailable(false);
-    } catch {
+    } catch (cause) {
+      const asrError =
+        cause instanceof Error ? cause : new Error(messageOf(cause));
       setAsrUnavailable(true);
       setDegraded("asr_unavailable");
+      setError(formatAsrStartError(asrError));
     }
 
     try {

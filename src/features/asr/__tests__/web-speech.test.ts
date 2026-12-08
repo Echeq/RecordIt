@@ -203,6 +203,36 @@ describe("web speech adapter", () => {
     await adapter.stop();
   });
 
+  it("maps browser error codes to actionable messages", async () => {
+    const errors: Error[] = [];
+    const adapter = createWebSpeechAdapter();
+    await adapter.start({
+      sessionId: "session-error",
+      language: "zh",
+      onPartial: () => undefined,
+      onFinal: () => undefined,
+      onError: (error) => {
+        errors.push(error);
+      },
+    });
+
+    const recognition = FakeRecognition.instances[0]!;
+    recognition.onerror?.({ error: "network" });
+    recognition.onerror?.({ error: "not-allowed" });
+    recognition.onerror?.({ error: "service-not-allowed" });
+    recognition.onerror?.({ error: "audio-capture" });
+
+    expect(errors).toHaveLength(4);
+    expect(errors[0]!.message).toContain("(network)");
+    expect(errors[0]!.message).toContain("Use Chrome/Edge");
+    expect(errors[1]!.message).toContain("(not-allowed)");
+    expect(errors[1]!.message).toContain("Allow microphone access");
+    expect(errors[2]!.message).toContain("(service-not-allowed)");
+    expect(errors[3]!.message).toContain("(audio-capture)");
+
+    await adapter.stop();
+  });
+
   it("reports unsupported browsers without throwing", async () => {
     setWindow({});
     expect(webSpeechSupported()).toBe(false);
