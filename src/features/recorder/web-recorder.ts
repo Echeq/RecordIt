@@ -29,9 +29,30 @@ interface MediaStreamLike {
   getTracks(): MediaTrackLike[];
 }
 
-interface MediaDevicesLike {
-  getUserMedia(constraints: { audio: true }): Promise<MediaStreamLike>;
+interface AudioTrackConstraintsLike {
+  readonly echoCancellation?: boolean;
+  readonly noiseSuppression?: boolean;
+  readonly autoGainControl?: boolean;
 }
+
+interface MediaDevicesLike {
+  getUserMedia(constraints: {
+    audio: boolean | AudioTrackConstraintsLike;
+  }): Promise<MediaStreamLike>;
+}
+
+/**
+ * Mic constraints applied to every capture in this app: the browser's own
+ * echo cancellation, noise suppression and automatic gain control keep the
+ * recorded audio clean.
+ */
+const MIC_CONSTRAINTS: { readonly audio: AudioTrackConstraintsLike } = {
+  audio: {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  },
+};
 
 interface NavigatorLike {
   mediaDevices?: MediaDevicesLike;
@@ -156,7 +177,7 @@ class WebRecorderPort implements RecorderPort {
     if (devices === undefined) {
       throw new Error(UNAVAILABLE_MESSAGE);
     }
-    const stream = await devices.getUserMedia({ audio: true });
+    const stream = await devices.getUserMedia(MIC_CONSTRAINTS);
     stopTracks(stream);
     return true;
   }
@@ -182,7 +203,7 @@ class WebRecorderPort implements RecorderPort {
     this.basePath = options.filePath;
     this.mimeType = chooseMimeType(constructor);
 
-    const stream = await devices.getUserMedia({ audio: true });
+    const stream = await devices.getUserMedia(MIC_CONSTRAINTS);
 
     let recorder: MediaRecorderLike;
     try {

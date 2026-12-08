@@ -8,7 +8,11 @@
  * It builds an
  * `automatic-speech-recognition` pipeline for a multilingual Whisper model,
  * and captures the microphone as Float32 PCM through an `AudioWorklet`
- * processor. Audio is resampled to 16 kHz, buffered into `segmentMs` slices
+ * processor. The AudioContext is created with a forced 16 kHz sample rate
+ * when the browser honours it, so the worklet delivers 16 kHz PCM directly
+ * with no resampling at all; browsers that ignore the forced rate fall back
+ * to their default rate and the legacy decimation path. Audio is buffered
+ * into `segmentMs` slices
  * and transcribed one slice at a time; each slice produces one final
  * `RawSegment`. There is no `MediaRecorder` and no network upload of audio:
  * Every browser API is reached through `globalThis` guards, so importing this
@@ -36,6 +40,10 @@ const DEFAULT_LOAD_TIMEOUT_MS = 20_000;
 const CDN_POLL_INTERVAL_MS = 50;
 /** A partial buffer shorter than this is dropped instead of transcribed. */
 const MIN_FLUSH_SAMPLES = 8_000;
+/** Segments whose RMS is below this count as silence and are not transcribed. */
+export const DEFAULT_SILENCE_RMS = 0.002;
+/** Repetition guard passed to the Whisper generation config. */
+const NO_REPEAT_NGRAM_SIZE = 3;
 
 export const TARGET_AUDIO_SAMPLE_RATE = TARGET_SAMPLE_RATE;
 export const DEFAULT_WEB_WHISPER_MODEL = "Xenova/whisper-base";
@@ -74,6 +82,11 @@ export interface WebWhisperOptions {
   readonly cdnUrl?: string;
   /** Internal: engine-load budget for tests. Defaults to 20000 ms total. */
   readonly loadTimeoutMs?: number;
+  /**
+   * RMS below which a segment counts as silence and is skipped instead of
+   * transcribed (silence is what makes Whisper loop). Defaults to 0.002.
+   */
+  readonly silenceRms?: number;
 }
 
 export interface WhisperPipelineLike {
@@ -83,6 +96,7 @@ export interface WhisperPipelineLike {
       readonly language?: string;
       readonly task?: string;
       readonly return_timestamps?: boolean;
+      readonly no_repeat_ngram_size?: number;
     },
   ): Promise<unknown>;
 }
@@ -103,9 +117,30 @@ interface MediaStreamLike {
   getTracks(): MediaTrackLike[];
 }
 
-interface MediaDevicesLike {
-  getUserMedia(constraints: { audio: true }): Promise<MediaStreamLike>;
+interface AudioTrackConstraintsLike {
+  readonly echoCancellation?: boolean;
+  readonly noiseSuppression?: boolean;
+  readonly autoGainControl?: boolean;
 }
+
+interface MediaDevicesLike {
+  getUserMedia(constraints: {
+    audio: boolean | AudioTrackConstraintsLike;
+  }): Promise<MediaStreamLike>;
+}
+
+/**
+ * Mic constraints applied to every capture in this app: the browser's own
+ * echo cancellation, noise suppression and automatic gain control strip the
+ * background noise that otherwise pushes Whisper into repetition loops.
+ */
+const MIC_CONSTRAINTS: { readonly audio: AudioTrackConstraintsLike } = {
+  audio: {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  },
+};
 
 interface NavigatorLike {
   mediaDevices?: MediaDevicesLike;
@@ -168,7 +203,7 @@ interface AudioContextLike {
 }
 
 interface AudioContextConstructorLike {
-  new (): AudioContextLike;
+  new (options?: { readonly sampleRate?: number }): AudioContextLike;
 }
 
 interface AudioWorkletNodeConstructorLike {
@@ -256,8 +291,9 @@ function concatFloat32(a: Float32Array, b: Float32Array): Float32Array {
 }
 
 /**
- * Naive index-floor decimation from any sample rate to 16 kHz.
+ * Legacy index-floor decimation from any sample rate to 16 kHz.
  *
+ * Only used when the browser ignores the forced 16 kHz AudioContext rate.
  * Output sample `i` copies input sample `floor(i * sampleRate / 16000)`, so
  * the mapping is deterministic and monotonic. Pure and exported for tests.
  */
@@ -300,9 +336,10 @@ export interface DecimatedChunk {
 /**
  * Decimates one mic chunk while preserving continuity across chunks.
  *
- * Feed `holdSamples` back in front of the next chunk. With 48 kHz input the
- * ratio is an exact integer; with 44.1 kHz the floor mapping keeps every
- * output index anchored to the running native-rate position.
+ * At the target rate this is a passthrough — the normal case now, because the
+ * AudioContext is created with a forced 16 kHz rate. Only browsers that
+ * ignore the forced rate reach the index-floor mapping; feed `holdSamples`
+ * back in front of the next chunk so no boundary sample is lost or doubled.
  */
 export function decimateChunk(
   samples: Float32Array,
@@ -365,6 +402,39 @@ export function appendSegmentBuffer(
 /** Maps the session language onto the Whisper language token. */
 export function whisperLanguage(language?: AsrLanguage): "zh" | "en" {
   return language === "en" ? "en" : "zh";
+}
+
+/**
+ * Root-mean-square level of one 16 kHz PCM segment. Silence and room noise
+ * sit far below 0.002; speech is well above. Pure and exported for tests.
+ */
+export function segmentRms(samples: Float32Array): number {
+  if (samples.length === 0) {
+    return 0;
+  }
+  let sumSquares = 0;
+  for (let index = 0; index < samples.length; index += 1) {
+    const sample = samples[index]!;
+    sumSquares += sample * sample;
+  }
+  return Math.sqrt(sumSquares / samples.length);
+}
+
+/**
+ * Collapses Whisper hallucination loops: a run where a short substring
+ * (1-6 characters) repeats 4+ extra times — back to back or separated by
+ * whitespace — shrinks to a single occurrence, so `先去 先去 先去 …` becomes
+ * `先去`. Anything shorter stays untouched. Pure and exported for tests.
+ */
+export function collapseRepeats(text: string): string {
+  const contiguous = text.replace(/(.{1,6})\1{4,}/g, "$1");
+  return contiguous.replace(/(.{1,6})(?:\s+\1){4,}/g, "$1");
+}
+
+/** Detects engine builds that reject the repetition guard option. */
+function mentionsNoRepeatNgram(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("no_repeat_ngram_size");
 }
 
 /** Minimal shape of `navigator.gpu` used by the device probe. */
@@ -788,6 +858,35 @@ export function createWebWhisperAdapter(
   let segmentIndex = 0;
   let lastEndMs = 0;
   let queue: Promise<void> = Promise.resolve();
+  const silenceRms = options.silenceRms ?? DEFAULT_SILENCE_RMS;
+
+  /**
+   * Creates the capture AudioContext at 16 kHz so the worklet delivers
+   * 16 kHz PCM directly and no decimation runs.
+   *
+   * A browser may reject the options object outright or silently ignore the
+   * forced rate (context.sampleRate stays 44.1/48 kHz). Both cases fall back
+   * to a default-rate context; the decimation path then handles the
+   * mismatch the way it always has.
+   */
+  function createCaptureContext(
+    ContextCtor: AudioContextConstructorLike,
+  ): AudioContextLike {
+    try {
+      const forced = new ContextCtor({ sampleRate: TARGET_SAMPLE_RATE });
+      if (forced.sampleRate === TARGET_SAMPLE_RATE) {
+        return forced;
+      }
+      try {
+        void forced.close();
+      } catch {
+        // Closing a closed context must stay idempotent.
+      }
+    } catch {
+      // The constructor rejected the options object; fall through.
+    }
+    return new ContextCtor();
+  }
 
   function teardownAudio(): void {
     for (const node of [worklet, source, gain]) {
@@ -842,13 +941,35 @@ export function createWebWhisperAdapter(
         if (current === null) {
           throw new Error("Whisper pipeline is not ready.");
         }
-        const output = await current(audio, {
+        // Silence and room noise are what push Whisper into endless
+        // repetition loops; skip the segment instead of transcribing it.
+        if (segmentRms(audio) < silenceRms) {
+          return;
+        }
+        const inferenceOptions = {
           language: whisperLanguage(startOptions.language),
           task: "transcribe",
           return_timestamps: false,
-        });
-        const text = extractTranscript(output);
-        if (text === "") {
+          no_repeat_ngram_size: NO_REPEAT_NGRAM_SIZE,
+        };
+        let output: unknown;
+        try {
+          output = await current(audio, inferenceOptions);
+        } catch (error) {
+          if (!mentionsNoRepeatNgram(error)) {
+            throw error;
+          }
+          // Older engine builds reject the repetition guard option; retry
+          // once without it rather than losing the segment.
+          const {
+            no_repeat_ngram_size: _omitted,
+            ...withoutGuard
+          } = inferenceOptions;
+          void _omitted;
+          output = await current(audio, withoutGuard);
+        }
+        const collapsed = collapseRepeats(extractTranscript(output)).trim();
+        if (collapsed === "") {
           return;
         }
         const startMs = Math.max(lastEndMs, Math.max(0, rawStartMs));
@@ -856,7 +977,7 @@ export function createWebWhisperAdapter(
         const segment: RawSegment = {
           startMs,
           endMs,
-          text,
+          text: collapsed,
           confidence: CONFIDENCE,
           isFinal: true,
         };
@@ -984,7 +1105,7 @@ export function createWebWhisperAdapter(
 
       let nextStream: MediaStreamLike;
       try {
-        nextStream = await devices.getUserMedia({ audio: true });
+        nextStream = await devices.getUserMedia(MIC_CONSTRAINTS);
       } catch (error) {
         active = false;
         const detail =
@@ -1023,7 +1144,7 @@ export function createWebWhisperAdapter(
       }
 
       try {
-        const nextContext = new ContextCtor();
+        const nextContext = createCaptureContext(ContextCtor);
         context = nextContext;
         workletUrl = createWorkletModuleUrl(WORKLET_PROCESSOR_SOURCE);
         if (workletUrl === null) {

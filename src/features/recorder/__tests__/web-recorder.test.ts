@@ -157,14 +157,26 @@ describe("web recorder", () => {
   it("asks for microphone permission and releases the probe stream", async () => {
     const stopTrack = jest.fn();
     const getUserMedia = jest.fn(
-      async (_constraints: { audio: true }) => streamWith(stopTrack),
+      async (_constraints: {
+        audio: {
+          echoCancellation: boolean;
+          noiseSuppression: boolean;
+          autoGainControl: boolean;
+        };
+      }) => streamWith(stopTrack),
     );
     setNavigator({ mediaDevices: { getUserMedia } });
 
     const port = createWebRecorderPort();
     await expect(port.requestPermission()).resolves.toBe(true);
 
-    expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
+    expect(getUserMedia).toHaveBeenCalledWith({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
     expect(stopTrack).toHaveBeenCalledTimes(1);
   });
 

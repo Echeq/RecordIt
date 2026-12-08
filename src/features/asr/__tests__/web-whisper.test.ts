@@ -16,11 +16,13 @@ import {
   VENDOR_FILES_MISSING_MESSAGE,
   appendSegmentBuffer,
   cdnLoadFailureMessage,
+  collapseRepeats,
   createWebWhisperAdapter,
   decimateChunk,
   detectWhisperDevice,
   downsampleTo16k,
   onnxWasmConfig,
+  segmentRms,
   whisperLanguage,
 } from "../web-whisper";
 
@@ -35,8 +37,10 @@ interface FakeStream {
 
 class FakeAudioContext {
   static instances: FakeAudioContext[] = [];
+  /** Constructor options of the most recently created context. */
+  static lastOptions?: { sampleRate?: number };
 
-  sampleRate = 48_000;
+  sampleRate: number;
   readonly destination = { name: "destination" };
   readonly addModule = jest.fn<() => Promise<void>>(async () => undefined);
   readonly resume = jest.fn<() => Promise<void>>(async () => undefined);
@@ -46,7 +50,9 @@ class FakeAudioContext {
   readonly gainConnect = jest.fn();
   readonly gainDisconnect = jest.fn();
 
-  constructor() {
+  constructor(options?: { sampleRate?: number }) {
+    FakeAudioContext.lastOptions = options;
+    this.sampleRate = options?.sampleRate ?? 48_000;
     FakeAudioContext.instances.push(this);
   }
 
@@ -85,6 +91,23 @@ class FakeAudioWorkletNode {
 
   constructor(_context: unknown, readonly name: string) {
     FakeAudioWorkletNode.instances.push(this);
+  }
+}
+
+/** Simulates a browser whose AudioContext constructor rejects the rate option. */
+class OptionsThrowingAudioContext extends FakeAudioContext {
+  constructor(options?: { sampleRate?: number }) {
+    if (options !== undefined) {
+      throw new Error("sampleRate is not supported.");
+    }
+    super(options);
+  }
+}
+
+/** Simulates a browser that accepts but silently ignores the forced rate. */
+class FixedRateAudioContext extends FakeAudioContext {
+  constructor(_options?: { sampleRate?: number }) {
+    super(undefined);
   }
 }
 
@@ -271,12 +294,13 @@ async function drainQueue(): Promise<void> {
 
 function samplesOf(length: number, value = 0.25): Float32Array {
   const samples = new Float32Array(length);
-  samples[0] = value;
+  samples.fill(value);
   return samples;
 }
 
 beforeEach(() => {
   FakeAudioContext.instances = [];
+  FakeAudioContext.lastOptions = undefined;
   FakeAudioWorkletNode.instances = [];
   fakeDocument.scripts = [];
   fakeUrl.created = [];
@@ -397,6 +421,32 @@ describe("whisperLanguage", () => {
   });
 });
 
+describe("segmentRms", () => {
+  it("is 0 for silence and equals the amplitude of a constant signal", () => {
+    expect(segmentRms(new Float32Array(0))).toBe(0);
+    expect(segmentRms(new Float32Array(16_000))).toBe(0);
+    expect(segmentRms(samplesOf(16_000, 0.5))).toBe(0.5);
+  });
+});
+
+describe("collapseRepeats", () => {
+  it("collapses the user's hallucination loop to one occurrence", () => {
+    expect(collapseRepeats("咱們 先去 先去 先去 先去 先去 先去")).toBe(
+      "咱們 先去",
+    );
+  });
+
+  it("collapses contiguous character loops", () => {
+    expect(collapseRepeats("好好好好好好好好")).toBe("好");
+  });
+
+  it("keeps short repetitions and ordinary text", () => {
+    expect(collapseRepeats("先去 先去 先去")).toBe("先去 先去 先去");
+    expect(collapseRepeats("今天天氣很好")).toBe("今天天氣很好");
+    expect(collapseRepeats("")).toBe("");
+  });
+});
+
 describe("detectWhisperDevice", () => {
   it("prefers webgpu only when the adapter probe resolves an adapter", async () => {
     defineGlobal("navigator", {
@@ -501,7 +551,7 @@ describe("web whisper adapter", () => {
     expect(context).toBeDefined();
 
     for (let index = 0; index < 5; index += 1) {
-      node?.port.onmessage?.({ data: samplesOf(48_000) });
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
     }
     await drainQueue();
 
@@ -519,10 +569,11 @@ describe("web whisper adapter", () => {
       language: "zh",
       task: "transcribe",
       return_timestamps: false,
+      no_repeat_ngram_size: 3,
     });
 
     for (let index = 0; index < 5; index += 1) {
-      node?.port.onmessage?.({ data: samplesOf(48_000) });
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
     }
     await drainQueue();
 
@@ -556,13 +607,14 @@ describe("web whisper adapter", () => {
 
     const node = FakeAudioWorkletNode.instances[0];
     for (let index = 0; index < 5; index += 1) {
-      node?.port.onmessage?.({ data: samplesOf(48_000) });
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
     }
     await drainQueue();
     expect(transformers.transcribed[0]?.options).toEqual({
       language: "en",
       task: "transcribe",
       return_timestamps: false,
+      no_repeat_ngram_size: 3,
     });
   });
 
@@ -605,7 +657,7 @@ describe("web whisper adapter", () => {
 
     const node = FakeAudioWorkletNode.instances[0];
     for (let index = 0; index < 10; index += 1) {
-      node?.port.onmessage?.({ data: samplesOf(48_000) });
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
     }
     await drainQueue();
 
@@ -632,7 +684,7 @@ describe("web whisper adapter", () => {
 
     const node = FakeAudioWorkletNode.instances[0];
     for (let index = 0; index < 5; index += 1) {
-      node?.port.onmessage?.({ data: samplesOf(48_000) });
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
     }
     await drainQueue();
 
@@ -657,8 +709,8 @@ describe("web whisper adapter", () => {
 
     const node = FakeAudioWorkletNode.instances[0];
     const context = FakeAudioContext.instances[0];
-    node?.port.onmessage?.({ data: samplesOf(48_000) });
-    node?.port.onmessage?.({ data: samplesOf(48_000) });
+    node?.port.onmessage?.({ data: samplesOf(16_000) });
+    node?.port.onmessage?.({ data: samplesOf(16_000) });
 
     await adapter.stop();
     await drainQueue();
@@ -674,7 +726,7 @@ describe("web whisper adapter", () => {
     expect(installed.tracks[0]?.stopped).toBe(true);
 
     // Messages after stop are ignored.
-    node?.port.onmessage?.({ data: samplesOf(48_000) });
+    node?.port.onmessage?.({ data: samplesOf(16_000) });
     await drainQueue();
     expect(finals).toHaveLength(1);
   });
@@ -693,12 +745,228 @@ describe("web whisper adapter", () => {
     );
 
     const node = FakeAudioWorkletNode.instances[0];
-    // 12 000 native samples -> 4 000 samples at 16 kHz (< 0.5 s).
-    node?.port.onmessage?.({ data: samplesOf(12_000) });
+    // 6 000 samples at 16 kHz -> 0.375 s of audio (< 0.5 s).
+    node?.port.onmessage?.({ data: samplesOf(6_000) });
     await adapter.stop();
     await drainQueue();
 
     expect(finals).toHaveLength(0);
+  });
+
+  it("skips silent segments and does not transcribe them", async () => {
+    installWeb();
+    const transformers = installTransformers();
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    const node = FakeAudioWorkletNode.instances[0];
+    // One fully silent 5 s segment: buffered, counted, but never transcribed.
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: new Float32Array(16_000) });
+    }
+    await drainQueue();
+
+    expect(transformers.transcribed).toHaveLength(0);
+    expect(finals).toHaveLength(0);
+    expect(errors).toHaveLength(0);
+
+    // Segment counting still advances, so the next loud segment keeps its
+    // place on the timeline instead of restarting at 0.
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
+    }
+    await drainQueue();
+
+    expect(transformers.transcribed).toHaveLength(1);
+    expect(finals).toHaveLength(1);
+    expect(finals[0]).toMatchObject({ startMs: 5000, endMs: 10_000 });
+    expect(errors).toHaveLength(0);
+  });
+
+  it("honours a custom silenceRms threshold", async () => {
+    installWeb();
+    const transformers = installTransformers();
+    const adapter = createWebWhisperAdapter({
+      segmentMs: 5000,
+      silenceRms: 0.3,
+    });
+
+    await adapter.start(
+      startOptions({
+        onFinal: () => undefined,
+        onError: () => undefined,
+      }),
+    );
+
+    const node = FakeAudioWorkletNode.instances[0];
+    // RMS 0.25: audible, but below the stricter custom threshold.
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(16_000, 0.25) });
+    }
+    await drainQueue();
+
+    expect(transformers.transcribed).toHaveLength(0);
+  });
+
+  it("skips a silent partial buffer when stop flushes it", async () => {
+    installWeb();
+    const transformers = installTransformers();
+    const finals: RawSegment[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: () => undefined,
+      }),
+    );
+
+    const node = FakeAudioWorkletNode.instances[0];
+    node?.port.onmessage?.({ data: new Float32Array(16_000) });
+    node?.port.onmessage?.({ data: new Float32Array(16_000) });
+    await adapter.stop();
+    await drainQueue();
+
+    expect(transformers.transcribed).toHaveLength(0);
+    expect(finals).toHaveLength(0);
+  });
+
+  it("collapses repeated hallucination text before emitting the segment", async () => {
+    installWeb();
+    const transformers = installTransformers(() => ({
+      text: "咱們 先去 先去 先去 先去 先去 先去",
+    }));
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    const node = FakeAudioWorkletNode.instances[0];
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
+    }
+    await drainQueue();
+
+    expect(errors).toHaveLength(0);
+    expect(finals).toHaveLength(1);
+    expect(finals[0]).toMatchObject({
+      text: "咱們 先去",
+      startMs: 0,
+      endMs: 5000,
+    });
+    expect(transformers.transcribed[0]?.options).toMatchObject({
+      no_repeat_ngram_size: 3,
+    });
+  });
+
+  it("forces a 16 kHz AudioContext so chunks arrive at the target rate", async () => {
+    installWeb();
+    const transformers = installTransformers();
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    expect(FakeAudioContext.lastOptions).toEqual({ sampleRate: 16_000 });
+    expect(FakeAudioContext.instances[0]?.sampleRate).toBe(16_000);
+
+    // At the target rate the worklet PCM passes through untouched: five
+    // 1 s chunks make exactly one 5 s segment of 80 000 samples.
+    const node = FakeAudioWorkletNode.instances[0];
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
+    }
+    await drainQueue();
+
+    expect(errors).toHaveLength(0);
+    expect(finals).toHaveLength(1);
+    expect(finals[0]).toMatchObject({ startMs: 0, endMs: 5000 });
+    expect(transformers.transcribed[0]?.audio.length).toBe(80_000);
+  });
+
+  it("falls back to a default-rate context when the forced rate throws", async () => {
+    installWeb();
+    defineGlobal("AudioContext", OptionsThrowingAudioContext);
+    const transformers = installTransformers();
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    // The forced-rate constructor threw, so the default-rate context was
+    // created instead and the native-rate chunks go through decimation.
+    expect(FakeAudioContext.instances).toHaveLength(1);
+    expect(FakeAudioContext.instances[0]?.sampleRate).toBe(48_000);
+
+    const node = FakeAudioWorkletNode.instances[0];
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(48_000) });
+    }
+    await drainQueue();
+
+    expect(errors).toHaveLength(0);
+    expect(finals).toHaveLength(1);
+    expect(finals[0]).toMatchObject({ startMs: 0, endMs: 5000 });
+    expect(transformers.transcribed[0]?.audio.length).toBe(80_000);
+  });
+
+  it("falls back to a default-rate context when the forced rate is ignored", async () => {
+    installWeb();
+    defineGlobal("AudioContext", FixedRateAudioContext);
+    const transformers = installTransformers();
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    // The mis-rated context is closed and replaced by a default-rate one.
+    expect(FakeAudioContext.instances).toHaveLength(2);
+    expect(FakeAudioContext.instances[0]?.sampleRate).toBe(48_000);
+    expect(FakeAudioContext.instances[0]?.close).toHaveBeenCalled();
+    expect(FakeAudioContext.instances[1]?.sampleRate).toBe(48_000);
+
+    const node = FakeAudioWorkletNode.instances[0];
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(48_000) });
+    }
+    await drainQueue();
+
+    expect(errors).toHaveLength(0);
+    expect(finals).toHaveLength(1);
+    expect(finals[0]).toMatchObject({ startMs: 0, endMs: 5000 });
+    expect(transformers.transcribed[0]?.audio.length).toBe(80_000);
   });
 
   it("times out with the list of tried URLs when the engine never loads", async () => {
@@ -981,7 +1249,7 @@ describe("web whisper adapter", () => {
 
     const node = FakeAudioWorkletNode.instances[0];
     for (let index = 0; index < 5; index += 1) {
-      node?.port.onmessage?.({ data: samplesOf(48_000) });
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
     }
     await drainQueue();
 
@@ -1015,7 +1283,7 @@ describe("web whisper adapter", () => {
 
     const node = FakeAudioWorkletNode.instances[0];
     for (let index = 0; index < 5; index += 1) {
-      node?.port.onmessage?.({ data: samplesOf(48_000) });
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
     }
     await drainQueue();
 
