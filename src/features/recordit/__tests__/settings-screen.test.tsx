@@ -37,7 +37,7 @@ let values: Map<string, string>;
 
 const originalOS = Platform.OS;
 
-describe("RecordIt settings local model control", () => {
+describe("RecordIt settings screen", () => {
   beforeEach(() => {
     // The local-model card is web-only; jest-expo defaults to a native OS.
     (Platform as { OS: string }).OS = "web";
@@ -78,7 +78,7 @@ describe("RecordIt settings local model control", () => {
   it("renders the web local model selector with both sizes", async () => {
     const view = await render(<SettingsScreen />);
 
-    expect(view.getByTestId("local-model-card")).toBeTruthy();
+    expect(view.getByTestId("local-section")).toBeTruthy();
     expect(view.getByTestId("local-model")).toBeTruthy();
     expect(view.getByText("Balanced (base, ~50 MB)")).toBeTruthy();
     expect(view.getByText("Accurate (small, ~250 MB)")).toBeTruthy();
@@ -113,5 +113,44 @@ describe("RecordIt settings local model control", () => {
     expect(
       reloaded.getByTestId("tab-small").props.accessibilityState.selected,
     ).toBe(true);
+  });
+
+  it("shows only the active mode's section and retains AI status across switches", async () => {
+    // A configured proxy gives the status pill a non-trivial state to retain.
+    const fetchMock = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ configured: true }),
+    }));
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+
+    const view = await render(<SettingsScreen />);
+
+    // Default mode is on-device: the local section shows, the AI one hides.
+    expect(view.getByTestId("local-section")).toBeTruthy();
+    expect(view.queryByTestId("ai-section")).toBeNull();
+    expect(view.queryByTestId("ai-provider")).toBeNull();
+    expect(view.queryByTestId("ai-status")).toBeNull();
+
+    // Selecting Cloud swaps the sections.
+    await fireEvent.press(view.getByTestId("processing-cloud"));
+    expect(view.queryByTestId("local-section")).toBeNull();
+    expect(view.getByTestId("ai-section")).toBeTruthy();
+    expect(view.getByTestId("ai-provider")).toBeTruthy();
+
+    // The mount-time status fetch still resolved while the section was hidden.
+    expect(await view.findByText("Configured")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Back to Local: the local section returns, the AI section hides again.
+    await fireEvent.press(view.getByTestId("processing-on_device"));
+    expect(view.getByTestId("local-section")).toBeTruthy();
+    expect(view.queryByTestId("ai-section")).toBeNull();
+
+    // Cloud once more: the status state was retained, not refetched.
+    await fireEvent.press(view.getByTestId("processing-cloud"));
+    expect(view.getByTestId("ai-section")).toBeTruthy();
+    expect(view.getByText("Configured")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -444,8 +444,8 @@ export default function RecordItSettingsScreen() {
           })}
         </View>
 
-        {Platform.OS === "web" ? (
-          <View style={styles.section} testID="local-model-card">
+        {settings.processingMode === "on_device" && Platform.OS === "web" ? (
+          <View style={styles.section} testID="local-section">
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Local model</Text>
               <Pill
@@ -476,147 +476,157 @@ export default function RecordItSettingsScreen() {
             </View>
           </View>
         ) : null}
-
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>AI API</Text>
-            <Pill
-              label={statusLabel}
-              size="sm"
-              testID="ai-status"
-              variant={configured ? "mint" : "neutral"}
-            />
-          </View>
-          <Text style={styles.sectionSubtitle}>
-            Used by the companion proxy for web transcription, translation and
-            study packs.
-          </Text>
-
-          <View style={styles.aiCard}>
-            <View style={styles.field}>
-              <Text style={styles.fieldLabel}>Provider</Text>
-              <SegmentedTabs
-                accessibilityLabel="AI provider"
-                items={PROVIDER_TABS}
-                onChange={onSelectProvider}
-                style={styles.providerTabs}
-                testID="ai-provider"
-                value={providerChoice}
-              />
-              {providerChoice === "openai" ? (
-                <Text style={styles.fieldHint}>
-                  Chat and audio transcription through the proxy.
-                </Text>
-              ) : (
-                <Text style={styles.fieldHint} testID="ai-provider-note">
-                  {PROVIDER_NOTE}
-                </Text>
-              )}
-            </View>
-            <AiField
-              hint={
-                configured
-                  ? "Saved — enter a new key to replace"
-                  : undefined
-              }
-              label="API key"
-              onChangeText={(value) => updateDraft({ apiKey: value })}
-              placeholder="sk-..."
-              secure
-              testID="ai-api-key"
-              value={draft.apiKey}
-            />
-            <AiField
-              keyboardType="url"
-              label="Base URL"
-              onChangeText={(value) => updateDraft({ baseUrl: value })}
-              testID="ai-base-url"
-              value={draft.baseUrl}
-            />
-            <AiField
-              label="Chat model"
-              onChangeText={(value) => updateDraft({ chatModel: value })}
-              testID="ai-chat-model"
-              value={draft.chatModel}
-            />
-            <AiField
-              label="Transcription model"
-              onChangeText={(value) =>
-                updateDraft({ transcribeModel: value })
-              }
-              testID="ai-transcribe-model"
-              value={draft.transcribeModel}
-            />
-
-            <View style={styles.rememberRow}>
-              <View style={styles.rememberText}>
-                <Text style={styles.rememberLabel}>
-                  Remember on this device
-                </Text>
-                <Text style={styles.fieldHint}>
-                  Stores the key in this browser. Leave off to keep it in memory
-                  for this tab only.
-                </Text>
-              </View>
-              <Switch
-                accessibilityLabel="Remember on this device"
-                onValueChange={(value) => updateDraft({ remember: value })}
-                testID="ai-remember"
-                value={draft.remember}
-              />
-            </View>
-
-            <View style={styles.actions}>
-              <PrimaryButton
-                fullWidth
-                label="Save"
-                loading={aiBusy === "save"}
-                onPress={() => void onSaveAi()}
-                style={styles.action}
-                testID="ai-save"
-              />
-              <PrimaryButton
-                fullWidth
-                label="Clear"
-                loading={aiBusy === "clear"}
-                onPress={() => void onClearAi()}
-                style={styles.action}
-                testID="ai-clear"
-                variant="secondary"
-              />
-            </View>
-
-            {aiFeedback !== null ? (
-              <Text
-                accessibilityLiveRegion="polite"
-                style={styles.feedback}
-                testID="ai-feedback"
-              >
-                {aiFeedback}
-              </Text>
-            ) : null}
-            {aiError !== null ? (
-              <Text
-                accessibilityLiveRegion="polite"
-                style={styles.error}
-                testID="ai-error"
-              >
-                {aiError}
-              </Text>
-            ) : null}
-            {statusError !== null && aiError === null ? (
-              <Text style={styles.fieldHint} testID="ai-status-error">
-                Could not reach the proxy settings endpoint. Start the proxy and
-                reopen this screen.
-              </Text>
-            ) : null}
-
-            <Text style={styles.securityNote}>
-              The proxy keeps the key in memory, so restarting it clears the key.
-              Use localhost or HTTPS, and never expose the proxy publicly.
+        {settings.processingMode === "on_device" && Platform.OS !== "web" ? (
+          <View style={styles.section} testID="local-section">
+            <Text style={styles.note}>
+              {"On-device transcription uses this device's speech model."}
             </Text>
           </View>
-        </View>
+        ) : null}
+
+        {settings.processingMode === "cloud" ? (
+          <View style={styles.section} testID="ai-section">
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>AI API</Text>
+              <Pill
+                label={statusLabel}
+                size="sm"
+                testID="ai-status"
+                variant={configured ? "mint" : "neutral"}
+              />
+            </View>
+            <Text style={styles.sectionSubtitle}>
+              Used by the companion proxy for web transcription, translation and
+              study packs.
+            </Text>
+
+            <View style={styles.aiCard}>
+              <View style={styles.field}>
+                <Text style={styles.fieldLabel}>Provider</Text>
+                <SegmentedTabs
+                  accessibilityLabel="AI provider"
+                  items={PROVIDER_TABS}
+                  onChange={onSelectProvider}
+                  style={styles.providerTabs}
+                  testID="ai-provider"
+                  value={providerChoice}
+                />
+                {providerChoice === "openai" ? (
+                  <Text style={styles.fieldHint}>
+                    Chat and audio transcription through the proxy.
+                  </Text>
+                ) : (
+                  <Text style={styles.fieldHint} testID="ai-provider-note">
+                    {PROVIDER_NOTE}
+                  </Text>
+                )}
+              </View>
+              <AiField
+                hint={
+                  configured
+                    ? "Saved — enter a new key to replace"
+                    : undefined
+                }
+                label="API key"
+                onChangeText={(value) => updateDraft({ apiKey: value })}
+                placeholder="sk-..."
+                secure
+                testID="ai-api-key"
+                value={draft.apiKey}
+              />
+              <AiField
+                keyboardType="url"
+                label="Base URL"
+                onChangeText={(value) => updateDraft({ baseUrl: value })}
+                testID="ai-base-url"
+                value={draft.baseUrl}
+              />
+              <AiField
+                label="Chat model"
+                onChangeText={(value) => updateDraft({ chatModel: value })}
+                testID="ai-chat-model"
+                value={draft.chatModel}
+              />
+              <AiField
+                label="Transcription model"
+                onChangeText={(value) =>
+                  updateDraft({ transcribeModel: value })
+                }
+                testID="ai-transcribe-model"
+                value={draft.transcribeModel}
+              />
+
+              <View style={styles.rememberRow}>
+                <View style={styles.rememberText}>
+                  <Text style={styles.rememberLabel}>
+                    Remember on this device
+                  </Text>
+                  <Text style={styles.fieldHint}>
+                    Stores the key in this browser. Leave off to keep it in
+                    memory for this tab only.
+                  </Text>
+                </View>
+                <Switch
+                  accessibilityLabel="Remember on this device"
+                  onValueChange={(value) => updateDraft({ remember: value })}
+                  testID="ai-remember"
+                  value={draft.remember}
+                />
+              </View>
+
+              <View style={styles.actions}>
+                <PrimaryButton
+                  fullWidth
+                  label="Save"
+                  loading={aiBusy === "save"}
+                  onPress={() => void onSaveAi()}
+                  style={styles.action}
+                  testID="ai-save"
+                />
+                <PrimaryButton
+                  fullWidth
+                  label="Clear"
+                  loading={aiBusy === "clear"}
+                  onPress={() => void onClearAi()}
+                  style={styles.action}
+                  testID="ai-clear"
+                  variant="secondary"
+                />
+              </View>
+
+              {aiFeedback !== null ? (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={styles.feedback}
+                  testID="ai-feedback"
+                >
+                  {aiFeedback}
+                </Text>
+              ) : null}
+              {aiError !== null ? (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={styles.error}
+                  testID="ai-error"
+                >
+                  {aiError}
+                </Text>
+              ) : null}
+              {statusError !== null && aiError === null ? (
+                <Text style={styles.fieldHint} testID="ai-status-error">
+                  Could not reach the proxy settings endpoint. Start the proxy
+                  and reopen this screen.
+                </Text>
+              ) : null}
+
+              <Text style={styles.securityNote}>
+                The proxy keeps the key in memory, so restarting it clears the
+                key. Use localhost or HTTPS, and never expose the proxy
+                publicly.
+              </Text>
+            </View>
+          </View>
+        ) : null}
 
         <View style={styles.status}>
           {saved ? (
