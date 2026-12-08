@@ -183,8 +183,8 @@ size and Podman notes.
 
 Open **RecordIt → Settings → AI API** in the web demo to set the API key, base
 URL, chat model and transcription model at runtime, and to pick the provider
-pill: **OpenAI** (chat + audio), **DeepSeek** (chat-only preset) or
-**Generic (custom URL)** for any other OpenAI-compatible endpoint. **Save**
+pill: **OpenAI** (chat + audio), **DeepSeek** or **PPIO** (chat-only presets)
+or **Generic (custom URL)** for any other OpenAI-compatible endpoint. **Save**
 pushes the key to the companion proxy's `POST /v1/settings`, so no
 `-e OPENAI_API_KEY` is needed; the key is never returned to the browser.
 **Clear** removes it with `DELETE /v1/settings`.
@@ -202,15 +202,16 @@ RecordIt → Settings) decide where ASR and translation run:
 | Mode | Provider | Where ASR runs | Where translation runs | Transcription requirement |
 | --- | --- | --- | --- | --- |
 | On-device | OpenAI | Local browser Whisper (Transformers.js) | On-device | None — no key |
-| On-device | DeepSeek / Generic | Local browser Whisper (Transformers.js) | On-device | None — no key |
+| On-device | DeepSeek / PPIO / Generic | Local browser Whisper (Transformers.js) | On-device | None — no key |
 | Cloud AI | OpenAI | Server Whisper (`POST /v1/transcribe` on the proxy) | Proxy + OpenAI chat API | OpenAI key |
-| Cloud AI | DeepSeek / Generic | Local browser Whisper (Transformers.js) | Proxy + DeepSeek-compatible chat API | Chat key only — no audio support |
+| Cloud AI | DeepSeek / PPIO / Generic | Local browser Whisper (Transformers.js) | Proxy + OpenAI-compatible chat API | Chat key only — no audio support |
 
-The DeepSeek preset is **chat-only**: it is an OpenAI-compatible endpoint
-without an audio transcription route, so cloud mode with a generic provider
-keeps in-browser Whisper for ASR while translation goes through the chat API,
-and the proxy refuses `POST /v1/transcribe` with
-`503 transcription_unsupported_provider`.
+The DeepSeek and PPIO presets are **chat-only**: they are OpenAI-compatible
+endpoints without an audio transcription route, so cloud mode with a generic
+provider keeps in-browser Whisper for ASR while translation goes through the
+chat API, and the proxy refuses `POST /v1/transcribe` with
+`503 transcription_unsupported_provider`. PPIO auto-fills the base URL
+`https://api.ppinfra.com/v3/openai` with model `zai-org/glm-5.3-flash`.
 
 ## Project structure
 

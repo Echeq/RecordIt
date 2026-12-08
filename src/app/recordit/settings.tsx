@@ -81,14 +81,18 @@ interface AiDraft {
 }
 
 /** Pill ids of the provider selector, mirroring `providerPresets()`. */
-type ProviderChoice = "openai" | "deepseek" | "generic";
+type ProviderChoice = "openai" | "deepseek" | "ppio" | "generic";
 
 const DEEPSEEK_BASE_URL = "https://api.deepseek.com";
+const PPIO_BASE_URL = "https://api.ppinfra.com/v3/openai";
 
 /** Derives the highlighted pill from the stored settings (mount-time only). */
 function providerChoiceOf(settings: AiSettings): ProviderChoice {
   if (settings.provider === "openai") {
     return "openai";
+  }
+  if (settings.baseUrl === PPIO_BASE_URL) {
+    return "ppio";
   }
   return settings.baseUrl === DEEPSEEK_BASE_URL ? "deepseek" : "generic";
 }
@@ -261,8 +265,8 @@ export default function RecordItSettingsScreen() {
       setProviderChoice(preset.id);
       updateDraft({
         provider: preset.id === "openai" ? "openai" : "generic",
-        // OpenAI and DeepSeek auto-fill their endpoint; Generic clears the
-        // URL so the user types their own. Chat models follow the preset
+        // OpenAI, DeepSeek and PPIO auto-fill their endpoint; Generic clears
+        // the URL so the user types their own. Chat models follow the preset
         // when it has one, and stay editable either way.
         baseUrl: preset.baseUrl,
         ...(preset.chatModel.length > 0

@@ -19,7 +19,7 @@ const ALLOWED_PROVIDERS: readonly AiProviderSetting[] = ["openai", "generic"];
 /** One selectable provider preset in the Settings screen. */
 export interface ProviderPreset {
   /** Pill id in the Settings screen. */
-  readonly id: "openai" | "deepseek" | "generic";
+  readonly id: "openai" | "deepseek" | "ppio" | "generic";
   /** Pill label shown to the user. */
   readonly label: string;
   /** Base URL auto-filled when the preset is picked ("" = user types it). */
@@ -31,9 +31,9 @@ export interface ProviderPreset {
 /**
  * Provider presets for the Settings pills.
  *
- * `deepseek` is a chat-only OpenAI-compatible endpoint, so it maps to the
- * `"generic"` provider kind; `"openai"` is the only kind with server-side
- * audio transcription.
+ * `deepseek` and `ppio` are chat-only OpenAI-compatible endpoints, so both
+ * map to the `"generic"` provider kind; `"openai"` is the only kind with
+ * server-side audio transcription.
  */
 export function providerPresets(): readonly ProviderPreset[] {
   return [
@@ -48,6 +48,12 @@ export function providerPresets(): readonly ProviderPreset[] {
       label: "DeepSeek",
       baseUrl: "https://api.deepseek.com",
       chatModel: "deepseek-chat",
+    },
+    {
+      id: "ppio",
+      label: "PPIO",
+      baseUrl: "https://api.ppinfra.com/v3/openai",
+      chatModel: "zai-org/glm-5.3-flash",
     },
     {
       id: "generic",

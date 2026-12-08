@@ -108,6 +108,12 @@ describe("recordit AI settings", () => {
         chatModel: "deepseek-chat",
       },
       {
+        id: "ppio",
+        label: "PPIO",
+        baseUrl: "https://api.ppinfra.com/v3/openai",
+        chatModel: "zai-org/glm-5.3-flash",
+      },
+      {
         id: "generic",
         label: "Generic (custom URL)",
         baseUrl: "",
@@ -166,6 +172,28 @@ describe("recordit AI settings", () => {
     expect(saved.provider).toBe("generic");
     const reloaded = freshAi();
     expect(reloaded.loadAiSettings().provider).toBe("generic");
+  });
+
+  it("round-trips the PPIO preset as a chat-only generic provider", () => {
+    const storage = createStorage();
+    installStorage(storage);
+    const ai = freshAi();
+
+    const saved = ai.saveAiSettings({
+      apiKey: "sk-ppio",
+      baseUrl: "https://api.ppinfra.com/v3/openai",
+      chatModel: "zai-org/glm-5.3-flash",
+      transcribeModel: "whisper-1",
+      provider: "generic",
+      remember: true,
+    });
+
+    expect(saved.provider).toBe("generic");
+    const reloaded = freshAi();
+    const settings = reloaded.loadAiSettings();
+    expect(settings.provider).toBe("generic");
+    expect(settings.baseUrl).toBe("https://api.ppinfra.com/v3/openai");
+    expect(settings.chatModel).toBe("zai-org/glm-5.3-flash");
   });
 
   it("falls back to openai when stored JSON has an unknown provider", () => {
@@ -233,6 +261,48 @@ describe("recordit AI settings", () => {
     if (result.kind === "synced") {
       expect(result.status.configured).toBe(true);
       expect(result.status.source).toBe("runtime");
+      expect(result.status.provider).toBe("generic");
+    }
+  });
+
+  it("POSTs provider generic for the PPIO preset", async () => {
+    installStorage(
+      createStorage(
+        JSON.stringify({
+          apiKey: "sk-ppio",
+          baseUrl: "https://api.ppinfra.com/v3/openai",
+          chatModel: "zai-org/glm-5.3-flash",
+          transcribeModel: "whisper-1",
+          provider: "generic",
+          remember: true,
+        }),
+      ),
+    );
+    process.env.EXPO_PUBLIC_API_BASE_URL = "https://proxy.test/";
+    const fetchMock = jest.fn(
+      async (_input: string, _init?: FetchCallInit) =>
+        jsonResponse({
+          configured: true,
+          baseUrl: "https://api.ppinfra.com/v3/openai",
+          chatModel: "zai-org/glm-5.3-flash",
+          transcribeModel: "whisper-1",
+          provider: "generic",
+          source: "runtime",
+        }),
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+    const ai = freshAi();
+
+    const result = await ai.syncAiSettingsToProxy();
+
+    expect(result.kind).toBe("synced");
+    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body ?? "{}");
+    expect(body).toMatchObject({
+      baseUrl: "https://api.ppinfra.com/v3/openai",
+      chatModel: "zai-org/glm-5.3-flash",
+      provider: "generic",
+    });
+    if (result.kind === "synced") {
       expect(result.status.provider).toBe("generic");
     }
   });
