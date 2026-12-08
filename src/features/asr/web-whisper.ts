@@ -365,12 +365,34 @@ export function whisperLanguage(language?: AsrLanguage): "zh" | "en" {
   return language === "en" ? "en" : "zh";
 }
 
+/** Minimal shape of `navigator.gpu` used by the device probe. */
+interface NavigatorGpuLike {
+  requestAdapter?(): Promise<unknown>;
+}
+
 /**
- * Picks the ONNX runtime device: WebGPU when the browser exposes
- * `navigator.gpu`, otherwise WASM.
+ * Picks the ONNX runtime device by actually probing for a usable GPU adapter.
+ *
+ * `navigator.gpu` can exist while no adapter is available (driver without
+ * WebGPU, software fallback disabled), so the mere presence of the API is not
+ * enough: `requestAdapter()` must resolve a non-null adapter to prefer
+ * WebGPU. When the probe is skipped (no browser, no `navigator.gpu`, no
+ * `requestAdapter`) or fails, WASM is the safe default.
  */
-export function detectWhisperDevice(): "webgpu" | "wasm" {
-  return browserNavigator()?.gpu !== undefined ? "webgpu" : "wasm";
+export async function detectWhisperDevice(): Promise<"webgpu" | "wasm"> {
+  const gpu = browserNavigator()?.gpu as NavigatorGpuLike | null | undefined;
+  if (gpu === undefined || gpu === null) {
+    return "wasm";
+  }
+  if (typeof gpu.requestAdapter !== "function") {
+    return "wasm";
+  }
+  try {
+    const adapter = await gpu.requestAdapter();
+    return adapter !== null && adapter !== undefined ? "webgpu" : "wasm";
+  } catch {
+    return "wasm";
+  }
 }
 
 function injectTransformersScript(
@@ -460,18 +482,27 @@ function loadCandidate(
   });
 }
 
+/** Result of loading the engine: the module plus the URL it came from. */
+export interface LoadedTransformers {
+  readonly module: TransformersModuleLike;
+  /** URL of the winning candidate, or null when already loaded globally. */
+  readonly url: string | null;
+}
+
 /**
  * Loads Transformers.js and resolves once `globalThis.transformers` is
  * populated. Tries each candidate in order, then fails with the exact list of
  * tried URLs; fails fast when there is no document to inject scripts into.
+ * Reports which candidate URL won so a later retry can import a fresh engine
+ * module from it.
  */
 async function loadTransformersModule(
   candidates: readonly string[],
   timeoutMs: number,
-): Promise<TransformersModuleLike> {
+): Promise<LoadedTransformers> {
   const existing = transformersModule();
   if (existing !== null) {
-    return existing;
+    return { module: existing, url: null };
   }
   const doc = browserDocument();
   if (doc === null || doc.head === undefined || doc.head === null) {
@@ -484,7 +515,7 @@ async function loadTransformersModule(
   for (const url of candidates) {
     const loaded = await loadCandidate(url, perCandidateMs, failed);
     if (loaded !== null) {
-      return loaded;
+      return { module: loaded, url };
     }
   }
   throw new Error(
@@ -596,20 +627,63 @@ function describeError(error: unknown): Error {
 }
 
 /**
- * Creates the ASR pipeline on `device`, retrying on WASM when the preferred
- * device fails.
+ * Imports a fresh engine module so a retry starts with clean ONNX runtime
+ * state. The loaded module URL is imported again — cache-busted first, so the
+ * browser re-evaluates the module instead of replaying the poisoned instance —
+ * and the exact URL is tried as a fallback. Resolves null when no fresh import
+ * works and the caller should reuse the module it already has.
+ */
+async function importFreshEngineModule(
+  url: string,
+): Promise<TransformersModuleLike | null> {
+  // Indirect import keeps Metro from trying to bundle the runtime URL.
+  const dynamicImport = new Function(
+    "url",
+    "return import(url)",
+  ) as (url: string) => Promise<unknown>;
+  const bust = `ort-retry=${Date.now()}`;
+  const candidates = [
+    url.includes("?") ? `${url}&${bust}` : `${url}?${bust}`,
+    url,
+  ];
+  for (const candidate of candidates) {
+    try {
+      const imported = (await dynamicImport(candidate)) as {
+        pipeline?: unknown;
+      };
+      if (
+        imported !== null &&
+        typeof imported === "object" &&
+        typeof imported.pipeline === "function"
+      ) {
+        return imported as TransformersModuleLike;
+      }
+    } catch {
+      // Try the next form; the caller falls back to the loaded module.
+    }
+  }
+  return null;
+}
+
+/**
+ * Creates the ASR pipeline on `device`, retrying on WASM with a freshly
+ * imported engine module when the preferred device fails.
  *
- * WebGPU can be advertised (`navigator.gpu` present) yet unusable: the adapter
- * request may reject with "Failed to get GPU adapter" on drivers without the
- * feature. Any failure on a non-WASM preferred device is retried once with
- * `device: "wasm"`; only when WASM also fails are both messages surfaced so
- * the user sees the whole picture. A WASM-preferred attempt is the floor and
- * fails with its original message.
+ * WebGPU can be advertised (`navigator.gpu` present, adapter resolved) yet
+ * unusable: the first pipeline call may still fail inside the ONNX runtime,
+ * and retrying inside the same module instance can fail again because the ORT
+ * state is already poisoned. A failed non-WASM preferred device is therefore
+ * retried once with `device: "wasm"` on a freshly imported module from the
+ * URL that loaded successfully (falling back to the existing module when no
+ * fresh import is possible); only when WASM also fails are both messages
+ * surfaced so the user sees the whole picture. A WASM-preferred attempt is
+ * the floor and fails with its original message.
  */
 async function createWhisperPipeline(
   transformers: TransformersModuleLike,
   modelId: string,
   device: "webgpu" | "wasm",
+  engineUrl: string | null,
 ): Promise<WhisperPipelineLike> {
   try {
     return await transformers.pipeline(
@@ -623,7 +697,15 @@ async function createWhisperPipeline(
     }
     const webgpuError = describeError(firstError);
     try {
-      return await transformers.pipeline(
+      let retryModule = transformers;
+      if (engineUrl !== null) {
+        const fresh = await importFreshEngineModule(engineUrl);
+        if (fresh !== null) {
+          configureTransformersEnv(fresh);
+          retryModule = fresh;
+        }
+      }
+      return await retryModule.pipeline(
         "automatic-speech-recognition",
         modelId,
         { dtype: "q8", device: "wasm" },
@@ -830,19 +912,21 @@ export function createWebWhisperAdapter(
       // the engine loader falls back to public CDNs only if that is absent.
       try {
         const candidates = engineCandidates(options.cdnUrl);
-        const transformers = await loadTransformersModule(
-          candidates,
-          loadTimeoutMs,
-        );
+        const loaded = await loadTransformersModule(candidates, loadTimeoutMs);
         if (!active) {
           return;
         }
-        configureTransformersEnv(transformers);
+        configureTransformersEnv(loaded.module);
         const device =
           options.device === undefined || options.device === "auto"
-            ? detectWhisperDevice()
+            ? await detectWhisperDevice()
             : options.device;
-        pipeline = await createWhisperPipeline(transformers, modelId, device);
+        pipeline = await createWhisperPipeline(
+          loaded.module,
+          modelId,
+          device,
+          loaded.url,
+        );
       } catch (error) {
         active = false;
         const missing = vendorFilesMissingError(error);

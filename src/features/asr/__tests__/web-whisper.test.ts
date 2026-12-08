@@ -175,12 +175,21 @@ function fakeTrack(): FakeTrack {
   };
 }
 
-function installWeb(options: { secure?: boolean; gpu?: boolean } = {}): {
+function installWeb(
+  options: { secure?: boolean; gpu?: boolean; gpuAdapter?: unknown } = {},
+): {
   tracks: FakeTrack[];
 } {
   const tracks: FakeTrack[] = [];
   const stream: FakeStream = { getTracks: () => tracks };
   defineGlobal("window", { isSecureContext: options.secure ?? true });
+  const gpu =
+    options.gpu === undefined
+      ? null
+      : {
+          requestAdapter: async () =>
+            options.gpuAdapter !== undefined ? options.gpuAdapter : {},
+        };
   defineGlobal("navigator", {
     mediaDevices: {
       async getUserMedia() {
@@ -189,7 +198,7 @@ function installWeb(options: { secure?: boolean; gpu?: boolean } = {}): {
         return stream;
       },
     },
-    ...(options.gpu ? { gpu: {} } : {}),
+    ...(gpu === null ? {} : { gpu }),
   });
   defineGlobal("document", fakeDocument);
   defineGlobal("Blob", FakeBlob);
@@ -388,13 +397,38 @@ describe("whisperLanguage", () => {
 });
 
 describe("detectWhisperDevice", () => {
-  it("prefers webgpu when navigator.gpu exists and falls back to wasm", () => {
+  it("prefers webgpu only when the adapter probe resolves an adapter", async () => {
+    defineGlobal("navigator", {
+      gpu: { requestAdapter: async () => ({ features: new Set() }) },
+    });
+    await expect(detectWhisperDevice()).resolves.toBe("webgpu");
+  });
+
+  it("falls back to wasm when the adapter probe resolves null or throws", async () => {
+    defineGlobal("navigator", {
+      gpu: { requestAdapter: async () => null },
+    });
+    await expect(detectWhisperDevice()).resolves.toBe("wasm");
+
+    defineGlobal("navigator", {
+      gpu: {
+        requestAdapter: async () => {
+          throw new Error("Failed to get GPU adapter.");
+        },
+      },
+    });
+    await expect(detectWhisperDevice()).resolves.toBe("wasm");
+  });
+
+  it("defaults to wasm when the probe is skipped", async () => {
     defineGlobal("navigator", { gpu: {} });
-    expect(detectWhisperDevice()).toBe("webgpu");
+    await expect(detectWhisperDevice()).resolves.toBe("wasm");
+
     defineGlobal("navigator", {});
-    expect(detectWhisperDevice()).toBe("wasm");
+    await expect(detectWhisperDevice()).resolves.toBe("wasm");
+
     defineGlobal("navigator", undefined);
-    expect(detectWhisperDevice()).toBe("wasm");
+    await expect(detectWhisperDevice()).resolves.toBe("wasm");
   });
 });
 
@@ -886,7 +920,9 @@ describe("web whisper adapter", () => {
       }),
     );
 
-    // First attempt pinned webgpu, the retry pinned wasm.
+    // First attempt pinned webgpu, the retry pinned wasm. The retry asks for
+    // a fresh engine module; in Jest the URL import is unavailable, so it
+    // falls back to the already-loaded module and still succeeds on wasm.
     expect(created).toHaveLength(2);
     expect(created[0]?.options).toEqual({ dtype: "q8", device: "webgpu" });
     expect(created[1]?.options).toEqual({ dtype: "q8", device: "wasm" });
@@ -901,6 +937,39 @@ describe("web whisper adapter", () => {
     expect(finals).toHaveLength(1);
     expect(finals[0]).toMatchObject({ text: "回退成功", isFinal: true });
     expect(transcribed).toHaveLength(1);
+  });
+
+  it("goes straight to wasm when the adapter probe resolves null", async () => {
+    installWeb({ gpu: true, gpuAdapter: null });
+    const transformers = installTransformers();
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        language: "zh",
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    // The probe found no adapter, so no webgpu attempt is ever made.
+    expect(transformers.created).toHaveLength(1);
+    expect(transformers.created[0]?.options).toEqual({
+      dtype: "q8",
+      device: "wasm",
+    });
+
+    const node = FakeAudioWorkletNode.instances[0];
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(48_000) });
+    }
+    await drainQueue();
+
+    expect(errors).toHaveLength(0);
+    expect(finals).toHaveLength(1);
+    expect(finals[0]).toMatchObject({ text: "你好世界" });
   });
 
   it("surfaces pipeline failures with their original message", async () => {
