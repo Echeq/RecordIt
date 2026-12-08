@@ -45,6 +45,13 @@ export const DEFAULT_SILENCE_RMS = 0.002;
 /** Repetition guard passed to the Whisper generation config. */
 const NO_REPEAT_NGRAM_SIZE = 3;
 
+/**
+ * Prompt prefix passed to Whisper for `zh` sessions. Naming Mandarin and the
+ * writing system in the prompt biases the decoder toward Simplified Chinese
+ * output instead of Traditional characters.
+ */
+export const ZH_SIMPLIFIED_INITIAL_PROMPT = "以下是普通话的句子。";
+
 export const TARGET_AUDIO_SAMPLE_RATE = TARGET_SAMPLE_RATE;
 export const DEFAULT_WEB_WHISPER_MODEL = "Xenova/whisper-base";
 
@@ -95,6 +102,7 @@ export interface WhisperPipelineLike {
     options?: {
       readonly language?: string;
       readonly task?: string;
+      readonly initial_prompt?: string;
       readonly return_timestamps?: boolean;
       readonly no_repeat_ngram_size?: number;
     },
@@ -946,11 +954,17 @@ export function createWebWhisperAdapter(
         if (segmentRms(audio) < silenceRms) {
           return;
         }
+        const language = whisperLanguage(startOptions.language);
         const inferenceOptions = {
-          language: whisperLanguage(startOptions.language),
+          language,
           task: "transcribe",
           return_timestamps: false,
           no_repeat_ngram_size: NO_REPEAT_NGRAM_SIZE,
+          // Bias Mandarin sessions toward Simplified Chinese output; English
+          // sessions start from an unprompted decoder.
+          ...(language === "zh"
+            ? { initial_prompt: ZH_SIMPLIFIED_INITIAL_PROMPT }
+            : {}),
         };
         let output: unknown;
         try {

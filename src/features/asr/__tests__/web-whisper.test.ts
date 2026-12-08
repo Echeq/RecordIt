@@ -14,6 +14,7 @@ import {
   FALLBACK_TRANSFORMERS_CDN,
   LOCAL_TRANSFORMERS_URL,
   VENDOR_FILES_MISSING_MESSAGE,
+  ZH_SIMPLIFIED_INITIAL_PROMPT,
   appendSegmentBuffer,
   cdnLoadFailureMessage,
   collapseRepeats,
@@ -568,6 +569,7 @@ describe("web whisper adapter", () => {
     expect(transformers.transcribed[0]?.options).toEqual({
       language: "zh",
       task: "transcribe",
+      initial_prompt: ZH_SIMPLIFIED_INITIAL_PROMPT,
       return_timestamps: false,
       no_repeat_ngram_size: 3,
     });
@@ -616,6 +618,11 @@ describe("web whisper adapter", () => {
       return_timestamps: false,
       no_repeat_ngram_size: 3,
     });
+    // English sessions must not carry the Chinese prompt.
+    expect(
+      (transformers.transcribed[0]?.options as { initial_prompt?: string })
+        .initial_prompt,
+    ).toBeUndefined();
   });
 
   it("uses EXPO_PUBLIC_WEB_WHISPER_MODEL when set", async () => {
@@ -870,6 +877,65 @@ describe("web whisper adapter", () => {
     });
     expect(transformers.transcribed[0]?.options).toMatchObject({
       no_repeat_ngram_size: 3,
+    });
+  });
+
+  it("retries without the repetition guard but keeps the Chinese prompt", async () => {
+    installWeb();
+    const transformers = installTransformers();
+    // Wrap the installed pipeline so the first call rejects with the exact
+    // error older engine builds raise for the repetition guard option.
+    defineGlobal("transformers", {
+      pipeline: jest.fn(async () => {
+        const pipeline = jest.fn(
+          async (audio: Float32Array, options?: unknown): Promise<unknown> => {
+            transformers.transcribed.push({ audio, options });
+            if (transformers.transcribed.length === 1) {
+              throw new Error(
+                "no_repeat_ngram_size is not supported by this build.",
+              );
+            }
+            return { text: "你好世界" };
+          },
+        );
+        return pipeline;
+      }),
+    });
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        language: "zh",
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    const node = FakeAudioWorkletNode.instances[0];
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(16_000) });
+    }
+    await drainQueue();
+
+    expect(errors).toHaveLength(0);
+    expect(finals).toHaveLength(1);
+    expect(finals[0]).toMatchObject({ text: "你好世界" });
+    expect(transformers.transcribed).toHaveLength(2);
+    // First call: full guard. Second call: guard dropped, prompt retained.
+    expect(transformers.transcribed[0]?.options).toEqual({
+      language: "zh",
+      task: "transcribe",
+      initial_prompt: ZH_SIMPLIFIED_INITIAL_PROMPT,
+      return_timestamps: false,
+      no_repeat_ngram_size: 3,
+    });
+    expect(transformers.transcribed[1]?.options).toEqual({
+      language: "zh",
+      task: "transcribe",
+      initial_prompt: ZH_SIMPLIFIED_INITIAL_PROMPT,
+      return_timestamps: false,
     });
   });
 
