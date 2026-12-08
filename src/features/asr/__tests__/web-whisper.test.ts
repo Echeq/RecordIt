@@ -841,6 +841,68 @@ describe("web whisper adapter", () => {
     expect(errors[0]!.message.endsWith("Check your connection.")).toBe(true);
   });
 
+  it("falls back from webgpu to wasm when the GPU adapter fails", async () => {
+    installWeb({ gpu: true });
+    const created: {
+      readonly task: string;
+      readonly modelId: string;
+      readonly options?: unknown;
+    }[] = [];
+    const transcribed: { readonly audio: Float32Array }[] = [];
+    const pipeline = jest.fn(
+      async (audio: Float32Array, options?: unknown): Promise<unknown> => {
+        void options;
+        transcribed.push({ audio });
+        return { text: "回退成功" };
+      },
+    );
+    defineGlobal("transformers", {
+      pipeline: jest.fn(
+        async (
+          task: string,
+          modelId: string,
+          options?: unknown,
+        ): Promise<unknown> => {
+          created.push({ task, modelId, options });
+          const device = (options as { device?: string } | undefined)?.device;
+          if (device === "webgpu") {
+            throw new Error(
+              "[webgpu] Error: Failed to get GPU adapter.",
+            );
+          }
+          return pipeline;
+        },
+      ),
+    });
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebWhisperAdapter({ segmentMs: 5000 });
+
+    await adapter.start(
+      startOptions({
+        language: "zh",
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+
+    // First attempt pinned webgpu, the retry pinned wasm.
+    expect(created).toHaveLength(2);
+    expect(created[0]?.options).toEqual({ dtype: "q8", device: "webgpu" });
+    expect(created[1]?.options).toEqual({ dtype: "q8", device: "wasm" });
+
+    const node = FakeAudioWorkletNode.instances[0];
+    for (let index = 0; index < 5; index += 1) {
+      node?.port.onmessage?.({ data: samplesOf(48_000) });
+    }
+    await drainQueue();
+
+    expect(errors).toHaveLength(0);
+    expect(finals).toHaveLength(1);
+    expect(finals[0]).toMatchObject({ text: "回退成功", isFinal: true });
+    expect(transcribed).toHaveLength(1);
+  });
+
   it("surfaces pipeline failures with their original message", async () => {
     installWeb();
     defineGlobal("transformers", {

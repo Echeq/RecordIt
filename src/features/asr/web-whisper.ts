@@ -596,6 +596,48 @@ function describeError(error: unknown): Error {
 }
 
 /**
+ * Creates the ASR pipeline on `device`, retrying on WASM when the preferred
+ * device fails.
+ *
+ * WebGPU can be advertised (`navigator.gpu` present) yet unusable: the adapter
+ * request may reject with "Failed to get GPU adapter" on drivers without the
+ * feature. Any failure on a non-WASM preferred device is retried once with
+ * `device: "wasm"`; only when WASM also fails are both messages surfaced so
+ * the user sees the whole picture. A WASM-preferred attempt is the floor and
+ * fails with its original message.
+ */
+async function createWhisperPipeline(
+  transformers: TransformersModuleLike,
+  modelId: string,
+  device: "webgpu" | "wasm",
+): Promise<WhisperPipelineLike> {
+  try {
+    return await transformers.pipeline(
+      "automatic-speech-recognition",
+      modelId,
+      { dtype: "q8", device },
+    );
+  } catch (firstError) {
+    if (device === "wasm") {
+      throw firstError;
+    }
+    const webgpuError = describeError(firstError);
+    try {
+      return await transformers.pipeline(
+        "automatic-speech-recognition",
+        modelId,
+        { dtype: "q8", device: "wasm" },
+      );
+    } catch (secondError) {
+      const wasmError = describeError(secondError);
+      throw new Error(
+        `WebGPU failed: ${webgpuError.message}; WASM failed: ${wasmError.message}`,
+      );
+    }
+  }
+}
+
+/**
  * Creates the on-device Whisper adapter. `push()` is a no-op by design: the
  * adapter taps the microphone itself through the AudioWorklet.
  */
@@ -800,11 +842,7 @@ export function createWebWhisperAdapter(
           options.device === undefined || options.device === "auto"
             ? detectWhisperDevice()
             : options.device;
-        pipeline = await transformers.pipeline(
-          "automatic-speech-recognition",
-          modelId,
-          { dtype: "q8", device },
-        );
+        pipeline = await createWhisperPipeline(transformers, modelId, device);
       } catch (error) {
         active = false;
         const missing = vendorFilesMissingError(error);
