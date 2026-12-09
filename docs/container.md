@@ -115,6 +115,56 @@ Both keys stay in memory only and are never returned; an empty
 `transcriptionApiKey` falls back to the chat key so an existing OpenAI-only
 setup keeps working.
 
+### Verify saved credentials with `POST /v1/settings/test`
+
+Each card's **Test connection** button calls `POST /v1/settings/test` with a
+tiny JSON body:
+
+```json
+{ "target": "chat" }
+```
+
+`target` is `chat` for the **Translation + Study Pack** card or
+`transcription` for the ASR API card; any other value is a `400
+validation_error`. The request requires the same `x-settings-token` admin
+header as `POST /v1/settings`, so a missing or wrong token is `401
+settings_locked`. The endpoint uses the *saved* credentials, not the current
+form draft, so save the card first.
+
+- **Chat** sends one `chat/completions` request with a single `ping` message
+  and `max_tokens: 1`, using the saved chat key, base URL and model.
+- **Transcription** uploads a **0.25 s silent WAV** generated in memory to
+  `${baseUrl}/audio/transcriptions` with the saved model. The silent probe
+  verifies the OpenAI key, base URL and model without uploading real audio;
+  some endpoints reject a zero-byte upload, which is why it sends silence
+  rather than an empty file.
+
+A successful probe returns the status projection and **never the key**:
+
+```json
+{
+  "ok": true,
+  "detail": "Chat model responded.",
+  "model": "gpt-4o-mini",
+  "baseUrl": "https://api.openai.com/v1"
+}
+```
+
+The transcription probe returns `"detail": "Transcription endpoint
+responded."` with the transcription model and base URL. Both probes stop after
+**10 seconds**; a transport failure or timeout is a `502` (`provider_timeout`
+or `provider_unavailable`). A provider rejection such as an invalid key, a wrong
+base URL or an unknown model is also a `502`:
+
+```json
+{ "error": { "code": "provider_error", "message": "Invalid API key for this project." } }
+```
+
+The provider's message is capped at 300 characters and any accidental key echo
+is replaced with `[redacted]`. Missing credentials return `503`
+(`provider_not_configured` for chat, `transcription_unavailable` for
+transcription). No response, log or request body contains an API key.
+
 Changing either card requires the **Admin token** field in that card. The
 token lives in this tab's `sessionStorage` only (never `localStorage`) and is
 sent as `x-settings-token`. `GET /v1/settings` stays public because it only
@@ -155,6 +205,7 @@ Credential-changing calls are locked behind an admin token:
 | `GET` | `/v1/settings` | public (status only, never the key) |
 | `POST` | `/v1/settings` | `x-settings-token: <token>` required |
 | `DELETE` | `/v1/settings` | `x-settings-token: <token>` required |
+| `POST` | `/v1/settings/test` | `x-settings-token: <token>` required |
 
 `SETTINGS_TOKEN` is optional. When it is unset, the proxy generates an
 8-character alphanumeric token at startup and logs it **once**:

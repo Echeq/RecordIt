@@ -120,6 +120,24 @@ export const SETTINGS_TOKEN_HINT =
 export const SETTINGS_TOKEN_REQUIRED_MESSAGE =
   "Enter the admin token before saving or clearing.";
 
+/** Shown when the proxy rejects the admin token with a 401. */
+export const ADMIN_TOKEN_INCORRECT_MESSAGE =
+  "Admin token incorrect — use the token from `podman logs bingyan-host`.";
+
+/**
+ * Masks a secret for display: `sk-…abcd` (last four characters).
+ *
+ * Empty or missing keys return an empty string, and nothing here logs or
+ * returns more than the tail.
+ */
+export function maskSecret(key?: string): string {
+  const value = (key ?? "").trim();
+  if (value.length === 0) {
+    return "";
+  }
+  return `sk-…${value.slice(-4)}`;
+}
+
 /** Transcription credential summary from the proxy; never includes the key. */
 export interface AiTranscriptionStatus {
   readonly configured: boolean;
@@ -153,6 +171,20 @@ export type AiSettingsSyncResult =
 export type AiSettingsFetchResult =
   | { readonly kind: "ok"; readonly status: AiSettingsStatus }
   | { readonly kind: "failed"; readonly error: string };
+
+/** Which saved credential set `POST /v1/settings/test` checks. */
+export type AiConnectionTarget = "chat" | "transcription";
+
+/** Result of a live credential test; only the kind differs per outcome. */
+export type AiConnectionTestResult =
+  | {
+      readonly kind: "ok";
+      readonly detail: string;
+      readonly model: string;
+      readonly baseUrl: string;
+    }
+  | { readonly kind: "locked" }
+  | { readonly kind: "error"; readonly message: string };
 
 /** Result of clearing both the proxy and the local copy. */
 export type AiSettingsClearResult =
@@ -617,6 +649,55 @@ export async function fetchSettingsStatus(): Promise<AiSettingsFetchResult> {
     return { kind: "ok", status: parseStatus(await response.json()) };
   } catch (error) {
     return { kind: "failed", error: errorMessage(error) };
+  }
+}
+
+/**
+ * Asks the proxy to probe the saved credentials against the provider.
+ *
+ * Chat sends a tiny completion and transcription uploads a silent clip, so a
+ * bad key or model surfaces the provider's own message. The request uses the
+ * session admin token and neither the request nor the result contains a key.
+ */
+export async function testAiConnection(
+  target: AiConnectionTarget,
+): Promise<AiConnectionTestResult> {
+  const token = getSettingsToken();
+  if (token.length === 0) {
+    return { kind: "locked" };
+  }
+  const doFetch = resolveFetch();
+  if (doFetch === null) {
+    return { kind: "error", message: "Network requests are not available." };
+  }
+  try {
+    const response = await doFetch(`${apiBaseUrl()}/v1/settings/test`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-settings-token": token,
+      },
+      body: JSON.stringify({ target }),
+    });
+    if (response.status === 401) {
+      return { kind: "locked" };
+    }
+    if (!response.ok) {
+      return { kind: "error", message: await httpError(response) };
+    }
+    const body: unknown = await response.json();
+    const value =
+      typeof body === "object" && body !== null
+        ? (body as Record<string, unknown>)
+        : {};
+    return {
+      kind: "ok",
+      detail: asText(value.detail, "The provider responded."),
+      model: asText(value.model, ""),
+      baseUrl: asText(value.baseUrl, ""),
+    };
+  } catch (error) {
+    return { kind: "error", message: errorMessage(error) };
   }
 }
 

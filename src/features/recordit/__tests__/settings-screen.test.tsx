@@ -3,9 +3,8 @@ import { Platform } from "react-native";
 import { fireEvent, render } from "@testing-library/react-native";
 import SettingsScreen from "@/app/recordit/settings";
 import {
+  ADMIN_TOKEN_INCORRECT_MESSAGE,
   DEFAULT_AI_SETTINGS,
-  SETTINGS_LOCKED_MESSAGE,
-  SETTINGS_TOKEN_HINT,
   SETTINGS_TOKEN_REQUIRED_MESSAGE,
   clearSettingsToken,
   saveAiSettings,
@@ -299,7 +298,7 @@ describe("RecordIt settings screen", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("shows the locked message and podman hint when POST returns 401", async () => {
+  it("shows the admin-token message when POST returns 401", async () => {
     setSettingsToken("TEST2345");
     const fetchMock = jest.fn(
       async (
@@ -316,7 +315,7 @@ describe("RecordIt settings screen", () => {
             json: async () => ({
               error: {
                 code: "settings_locked",
-                message: SETTINGS_LOCKED_MESSAGE,
+                message: "Settings are locked.",
               },
             }),
           };
@@ -337,9 +336,7 @@ describe("RecordIt settings screen", () => {
     await fireEvent.press(view.getByTestId("ai-save"));
 
     expect(
-      await view.findByText(
-        `${SETTINGS_LOCKED_MESSAGE} ${SETTINGS_TOKEN_HINT}`,
-      ),
+      await view.findByText(ADMIN_TOKEN_INCORRECT_MESSAGE),
     ).toBeTruthy();
     const postCall = fetchMock.mock.calls.find(
       ([, init]) => init?.method === "POST",
@@ -376,9 +373,9 @@ describe("RecordIt settings screen", () => {
     // Save lives in the Translation API card; both groups share the AI draft.
     await fireEvent.press(view.getByTestId("translation-option-api"));
     await fireEvent.press(view.getByTestId("ai-save"));
-    expect((await view.findByTestId("ai-feedback")).props.children).toBe(
-      "Saved",
-    );
+    expect(
+      await view.findByText("Saved ✓"),
+    ).toBeTruthy();
 
     const stored = JSON.parse(values.get("recordit-ai-settings") ?? "{}") as {
       transcribeModel?: string;
@@ -447,5 +444,243 @@ describe("RecordIt settings screen", () => {
       genericView.getByText(/no audio transcription endpoint/),
     ).toBeTruthy();
     expect(genericView.queryByText(/MiniMax Speech TTS/)).toBeNull();
+  });
+
+  it("shows Saved ✓, re-fetches status and masks the key after a chat save", async () => {
+    setSettingsToken("TEST2345");
+    let saved = false;
+    const fetchMock = jest.fn(
+      async (
+        _input: string,
+        init?: { readonly method?: string },
+      ) => {
+        if (init?.method === "POST") {
+          saved = true;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              configured: true,
+              baseUrl: "https://api.openai.com/v1",
+              chatModel: "gpt-4o-mini",
+              transcribeModel: "whisper-1",
+              provider: "openai",
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () =>
+            saved
+              ? {
+                  configured: true,
+                  baseUrl: "https://api.openai.com/v1",
+                  chatModel: "gpt-4o-mini",
+                  transcribeModel: "whisper-1",
+                  provider: "openai",
+                }
+              : { configured: false },
+        };
+      },
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+    await fireEvent.changeText(
+      view.getByTestId("ai-api-key"),
+      "sk-1234abcd",
+    );
+    await fireEvent.press(view.getByTestId("ai-save"));
+
+    expect(await view.findByText("Saved ✓")).toBeTruthy();
+    expect(await view.findByText("sk-…abcd")).toBeTruthy();
+    expect(view.queryByText("sk-1234abcd")).toBeNull();
+    expect(view.getByTestId("ai-summary-caption").props.children).toBe(
+      "Saved to the proxy (memory)",
+    );
+    // The mount GET plus the post-save refresh both ran.
+    const getCalls = fetchMock.mock.calls.filter(
+      ([, init]) => init?.method !== "POST",
+    );
+    expect(getCalls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("tests the chat connection and renders its success detail", async () => {
+    setSettingsToken("TEST2345");
+    const fetchMock = jest.fn(
+      async (
+        input: string,
+        init?: { readonly method?: string; readonly body?: string },
+      ) => {
+        if (init?.method === "POST" && input === "/v1/settings/test") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: true,
+              detail: "Chat model responded.",
+              model: "gpt-4o-mini",
+              baseUrl: "https://api.openai.com/v1",
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ configured: false }),
+        };
+      },
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+    await fireEvent.press(view.getByTestId("chat-test"));
+
+    expect(await view.findByText("OK: Chat model responded.")).toBeTruthy();
+    const testCall = fetchMock.mock.calls.find(
+      ([input, init]) => input === "/v1/settings/test" && init?.method === "POST",
+    );
+    expect(JSON.parse(testCall?.[1]?.body ?? "{}")).toEqual({ target: "chat" });
+  });
+
+  it("renders the provider error when the chat test fails", async () => {
+    setSettingsToken("TEST2345");
+    const fetchMock = jest.fn(
+      async (input: string, init?: { readonly method?: string }) => {
+        if (init?.method === "POST" && input === "/v1/settings/test") {
+          return {
+            ok: false,
+            status: 502,
+            json: async () => ({
+              error: {
+                code: "provider_error",
+                message: "Invalid API key for this project.",
+              },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ configured: false }),
+        };
+      },
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+    await fireEvent.press(view.getByTestId("chat-test"));
+
+    expect(
+      await view.findByText("Invalid API key for this project."),
+    ).toBeTruthy();
+  });
+
+  it("tests the transcription connection and shows a model error", async () => {
+    setSettingsToken("TEST2345");
+    const fetchMock = jest.fn(
+      async (
+        input: string,
+        init?: { readonly method?: string; readonly body?: string },
+      ) => {
+        if (init?.method === "POST" && input === "/v1/settings/test") {
+          return {
+            ok: false,
+            status: 502,
+            json: async () => ({
+              error: {
+                code: "provider_error",
+                message: "The model `whisper-1` does not exist.",
+              },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ configured: false }),
+        };
+      },
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("asr-option-api"));
+    await fireEvent.press(view.getByTestId("asr-test"));
+
+    expect(
+      await view.findByText("The model `whisper-1` does not exist."),
+    ).toBeTruthy();
+    const testCall = fetchMock.mock.calls.find(
+      ([input, init]) => input === "/v1/settings/test" && init?.method === "POST",
+    );
+    expect(JSON.parse(testCall?.[1]?.body ?? "{}")).toEqual({
+      target: "transcription",
+    });
+  });
+
+  it("saves a transcription key and shows the masked ASR summary", async () => {
+    setSettingsToken("TEST2345");
+    let saved = false;
+    const fetchMock = jest.fn(
+      async (_input: string, init?: { readonly method?: string }) => {
+        if (init?.method === "POST") {
+          saved = true;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              configured: false,
+              baseUrl: "https://api.openai.com/v1",
+              chatModel: "gpt-4o-mini",
+              transcribeModel: "whisper-1",
+              provider: "openai",
+              transcription: {
+                configured: true,
+                baseUrl: "https://api.openai.com/v1",
+              },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () =>
+            saved
+              ? {
+                  configured: false,
+                  baseUrl: "https://api.openai.com/v1",
+                  chatModel: "gpt-4o-mini",
+                  transcribeModel: "whisper-1",
+                  provider: "openai",
+                  transcription: {
+                    configured: true,
+                    baseUrl: "https://api.openai.com/v1",
+                  },
+                }
+              : { configured: false },
+        };
+      },
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("asr-option-api"));
+    await fireEvent.changeText(
+      view.getByTestId("asr-api-key"),
+      "sk-trans-9876",
+    );
+    await fireEvent.press(view.getByTestId("asr-api-save"));
+
+    expect(await view.findByText("Saved ✓")).toBeTruthy();
+    expect(await view.findByText("sk-…9876")).toBeTruthy();
+    expect(view.queryByText("sk-trans-9876")).toBeNull();
+    expect(view.getByTestId("asr-summary-caption").props.children).toBe(
+      "Saved to the proxy (memory)",
+    );
   });
 });

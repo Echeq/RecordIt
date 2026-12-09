@@ -221,6 +221,41 @@ one card never touches the other.
 Each card has its own **Save** button and configuration status line. **Save**
 pushes the credentials to the companion proxy's `POST /v1/settings`, so no
 `-e OPENAI_API_KEY` is needed, and the keys are never returned to the browser.
+The button reports its own progress: **Saving…** while the request is in
+flight, **Saved ✓** for three seconds after the proxy accepts it, and **Save
+failed** plus the reason when the key is missing, the proxy rejects the token
+or the request fails. A successful save also refreshes the card's summary:
+
+- **Provider**, **Base URL** and the model name, read back from the proxy.
+- **Key** shown masked as `sk-…` plus the last four characters. The full key
+  never leaves the proxy and is never re-displayed.
+- **Saved to the proxy (memory)**: the proxy holds the key only in memory, so a
+  restart clears it and the page must save again.
+
+Both cards also have a **Test connection** button. It asks the proxy to use the
+*saved* credentials against the provider and shows **Testing…**, then **OK**
+with the provider's reply or the provider's own error message. For **Translation
++ Study Pack** the probe sends a one-token chat completion; for **Voice →
+Transcription → API** it uploads a 0.25 s silent WAV to the transcription
+endpoint, which verifies the OpenAI key, base URL and model without sending
+real audio. A probe stops after 10 seconds, and a provider rejection such as an
+invalid key, a wrong base URL or an unknown model comes back as a readable
+error. Test connection needs a saved key; save the card first.
+
+A rejected admin token shows **Admin token incorrect — use the token from
+`podman logs bingyan-host`.** The proxy answers `401 settings_locked` when the
+`x-settings-token` header is missing or wrong. Read the token from the running
+container:
+
+```sh
+podman logs bingyan-host | grep "settings token"
+```
+
+The log prints `[server] settings token: XXXXXXXX` once at startup. When the
+container is started with `SETTINGS_TOKEN`, that value is used instead and is
+never printed. Paste it into the **Admin token** field of the card you are
+saving; it is kept in this tab's `sessionStorage` only.
+
 **Clear** removes the chat key with `DELETE /v1/settings`.
 
 - The proxy keeps both keys **in memory only**, so restarting it clears them.

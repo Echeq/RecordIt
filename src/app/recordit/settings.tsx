@@ -12,6 +12,7 @@ import {
 } from "react-native";
 
 import {
+  ADMIN_TOKEN_INCORRECT_MESSAGE,
   DEFAULT_AI_SETTINGS,
   SETTINGS_TOKEN_HINT,
   SETTINGS_TOKEN_REQUIRED_MESSAGE,
@@ -20,11 +21,13 @@ import {
   getSettingsToken,
   loadAiSettings,
   loadLocalModelChoice,
+  maskSecret,
   providerPresets,
   saveAiSettings,
   saveLocalModelChoice,
   setSettingsToken,
   syncAiSettingsToProxy,
+  testAiConnection,
   type AiProviderSetting,
   type AiSettings,
   type AiSettingsStatus,
@@ -170,6 +173,34 @@ interface AiDraft {
   readonly transcriptionBaseUrl: string;
   readonly provider: AiProviderSetting;
   readonly remember: boolean;
+}
+
+/** Progress of one card's Save button. */
+type SaveState =
+  | { readonly kind: "idle" }
+  | { readonly kind: "saving" }
+  | { readonly kind: "saved" }
+  | { readonly kind: "failed"; readonly message: string };
+
+/** Progress and result of a card's Test connection button. */
+type TestState =
+  | { readonly kind: "idle" }
+  | { readonly kind: "testing" }
+  | { readonly kind: "ok"; readonly message: string }
+  | { readonly kind: "error"; readonly message: string };
+
+/** Save button copy for each state. */
+function saveLabel(state: SaveState): string {
+  if (state.kind === "saving") {
+    return "Saving…";
+  }
+  if (state.kind === "saved") {
+    return "Saved ✓";
+  }
+  if (state.kind === "failed") {
+    return "Save failed";
+  }
+  return "Save";
 }
 
 /** Pill ids of the provider selector, mirroring `providerPresets()`. */
@@ -347,6 +378,12 @@ export default function RecordItSettingsScreen() {
   const [aiFeedback, setAiFeedback] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [chatSave, setChatSave] = useState<SaveState>({ kind: "idle" });
+  const [asrSave, setAsrSave] = useState<SaveState>({ kind: "idle" });
+  const [chatTest, setChatTest] = useState<TestState>({ kind: "idle" });
+  const [asrTest, setAsrTest] = useState<TestState>({ kind: "idle" });
+  const chatSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const asrSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -384,6 +421,12 @@ export default function RecordItSettingsScreen() {
     () => () => {
       if (feedbackTimer.current !== null) {
         clearTimeout(feedbackTimer.current);
+      }
+      if (chatSaveTimer.current !== null) {
+        clearTimeout(chatSaveTimer.current);
+      }
+      if (asrSaveTimer.current !== null) {
+        clearTimeout(asrSaveTimer.current);
       }
     },
     [],
@@ -508,9 +551,11 @@ export default function RecordItSettingsScreen() {
     async (
       source: "translation" | "transcription" = "translation",
     ): Promise<void> => {
-      if (aiBusy !== null) {
+      const current = source === "transcription" ? asrSave : chatSave;
+      if (current.kind === "saving" || aiBusy !== null) {
         return;
       }
+      const setSave = source === "transcription" ? setAsrSave : setChatSave;
       const typedKey = draft.apiKey.trim();
       const apiKey = typedKey.length > 0 ? typedKey : storedAi.apiKey;
       const typedTranscriptionKey = draft.transcriptionApiKey.trim();
@@ -523,22 +568,25 @@ export default function RecordItSettingsScreen() {
       // card's stored fields are carried through untouched.
       if (source === "transcription") {
         if (transcriptionApiKey.length === 0) {
-          setAiError("Enter an OpenAI API key before saving transcription.");
+          setSave({
+            kind: "failed",
+            message: "Enter an OpenAI API key before saving transcription.",
+          });
           return;
         }
       } else if (apiKey.length === 0) {
-        setAiError("Enter an API key before saving.");
+        setSave({ kind: "failed", message: "Enter an API key before saving." });
         return;
       }
       const token = adminToken.trim() || getSettingsToken();
       if (token.length === 0) {
         // Do not fire a request the proxy will reject: ask for the token first.
-        setAiError(SETTINGS_TOKEN_REQUIRED_MESSAGE);
+        setSave({ kind: "failed", message: SETTINGS_TOKEN_REQUIRED_MESSAGE });
         return;
       }
       setSettingsToken(token);
 
-      setAiBusy("save");
+      setSave({ kind: "saving" });
       setAiError(null);
       setAiFeedback(null);
 
@@ -555,11 +603,16 @@ export default function RecordItSettingsScreen() {
       setStoredAi(next);
 
       const result = await syncAiSettingsToProxy();
-      setAiBusy(null);
 
       if (result.kind === "synced") {
-        setProxyStatus(result.status);
-        setStatusError(null);
+        // Read the proxy again so the summary shows what it actually keeps.
+        const refreshed = await fetchSettingsStatus();
+        if (refreshed.kind === "ok") {
+          setProxyStatus(refreshed.status);
+          setStatusError(null);
+        } else {
+          setStatusError(refreshed.error);
+        }
         // Clear only the key the user just typed; the other card's draft and
         // stored credentials stay untouched.
         updateDraft(
@@ -567,30 +620,46 @@ export default function RecordItSettingsScreen() {
             ? { apiKey: "" }
             : { transcriptionApiKey: "" },
         );
-        showFeedback("Saved");
+        setSave({ kind: "saved" });
+        const timer = source === "transcription" ? asrSaveTimer : chatSaveTimer;
+        const reset =
+          source === "transcription" ? setAsrSave : setChatSave;
+        if (timer.current !== null) {
+          clearTimeout(timer.current);
+        }
+        timer.current = setTimeout(() => reset({ kind: "idle" }), 3000);
         return;
       }
       if (result.kind === "locked") {
-        setAiError(lockedFeedback(result.error));
+        // A rejected admin token is a shared problem: both cards show it.
+        setChatSave({
+          kind: "failed",
+          message: ADMIN_TOKEN_INCORRECT_MESSAGE,
+        });
+        setAsrSave({
+          kind: "failed",
+          message: ADMIN_TOKEN_INCORRECT_MESSAGE,
+        });
         return;
       }
       if (result.kind === "skipped") {
-        setAiError(
-          result.reason === "no_token"
-            ? SETTINGS_TOKEN_REQUIRED_MESSAGE
-            : "Enter an API key before saving.",
-        );
+        setSave({
+          kind: "failed",
+          message:
+            result.reason === "no_token"
+              ? SETTINGS_TOKEN_REQUIRED_MESSAGE
+              : "Enter an API key before saving.",
+        });
         return;
       }
-      setAiError(
-        `Saved on this device, but the proxy did not accept it: ${result.error}`,
-      );
+      setSave({ kind: "failed", message: `Save failed: ${result.error}` });
     },
     [
       adminToken,
       aiBusy,
+      asrSave,
+      chatSave,
       draft,
-      showFeedback,
       storedAi.apiKey,
       storedAi.transcriptionApiKey,
       updateDraft,
@@ -611,6 +680,10 @@ export default function RecordItSettingsScreen() {
     setAiBusy("clear");
     setAiError(null);
     setAiFeedback(null);
+    setChatTest({ kind: "idle" });
+    setAsrTest({ kind: "idle" });
+    setChatSave({ kind: "idle" });
+    setAsrSave({ kind: "idle" });
 
     const result = await clearAiSettings();
     setStoredAi(DEFAULT_AI_SETTINGS);
@@ -637,9 +710,34 @@ export default function RecordItSettingsScreen() {
     }
   }, [adminToken, aiBusy, showFeedback]);
 
+  const onTestAi = useCallback(
+    async (target: "chat" | "transcription"): Promise<void> => {
+      const setTest = target === "chat" ? setChatTest : setAsrTest;
+      setTest({ kind: "testing" });
+      const result = await testAiConnection(target);
+      if (result.kind === "ok") {
+        setTest({ kind: "ok", message: `OK: ${result.detail}` });
+      } else if (result.kind === "locked") {
+        setTest({ kind: "error", message: ADMIN_TOKEN_INCORRECT_MESSAGE });
+      } else {
+        setTest({ kind: "error", message: result.message });
+      }
+    },
+    [],
+  );
+
   const configured = proxyStatus?.configured === true;
   const transcriptionConfigured =
     proxyStatus?.transcription.configured === true;
+  const chatMaskedKey = maskSecret(storedAi.apiKey || draft.apiKey);
+  const asrMaskedKey = maskSecret(
+    storedAi.transcriptionApiKey || draft.transcriptionApiKey,
+  );
+  const chatProviderLabel =
+    proxyStatus?.provider === "generic" ? "Generic" : "OpenAI";
+  const chatError =
+    chatSave.kind === "failed" ? chatSave.message : aiError;
+  const asrError = asrSave.kind === "failed" ? asrSave.message : aiError;
   const statusLabel = aiChecking
     ? "Checking…"
     : configured
@@ -813,12 +911,39 @@ export default function RecordItSettingsScreen() {
                 value={adminToken}
               />
               <PrimaryButton
+                disabled={asrSave.kind === "saving"}
                 fullWidth
-                label="Save"
-                loading={aiBusy === "save"}
+                label={saveLabel(asrSave)}
                 onPress={() => void onSaveAi("transcription")}
                 testID="asr-api-save"
+                textStyle={
+                  asrSave.kind === "saved" ? styles.savedLabel : undefined
+                }
+                variant={asrSave.kind === "saved" ? "secondary" : "primary"}
               />
+              <PrimaryButton
+                disabled={
+                  asrTest.kind === "testing" || asrSave.kind === "saving"
+                }
+                fullWidth
+                label={
+                  asrTest.kind === "testing" ? "Testing…" : "Test connection"
+                }
+                onPress={() => void onTestAi("transcription")}
+                testID="asr-test"
+                variant="secondary"
+              />
+              {asrTest.kind === "ok" || asrTest.kind === "error" ? (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={
+                    asrTest.kind === "ok" ? styles.feedback : styles.error
+                  }
+                  testID="asr-test-result"
+                >
+                  {asrTest.message}
+                </Text>
+              ) : null}
               {aiFeedback !== null ? (
                 <Text
                   accessibilityLiveRegion="polite"
@@ -828,14 +953,60 @@ export default function RecordItSettingsScreen() {
                   {aiFeedback}
                 </Text>
               ) : null}
-              {aiError !== null ? (
+              {asrError !== null ? (
                 <Text
                   accessibilityLiveRegion="polite"
                   style={styles.error}
                   testID="asr-api-error"
                 >
-                  {aiError}
+                  {asrError}
                 </Text>
+              ) : null}
+              {transcriptionConfigured ? (
+                <View style={styles.summary} testID="asr-summary">
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>Provider</Text>
+                    <Text
+                      style={styles.summaryValue}
+                      testID="asr-summary-provider"
+                    >
+                      OpenAI
+                    </Text>
+                  </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>Key</Text>
+                    <Text
+                      style={styles.summaryValue}
+                      testID="asr-summary-key"
+                    >
+                      {asrMaskedKey || "••••"}
+                    </Text>
+                  </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>Base URL</Text>
+                    <Text
+                      style={styles.summaryValue}
+                      testID="asr-summary-base-url"
+                    >
+                      {proxyStatus?.transcription.baseUrl ||
+                        draft.transcriptionBaseUrl}
+                    </Text>
+                  </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>
+                      Transcription model
+                    </Text>
+                    <Text
+                      style={styles.summaryValue}
+                      testID="asr-summary-model"
+                    >
+                      {proxyStatus?.transcribeModel || draft.transcribeModel}
+                    </Text>
+                  </View>
+                  <Text style={styles.caption} testID="asr-summary-caption">
+                    Saved to the proxy (memory)
+                  </Text>
+                </View>
               ) : null}
             </View>
           )}
@@ -948,12 +1119,16 @@ export default function RecordItSettingsScreen() {
 
               <View style={styles.actions}>
                 <PrimaryButton
+                  disabled={chatSave.kind === "saving"}
                   fullWidth
-                  label="Save"
-                  loading={aiBusy === "save"}
+                  label={saveLabel(chatSave)}
                   onPress={() => void onSaveAi()}
                   style={styles.action}
                   testID="ai-save"
+                  textStyle={
+                    chatSave.kind === "saved" ? styles.savedLabel : undefined
+                  }
+                  variant={chatSave.kind === "saved" ? "secondary" : "primary"}
                 />
                 <PrimaryButton
                   fullWidth
@@ -966,6 +1141,30 @@ export default function RecordItSettingsScreen() {
                 />
               </View>
 
+              <PrimaryButton
+                disabled={
+                  chatTest.kind === "testing" || chatSave.kind === "saving"
+                }
+                fullWidth
+                label={
+                  chatTest.kind === "testing" ? "Testing…" : "Test connection"
+                }
+                onPress={() => void onTestAi("chat")}
+                testID="chat-test"
+                variant="secondary"
+              />
+              {chatTest.kind === "ok" || chatTest.kind === "error" ? (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={
+                    chatTest.kind === "ok" ? styles.feedback : styles.error
+                  }
+                  testID="chat-test-result"
+                >
+                  {chatTest.message}
+                </Text>
+              ) : null}
+
               {aiFeedback !== null ? (
                 <Text
                   accessibilityLiveRegion="polite"
@@ -975,20 +1174,61 @@ export default function RecordItSettingsScreen() {
                   {aiFeedback}
                 </Text>
               ) : null}
-              {aiError !== null ? (
+              {chatError !== null ? (
                 <Text
                   accessibilityLiveRegion="polite"
                   style={styles.error}
                   testID="ai-error"
                 >
-                  {aiError}
+                  {chatError}
                 </Text>
               ) : null}
-              {statusError !== null && aiError === null ? (
+              {statusError !== null && aiError === null && chatError === null ? (
                 <Text style={styles.fieldHint} testID="ai-status-error">
                   Could not reach the proxy settings endpoint. Start the proxy
                   and reopen this screen.
                 </Text>
+              ) : null}
+
+              {configured ? (
+                <View style={styles.summary} testID="ai-summary">
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>Provider</Text>
+                    <Text
+                      style={styles.summaryValue}
+                      testID="ai-summary-provider"
+                    >
+                      {chatProviderLabel}
+                    </Text>
+                  </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>Key</Text>
+                    <Text style={styles.summaryValue} testID="ai-summary-key">
+                      {chatMaskedKey || "••••"}
+                    </Text>
+                  </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>Base URL</Text>
+                    <Text
+                      style={styles.summaryValue}
+                      testID="ai-summary-base-url"
+                    >
+                      {proxyStatus?.baseUrl || draft.baseUrl}
+                    </Text>
+                  </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>Chat model</Text>
+                    <Text
+                      style={styles.summaryValue}
+                      testID="ai-summary-model"
+                    >
+                      {proxyStatus?.chatModel || draft.chatModel}
+                    </Text>
+                  </View>
+                  <Text style={styles.caption} testID="ai-summary-caption">
+                    Saved to the proxy (memory)
+                  </Text>
+                </View>
               ) : null}
 
               <Text style={styles.securityNote}>
@@ -1184,6 +1424,31 @@ const styles = StyleSheet.create({
     color: colors.success,
     fontWeight: "600",
     textAlign: "center",
+  },
+  savedLabel: {
+    color: colors.success,
+  },
+  summary: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radii.md,
+    gap: spacing.xs,
+    padding: spacing.md,
+  },
+  summaryRow: {
+    flexDirection: "row",
+    gap: spacing.md,
+    justifyContent: "space-between",
+  },
+  summaryLabel: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontWeight: "600",
+  },
+  summaryValue: {
+    ...typography.caption,
+    color: colors.textPrimary,
+    flexShrink: 1,
+    textAlign: "right",
   },
   error: {
     ...typography.caption,

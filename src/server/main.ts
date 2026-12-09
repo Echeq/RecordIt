@@ -26,10 +26,16 @@ import {
   type HandlerDeps,
   type ServerMode,
 } from "./handlers";
-import { OpenAiProvider } from "./provider";
+import {
+  OpenAiProvider,
+  type CredentialTestTarget,
+} from "./provider";
 import { serveStatic } from "./static";
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+/** A credential test only sends `{target}`, so keep its body tiny. */
+const MAX_SETTINGS_TEST_BODY_BYTES = 4 * 1024;
 
 /** Message returned when POST/DELETE /v1/settings lacks a valid token. */
 export const SETTINGS_LOCKED_MESSAGE =
@@ -75,7 +81,11 @@ function methodNotAllowed(res: ServerResponse, allow: string): void {
   );
 }
 
-function readJsonBody(req: IncomingMessage): Promise<BodyRead> {
+function readJsonBody(
+  req: IncomingMessage,
+  maxBytes = MAX_BODY_BYTES,
+  limitLabel = "2 MB",
+): Promise<BodyRead> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -94,7 +104,7 @@ function readJsonBody(req: IncomingMessage): Promise<BodyRead> {
         return;
       }
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > maxBytes) {
         tooLarge = true;
         chunks.length = 0;
         return;
@@ -109,7 +119,7 @@ function readJsonBody(req: IncomingMessage): Promise<BodyRead> {
           error: new ApiError(
             413,
             "payload_too_large",
-            "Request body exceeds the 2 MB limit.",
+            `Request body exceeds the ${limitLabel} limit.`,
           ),
         });
         return;
@@ -234,6 +244,41 @@ function sendSettingsLocked(res: ServerResponse): void {
   );
 }
 
+type CredentialTestParse =
+  | { readonly ok: true; readonly target: CredentialTestTarget }
+  | { readonly ok: false; readonly details: readonly string[] };
+
+/** Validates the tiny POST /v1/settings/test body. */
+function parseCredentialTestBody(body: unknown): CredentialTestParse {
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    Array.isArray(body)
+  ) {
+    return { ok: false, details: ["body: expected object"] };
+  }
+
+  const record = body as Record<string, unknown>;
+  const details: string[] = [];
+  for (const key of Object.keys(record)) {
+    if (key !== "target") {
+      details.push(`${key}: unknown field`);
+    }
+  }
+
+  const target = record.target;
+  if (target === undefined) {
+    details.push("target: missing required field");
+  } else if (target !== "chat" && target !== "transcription") {
+    details.push('target: expected "chat" or "transcription"');
+  }
+
+  if (details.length > 0) {
+    return { ok: false, details };
+  }
+  return { ok: true, target: target as CredentialTestTarget };
+}
+
 async function route(
   req: IncomingMessage,
   res: ServerResponse,
@@ -321,6 +366,63 @@ async function route(
     }
 
     methodNotAllowed(res, "GET,POST,DELETE");
+    return;
+  }
+
+  if (pathname === "/v1/settings/test") {
+    if (req.method !== "POST") {
+      methodNotAllowed(res, "POST");
+      return;
+    }
+
+    // Same admin gate as the mutating settings routes: the endpoint uses the
+    // saved key, so an unauthenticated caller must never reach the provider.
+    if (!isSettingsAuthorized(req, settingsToken)) {
+      sendSettingsLocked(res);
+      return;
+    }
+
+    const read = await readJsonBody(
+      req,
+      MAX_SETTINGS_TEST_BODY_BYTES,
+      "4 KB",
+    );
+    if (!read.ok) {
+      sendJson(res, read.error.status, read.error.toBody());
+      return;
+    }
+
+    const parsed = parseCredentialTestBody(read.value);
+    if (!parsed.ok) {
+      sendJson(
+        res,
+        400,
+        errorBody(
+          "validation_error",
+          "Invalid credential test request.",
+          parsed.details,
+        ),
+      );
+      return;
+    }
+
+    try {
+      const result = await deps.provider.testCredentials(parsed.target);
+      sendJson(res, 200, result);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        sendJson(res, error.status, error.toBody());
+      } else {
+        sendJson(
+          res,
+          500,
+          errorBody(
+            "internal_error",
+            "The server failed to process the request.",
+          ),
+        );
+      }
+    }
     return;
   }
 

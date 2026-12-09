@@ -192,6 +192,32 @@ in the proxy's memory only and are never echoed in a response.
   included in a response body.
 - CORS allows the `x-settings-token` request header.
 
+### `POST /v1/settings/test`
+
+Probes the **saved** credentials against the provider without returning them.
+The body is tiny (`{ "target": "chat" }`) and requires the same
+`x-settings-token` header as `POST /v1/settings`; a missing or wrong token is
+`401 settings_locked`.
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `target` | yes | `chat` or `transcription`; anything else is `400 validation_error` |
+
+- `chat` sends one `chat/completions` request with a `ping` message and
+  `max_tokens: 1`, using the saved chat key, base URL and model.
+- `transcription` uploads a **0.25 s silent WAV** built in memory to
+  `${baseUrl}/audio/transcriptions` with the saved transcription key and model.
+  The silent probe checks the key, base URL and model without sending real
+  audio; some endpoints reject a zero-byte file, so it sends silence.
+
+`200` returns `{ "ok": true, "detail", "model", "baseUrl" }` and never a key.
+Both probes stop after **10 seconds**. A transport failure or timeout, and any
+provider rejection (bad key, wrong base URL, unknown model), returns `502`
+(`provider_timeout`, `provider_unavailable` or `provider_error`); the provider
+message is capped at 300 characters and any accidental key echo is redacted.
+Missing credentials return `503` (`provider_not_configured` for chat,
+`transcription_unavailable` for transcription).
+
 ## Errors
 
 Errors use one envelope:
@@ -206,7 +232,7 @@ Errors use one envelope:
 | 400 | `invalid_json` | Body is not valid JSON. |
 | 400 | `audio_not_allowed` | Body contained an `audio` or `pcm` field. |
 | 403 | `consent_required` | The required consent flag is not `true`. |
-| 401 | `settings_locked` | `POST`/`DELETE /v1/settings` was called without a valid `x-settings-token`. |
+| 401 | `settings_locked` | `POST`/`DELETE /v1/settings` or `POST /v1/settings/test` was called without a valid `x-settings-token`. |
 | 404 | `not_found` | Unknown path. |
 | 405 | `method_not_allowed` | Wrong verb for a known path. |
 | 413 | `payload_too_large` | JSON body exceeds 2 MB, or transcribe audio exceeds 10 MB. |

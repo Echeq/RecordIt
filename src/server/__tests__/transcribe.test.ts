@@ -51,6 +51,9 @@ function fakeProvider(
       });
       return { text };
     },
+    testCredentials: async () => {
+      throw new Error("testCredentials is not used by transcribe tests");
+    },
   };
   return { provider, calls };
 }

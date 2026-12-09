@@ -575,6 +575,107 @@ describe("recordit AI settings", () => {
     const reloaded = freshAi();
     expect(reloaded.loadAiSettings().apiKey).toBe("");
   });
+
+  it("masks a secret to its last four characters", () => {
+    const ai = freshAi();
+
+    expect(ai.maskSecret("sk-1234abcd")).toBe("sk-…abcd");
+    expect(ai.maskSecret("  sk-1234abcd  ")).toBe("sk-…abcd");
+    expect(ai.maskSecret("")).toBe("");
+    expect(ai.maskSecret()).toBe("");
+    expect(ai.maskSecret("abc")).toBe("sk-…abc");
+  });
+
+  it("POSTs a chat credential test and returns a typed ok result", async () => {
+    process.env.EXPO_PUBLIC_API_BASE_URL = "https://proxy.test/";
+    const fetchMock = jest.fn(
+      async (_input: string, _init?: FetchCallInit) =>
+        jsonResponse({
+          ok: true,
+          detail: "Chat model responded.",
+          model: "gpt-4o-mini",
+          baseUrl: "https://api.openai.com/v1",
+        }),
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+    const ai = freshAi();
+    ai.setSettingsToken("TEST2345");
+
+    const result = await ai.testAiConnection("chat");
+
+    expect(result).toEqual({
+      kind: "ok",
+      detail: "Chat model responded.",
+      model: "gpt-4o-mini",
+      baseUrl: "https://api.openai.com/v1",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://proxy.test/v1/settings/test");
+    expect(init?.method).toBe("POST");
+    expect(init?.headers).toEqual({
+      "content-type": "application/json",
+      "x-settings-token": "TEST2345",
+    });
+    expect(JSON.parse(init?.body ?? "{}")).toEqual({ target: "chat" });
+    expect(init?.body ?? "").not.toContain("TEST2345");
+  });
+
+  it("maps a 401 credential test to locked", async () => {
+    const fetchMock = jest.fn(
+      async (_input: string, _init?: FetchCallInit) =>
+        jsonResponse({ error: { code: "settings_locked" } }, 401),
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+    const ai = freshAi();
+    ai.setSettingsToken("TEST2345");
+
+    const result = await ai.testAiConnection("transcription");
+
+    expect(result).toEqual({ kind: "locked" });
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body ?? "{}")).toEqual({
+      target: "transcription",
+    });
+  });
+
+  it("maps a provider error credential test to a typed message", async () => {
+    const fetchMock = jest.fn(
+      async (_input: string, _init?: FetchCallInit) =>
+        jsonResponse(
+          {
+            error: {
+              code: "provider_error",
+              message: "The model `whisper-1` does not exist.",
+            },
+          },
+          502,
+        ),
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+    const ai = freshAi();
+    ai.setSettingsToken("TEST2345");
+
+    const result = await ai.testAiConnection("transcription");
+
+    expect(result).toEqual({
+      kind: "error",
+      message: "The model `whisper-1` does not exist.",
+    });
+  });
+
+  it("returns locked without a request when no admin token is set", async () => {
+    const fetchMock = jest.fn(
+      async (_input: string, _init?: FetchCallInit) =>
+        jsonResponse({ ok: true }),
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+    const ai = freshAi();
+
+    const result = await ai.testAiConnection("chat");
+
+    expect(result).toEqual({ kind: "locked" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("recordit local model choice", () => {

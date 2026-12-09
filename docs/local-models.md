@@ -111,7 +111,9 @@ under **Voice → Transcription → API**. They are independent of the chat
 provider configured under **Translation + Study Pack → API**, so a DeepSeek or
 PPIO chat key can be paired with a separate OpenAI transcription key. Chat and
 transcription are two independent credential cards, each with its own **Save**
-button and status line; changing one never touches the other.
+button and status line; changing one never touches the other. The ASR API card
+also has **Test connection**, which verifies the saved OpenAI key and model
+against `/audio/transcriptions` with a silent probe.
 
 ### Where to put the API transcription key
 

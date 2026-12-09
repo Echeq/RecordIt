@@ -103,6 +103,9 @@ function stubDeps(): HandlerDeps {
     transcribe: async () => {
       throw new Error("stub mode must not call the provider");
     },
+    testCredentials: async () => {
+      throw new Error("stub mode must not call the provider");
+    },
   };
   return {
     credentials: credentialStore(),
@@ -338,6 +341,9 @@ describe("live mode failure handling", () => {
       translate: async () => [],
       studyPack: async () => "not-a-json-pack" as unknown as LecturePackV1,
       transcribe: async () => ({ text: "" }),
+      testCredentials: async () => {
+        throw new Error("testCredentials is not used by these tests");
+      },
     };
     const result = await handleStudyPack(studyBody(), liveDeps(provider));
     expect(result.status).toBe(502);
@@ -362,6 +368,9 @@ describe("live mode failure handling", () => {
           provenance: { generator: "cloud", generatedAt: 1 },
         }) as unknown as LecturePackV1,
       transcribe: async () => ({ text: "" }),
+      testCredentials: async () => {
+        throw new Error("testCredentials is not used by these tests");
+      },
     };
     const result = await handleStudyPack(studyBody(), liveDeps(provider));
     expect(result.status).toBe(502);
@@ -379,6 +388,9 @@ describe("live mode failure handling", () => {
         throw new Error("network down");
       },
       transcribe: async () => {
+        throw new Error("network down");
+      },
+      testCredentials: async () => {
         throw new Error("network down");
       },
     };

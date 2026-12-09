@@ -56,5 +56,8 @@ export {
 } from "./stub";
 export {
   OpenAiProvider,
+  createSilentWav,
+  type CredentialTestResult,
+  type CredentialTestTarget,
   type Provider,
 } from "./provider";

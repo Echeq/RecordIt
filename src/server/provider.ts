@@ -15,6 +15,17 @@ import {
   type TranslationItem,
 } from "./contracts";
 
+/** Which saved credential set POST /v1/settings/test checks. */
+export type CredentialTestTarget = "chat" | "transcription";
+
+/** Successful credential test result. It never contains an API key. */
+export interface CredentialTestResult {
+  readonly ok: true;
+  readonly detail: string;
+  readonly model: string;
+  readonly baseUrl: string;
+}
+
 /** Provider abstraction used by handlers so tests can inject a fake. */
 export interface Provider {
   translate(input: TranslateRequestBody): Promise<TranslationItem[]>;
@@ -24,6 +35,7 @@ export interface Provider {
     mimeType: string,
     language: "zh" | "en",
   ): Promise<{ text: string }>;
+  testCredentials(target: CredentialTestTarget): Promise<CredentialTestResult>;
 }
 
 interface ChatCompletionChoice {
@@ -109,6 +121,138 @@ function parseJsonContent(content: string): unknown {
       "The provider returned content that is not valid JSON.",
     );
   }
+}
+
+/** Credential probes must not hang Settings, so give them a hard deadline. */
+const TEST_TIMEOUT_MS = 10_000;
+
+/** Longest provider error message echoed back to Settings. */
+const MAX_PROVIDER_MESSAGE_LENGTH = 300;
+
+/**
+ * Builds a tiny silent mono 16-bit PCM WAV in memory.
+ *
+ * Some transcription endpoints reject an empty upload, so the credential test
+ * sends 0.25 s of silence instead of a zero-byte file.
+ */
+export function createSilentWav(
+  durationSeconds = 0.25,
+  sampleRate = 16_000,
+): Buffer {
+  const channels = 1;
+  const bitsPerSample = 16;
+  const bytesPerSample = bitsPerSample / 8;
+  const frameCount = Math.max(1, Math.round(sampleRate * durationSeconds));
+  const dataBytes = frameCount * channels * bytesPerSample;
+  const buffer = Buffer.alloc(44 + dataBytes);
+
+  buffer.write("RIFF", 0, "ascii");
+  buffer.writeUInt32LE(36 + dataBytes, 4);
+  buffer.write("WAVE", 8, "ascii");
+  buffer.write("fmt ", 12, "ascii");
+  buffer.writeUInt32LE(16, 16); // PCM fmt chunk size
+  buffer.writeUInt16LE(1, 20); // PCM format
+  buffer.writeUInt16LE(channels, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * channels * bytesPerSample, 28);
+  buffer.writeUInt16LE(channels * bytesPerSample, 32);
+  buffer.writeUInt16LE(bitsPerSample, 34);
+  buffer.write("data", 36, "ascii");
+  buffer.writeUInt32LE(dataBytes, 40);
+  // The sample area stays zero-filled: silence.
+
+  return buffer;
+}
+
+/** Fetches with the credential-test deadline wired to an AbortController. */
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function errorName(error: unknown): string {
+  if (typeof error === "object" && error !== null) {
+    const name = (error as { name?: unknown }).name;
+    if (typeof name === "string") {
+      return name;
+    }
+  }
+  return "";
+}
+
+/** Maps a transport failure onto a typed 502 without echoing the key. */
+function providerUnreachable(
+  message: string,
+  error: unknown,
+): ApiError {
+  if (errorName(error) === "AbortError") {
+    return new ApiError(
+      502,
+      "provider_timeout",
+      `${message} The request timed out after 10 seconds.`,
+    );
+  }
+  return new ApiError(502, "provider_unavailable", message);
+}
+
+function readProviderMessage(payload: unknown): string | undefined {
+  if (typeof payload !== "object" || payload === null) {
+    return undefined;
+  }
+  const record = payload as Record<string, unknown>;
+  const error = record.error;
+  if (typeof error === "object" && error !== null) {
+    const message = (error as Record<string, unknown>).message;
+    if (typeof message === "string" && message.trim().length > 0) {
+      return message.trim();
+    }
+  }
+  if (typeof record.message === "string" && record.message.trim().length > 0) {
+    return record.message.trim();
+  }
+  return undefined;
+}
+
+/** Extracts the provider's own failure message, capped and fallback-safe. */
+async function providerFailureMessage(response: Response): Promise<string> {
+  let raw = "";
+  try {
+    raw = await response.text();
+  } catch {
+    raw = "";
+  }
+
+  let message: string | undefined;
+  if (raw.trim().length > 0) {
+    try {
+      message = readProviderMessage(JSON.parse(raw));
+    } catch {
+      message = raw.trim();
+    }
+  }
+  if (message === undefined) {
+    message = `The provider returned HTTP ${response.status}.`;
+  }
+  return message.slice(0, MAX_PROVIDER_MESSAGE_LENGTH);
+}
+
+/** Replaces any accidental secret echo with a fixed marker. */
+function redact(message: string, secrets: readonly string[]): string {
+  let output = message;
+  for (const secret of secrets) {
+    if (secret.length > 0) {
+      output = output.split(secret).join("[redacted]");
+    }
+  }
+  return output;
 }
 
 /** Live OpenAI-compatible provider. */
@@ -345,6 +489,133 @@ export class OpenAiProvider implements Provider {
       );
     }
     return { text };
+  }
+
+  /**
+   * Verifies the saved credentials against the provider.
+   *
+   * Chat sends one "ping" completion; transcription uploads a tiny silent WAV.
+   * Neither probe returns the key, and provider error text is redacted.
+   */
+  async testCredentials(
+    target: CredentialTestTarget,
+  ): Promise<CredentialTestResult> {
+    if (target === "chat") {
+      return this.testChatCredentials();
+    }
+    return this.testTranscriptionCredentials();
+  }
+
+  private async testChatCredentials(): Promise<CredentialTestResult> {
+    const credentials = this.credentials.get();
+    if (credentials.apiKey.length === 0) {
+      throw new ApiError(
+        503,
+        "provider_not_configured",
+        "Chat credentials are not configured. Save a chat API key first.",
+      );
+    }
+
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(
+        `${credentials.baseUrl}/chat/completions`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${credentials.apiKey}`,
+          },
+          body: JSON.stringify({
+            model: credentials.chatModel,
+            messages: [{ role: "user", content: "ping" }],
+            max_tokens: 1,
+          }),
+        },
+      );
+    } catch (error) {
+      throw providerUnreachable(
+        "The chat provider could not be reached.",
+        error,
+      );
+    }
+
+    if (!response.ok) {
+      const detail = await providerFailureMessage(response);
+      throw new ApiError(
+        502,
+        "provider_error",
+        redact(detail, [credentials.apiKey, credentials.transcriptionApiKey]),
+      );
+    }
+
+    return {
+      ok: true,
+      detail: "Chat model responded.",
+      model: credentials.chatModel,
+      baseUrl: credentials.baseUrl,
+    };
+  }
+
+  private async testTranscriptionCredentials(): Promise<CredentialTestResult> {
+    const credentials = this.credentials.get();
+    const apiKey =
+      credentials.transcriptionApiKey.length > 0
+        ? credentials.transcriptionApiKey
+        : credentials.apiKey;
+    if (apiKey.length === 0) {
+      throw new ApiError(
+        503,
+        "transcription_unavailable",
+        "Server transcription requires an API key. Set it in the proxy settings.",
+      );
+    }
+    const baseUrl =
+      credentials.transcriptionBaseUrl.length > 0
+        ? credentials.transcriptionBaseUrl
+        : credentials.baseUrl;
+
+    const form = new FormData();
+    // Copy into a fresh Uint8Array so the Blob owns an ArrayBuffer-backed view.
+    const audioPart = new Uint8Array(createSilentWav());
+    form.append(
+      "file",
+      new Blob([audioPart], { type: "audio/wav" }),
+      "silence.wav",
+    );
+    form.append("model", credentials.transcribeModel);
+    form.append("language", "zh");
+    form.append("response_format", "json");
+
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(`${baseUrl}/audio/transcriptions`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${apiKey}` },
+        body: form,
+      });
+    } catch (error) {
+      throw providerUnreachable(
+        "The transcription provider could not be reached.",
+        error,
+      );
+    }
+
+    if (!response.ok) {
+      const detail = await providerFailureMessage(response);
+      throw new ApiError(
+        502,
+        "provider_error",
+        redact(detail, [apiKey, credentials.apiKey, credentials.transcriptionApiKey]),
+      );
+    }
+
+    return {
+      ok: true,
+      detail: "Transcription endpoint responded.",
+      model: credentials.transcribeModel,
+      baseUrl,
+    };
   }
 
   async studyPack(input: StudyPackRequestBody): Promise<LecturePackV1> {
