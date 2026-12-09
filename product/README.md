@@ -6,6 +6,9 @@ primary demo is the **Expo web app** served by the distroless container (web +
 companion proxy on port 8080); a native Android/iOS development build is
 supported, but the web path is the demo.
 
+**Hackathon category:** Campus Product — a product built from the perspective of
+university students' needs.
+
 ## Problem
 
 Many courses at HUST are taught in Chinese, which puts international students at
@@ -36,7 +39,7 @@ No other user segments, personas, or usage numbers are claimed.
 | Local mode | Shipped | In-browser Whisper with vendored engine and models (Balanced ~50 MB, Accurate ~250 MB), model selector in Settings. |
 | Loading screen | Shipped | Engine/model/mic/warm-up steps, progress, dismissible device warning, and `Error-<description>` bounce back to pair selection. |
 | Live session | Shipped | Instant start (mic pre-acquired, pipeline warmed), pause/resume, stop with hard timeouts. |
-| Cloud AI | Shipped | Translation calls through the proxy to an OpenAI-compatible provider; providers OpenAI, DeepSeek, PPIO (`zai-org/glm-5.3-flash`) and Generic. The study-pack endpoint exists, but live-session wiring is pending. |
+| Cloud AI | Shipped (stub-verified) | Translation is wired through the proxy to an OpenAI-compatible provider; providers OpenAI, DeepSeek, PPIO (`zai-org/glm-5.3-flash`) and Generic. In **stub mode the translated lane is labeled Mock**. **Real-provider translation is pending validation with a valid key.** The study-pack endpoint exists, but live-session wiring is pending. |
 | Settings auth | Shipped | Admin token protects POST/DELETE; GET status is public. |
 | Demo replay | Shipped | Deterministic replay of a fixture lecture with the local extractive provider. |
 | Live-session study pack | **Not yet shipped** | The pipeline, `LecturePack JSON v1`, citations, local extractive fallback and demo replay exist, but a real recording does not generate a pack yet. "View study pack" and "Saved" only show a pack produced by demo replay. |
@@ -87,6 +90,31 @@ Provider presets are **OpenAI**, **DeepSeek**, **PPIO**
 (`zai-org/glm-5.3-flash`) and **Generic (custom base URL)**. Keys are set at
 runtime in Settings and held in proxy memory (optionally mirrored to this
 browser's `localStorage`).
+
+## Demo script (5 minutes)
+
+Before the demo, confirm the demo runs on the tested browser (Brave/Chromium on
+Linux desktop, `http://localhost:8080`) and that **Translation + Study Pack** is
+set to **API**; on the web, on-device translation is native-only.
+
+1. **Shell (0:00–0:30).** Open the web demo. Point out the Hustoday-style
+   four-tab shell: Schedule and Notes are the same empty placeholder, and the
+   working app lives under **Tools → RecordIt**.
+2. **Live translation (0:30–2:00).** In **RecordIt**, tap **Record now** and
+   choose **English → Chinese** (For Chinese Students, the default). Show the
+   loading screen preparing the engine, model, microphone and pipeline; accept
+   the consent gate; speak a short sentence and show the live transcript plus
+   the translated lane.
+3. **Controls and settings (2:00–3:30).** Pause and stop the session. Open
+   **RecordIt → Settings** and show the two independent pipeline groups,
+   **Voice → Transcription** and **Translation + Study Pack**, the masked API
+   key, and **Test connection**. Explain that transcription and translation use
+   separate credentials, and that each group has Local and API modes (on the
+   web, translation must use API).
+4. **Study pack (3:30–5:00).** Open **Demo & diagnostics** from the RecordIt hub,
+   replay the fixture lecture and open its study pack, or show the same pack
+   from **Saved**. State honestly that live pack generation is pending: a real
+   recording stops cleanly but does not produce a study pack yet.
 
 ## In scope (what ships)
 
@@ -157,8 +185,9 @@ Additional rules:
 
 - **Admin token.** Settings mutations require the admin token: `SETTINGS_TOKEN`
   when set, otherwise an 8-character token generated at startup and printed
-  **once** in the podman logs. Enter it in **Settings → AI API → Admin token**;
-  it is stored in this tab's `sessionStorage` and sent as `x-settings-token`.
+  **once** in the podman logs. Enter it in **Settings → Translation + Study
+  Pack → API → Admin token**; it is stored in this tab's `sessionStorage` and
+  sent as `x-settings-token`.
 - **Public status, locked writes.** `GET /v1/settings` is public and returns only
   the status projection. `POST` and `DELETE` return **401** with
   `settings_locked` without a valid token.
@@ -211,9 +240,10 @@ promote another browser, is in [`docs/browsers.md`](../docs/browsers.md).
   resumes and stops cleanly on the tested browser.
 - Local mode transcribes in the browser with the vendored engine and model, with
   no CDN fetch, no key and no audio upload.
-- Cloud AI reaches the companion proxy, translates through the configured
-  provider, and reports a clear typed error when the proxy or provider is
-  unavailable.
+- Cloud AI reaches the companion proxy; after **Test connection** passes with a
+  configured provider, translation rows show a live lane. Real-provider
+  translation validation is pending until a valid key is used, and a failed
+  call reports a clear typed error instead of silently switching lanes.
 - Settings changes are locked without the admin token; GET status stays public
   and never returns the key.
 - Demo replay produces a schema-valid `LecturePack JSON v1` with no network and
@@ -223,6 +253,31 @@ promote another browser, is in [`docs/browsers.md`](../docs/browsers.md).
 - Quality and latency follow the device and model. A PC with Accurate is fast;
   phones, especially iPhone/Safari, are slower and should use Balanced or Cloud
   AI.
+
+## Risks and open items
+
+- **Live study-pack wiring.** The endpoint, `LecturePack JSON v1`, citations and
+  the local extractive fallback exist, but a real recording does not generate a
+  pack. Only demo replay produces one today; connecting the live pipeline and
+  validating it is still open.
+- **Real translation key validation.** Translation is wired end to end, but the
+  demo has only exercised stub mode, which labels rows **Mock**. No valid
+  provider key has been used to validate live translation, so real-provider
+  behavior remains unverified.
+- **Browser support breadth.** Only Brave (Chromium) on Linux desktop has been
+  tested. Chrome, Edge, Firefox, Safari and mobile browsers are untested; do not
+  claim support until the checklist in `docs/browsers.md` passes.
+- **Phone local performance.** In-browser Whisper is slow and memory-hungry on
+  phones, especially iPhone/Safari. Phone demos should use Cloud AI rather than
+  Local mode.
+- **Hugging Face-blocked clean build.** Vendoring the web Whisper engine and
+  models fetches them from Hugging Face. On a network where `huggingface.co` is
+  blocked, a clean build needs `HF_ENDPOINT=https://hf-mirror.com` (or a
+  pre-populated vendor directory).
+- **Admin token and proxy exposure.** The admin token protects settings
+  mutations, but the proxy still holds provider keys in memory. Do not expose it
+  publicly as an open key endpoint; use localhost or an HTTPS tunnel, and restart
+  the proxy if the token or a key may have leaked.
 
 ## User flow
 
