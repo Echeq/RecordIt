@@ -6,6 +6,10 @@ dist/
 build/
 web-build/
 server-build/
+*.tsbuildinfo
+
+# Test coverage
+coverage/
 
 # Expo generated files
 .expo/

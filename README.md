@@ -117,19 +117,19 @@ the development client with `npx expo prebuild` and `npx expo run:ios` /
 `npx expo run:android` (or an EAS build). A Metro reload does not apply native
 changes, and Expo Go is unsupported.
 
-## Development workflow
-
-Use `scripts/dev.sh` to run the Expo dev server and the companion proxy
-together, with PID files, logs, and health checks:
+## Development
 
 ```sh
-./scripts/dev.sh up --mock
-./scripts/dev.sh status
-./scripts/dev.sh down
+git clone https://github.com/Echeq/RecordIt-Bingyan-Competition2026.git && cd RecordIt-Bingyan-Competition2026
+nvm use
+npm ci
+cp .env.example .env
+npm run dev:up
 ```
 
-See [scripts/README.md](scripts/README.md) for commands, ports, examples, and
-safety notes.
+Open [http://localhost:8081](http://localhost:8081). See
+[CONTRIBUTING.md](CONTRIBUTING.md) for commands, project layout and the PR
+checklist.
 
 ## Demo mode
 
