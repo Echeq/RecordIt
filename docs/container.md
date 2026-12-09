@@ -85,22 +85,24 @@ study pack screens, and the proxy contract. It does not prove native behavior.
 RecordIt → Settings has **two independent credential cards**. **Translation +
 Study Pack → API** configures the chat provider: pick the provider pill
 (**OpenAI**, **DeepSeek**, **PPIO** or **Generic (custom URL)**), paste a chat
-API key, optionally change the base URL and chat model, then press **Save**.
+API key and the admin token, then press **Save**. The base URL and default chat
+model are filled automatically, and the model tabs show the exact model id.
+Each card keeps its base URL under an **Advanced** toggle, collapsed by default.
 **Voice → Transcription → API** configures server transcription with its own
-**OpenAI API key**, **Base URL**, **Transcription model** and **Admin token**,
-independent of the chat provider.
+**OpenAI API key**, **Transcription model** and **Admin token**, independent of
+the chat provider.
 
 The **PPIO** pill auto-fills the OpenAI-compatible base URL
 `https://api.ppio.com/openai/v1` (the proxy appends `/chat/completions`, so the
 full endpoint is `https://api.ppio.com/openai/v1/chat/completions`) and offers
-three chat-model tiers. Prices are CNY per million tokens (Mt) from the PPIO
+three chat models. Prices are CNY per million tokens (Mt) from the PPIO
 pricing page (Dec 2026):
 
-| Tier | Model id | Input | Output |
-| --- | --- | --- | --- |
-| Ultra cheap | `zai-org/autoglm-phone-9b-multilingual` | ¥0.25/Mt | ¥1/Mt |
-| Cheap + fast | `tencent/hy4-flash` | ¥0.5/Mt | ¥2/Mt |
-| Standard fast (recommended) | `zai-org/glm-5.3-flash` | ¥0.8/Mt | ¥2.8/Mt |
+| Model id | Input | Output |
+| --- | --- | --- |
+| `zai-org/autoglm-phone-9b-multilingual` | ¥0.25/Mt | ¥1/Mt |
+| `tencent/hy4-flash` | ¥0.5/Mt | ¥2/Mt |
+| `zai-org/glm-5.3-flash` | ¥0.8/Mt | ¥2.8/Mt |
 
 Stored `.../openai` and legacy `https://api.ppinfra.com/v3/openai` values are
 normalized to `https://api.ppio.com/openai/v1` on load.

@@ -27,22 +27,23 @@ export const PPIO_BASE_URL = "https://api.ppio.com/openai/v1";
 /** Old PPInfra base URL, migrated to {@link PPIO_BASE_URL} on load. */
 export const PPIO_LEGACY_BASE_URL = "https://api.ppinfra.com/v3/openai";
 
-/** One selectable chat-model preset with an optional short price label. */
+/** One selectable chat-model preset with documentation-only metadata. */
 export interface ChatModelPreset {
-  /** Model id sent to the provider. */
+  /** Model id sent to the provider; this is also the tab label. */
   readonly id: string;
-  /** Short tier name shown on the tab. */
+  /** Tier name kept for documentation; the Settings UI shows the id only. */
   readonly label: string;
-  /** Compact price note (CNY per million tokens) shown with the tier. */
+  /** Price note (CNY per million tokens) kept for docs; the UI hides it. */
   readonly price: string;
 }
 
 /**
- * PPIO chat-model tiers from the live catalog.
+ * PPIO chat models from the live catalog.
  *
  * Prices are CNY per million tokens (Mt), input first then output. The
- * standard-fast tier is the recommended default because it is the best
- * balance of translation quality and latency.
+ * standard-fast model is the recommended default because it is the best
+ * balance of translation quality and latency. The Settings UI renders the
+ * exact model ids; the tier names and prices live in docs only.
  */
 export const PPIO_CHAT_MODEL_PRESETS: readonly ChatModelPreset[] = [
   {

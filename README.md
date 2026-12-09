@@ -207,20 +207,22 @@ RecordIt → Settings has **two credential cards** that are configured
 independently.
 
 **Translation + Study Pack → API** selects the chat provider: pick the provider
-pill **OpenAI**, **DeepSeek**, **PPIO** or **Generic (custom URL)**, then set
-the chat API key, base URL and chat model. This card feeds translation and
-study packs only. PPIO auto-fills the OpenAI-compatible base URL
+pill **OpenAI**, **DeepSeek**, **PPIO** or **Generic (custom URL)**, paste the
+chat API key and the admin token, then press **Save**. The base URL and default
+chat model are filled automatically, and the model tabs show the exact model
+id. The base URL lives under an **Advanced** toggle on each card (collapsed by
+default); PPIO fills the OpenAI-compatible base URL
 `https://api.ppio.com/openai/v1` (the proxy appends `/chat/completions`) and
-the recommended `zai-org/glm-5.3-flash` tier.
+defaults to the recommended `zai-org/glm-5.3-flash`. Generic has no preset
+base URL, so it expands Advanced for you to type one.
 
-PPIO chat model tiers (CNY per million tokens; source: PPIO pricing page,
-Dec 2026):
+PPIO chat models (CNY per million tokens; source: PPIO pricing page, Dec 2026):
 
-| Tier | Model id | Input | Output |
-| --- | --- | --- | --- |
-| Ultra cheap | `zai-org/autoglm-phone-9b-multilingual` | ¥0.25/Mt | ¥1/Mt |
-| Cheap + fast | `tencent/hy4-flash` | ¥0.5/Mt | ¥2/Mt |
-| Standard fast (recommended) | `zai-org/glm-5.3-flash` | ¥0.8/Mt | ¥2.8/Mt |
+| Model id | Input | Output |
+| --- | --- | --- |
+| `zai-org/autoglm-phone-9b-multilingual` | ¥0.25/Mt | ¥1/Mt |
+| `tencent/hy4-flash` | ¥0.5/Mt | ¥2/Mt |
+| `zai-org/glm-5.3-flash` | ¥0.8/Mt | ¥2.8/Mt |
 
 The full chat endpoint is `https://api.ppio.com/openai/v1/chat/completions`.
 The Settings field stores only the base URL; a stored `.../openai` or legacy
@@ -228,10 +230,11 @@ The Settings field stores only the base URL; a stored `.../openai` or legacy
 `https://api.ppio.com/openai/v1` on load.
 
 **Voice → Transcription → API** (the ASR API card) owns its own **OpenAI API
-key**, **Base URL**, **Transcription model** and **Admin token** for server-side
-speech to text. It is independent of the chat provider, so a DeepSeek or PPIO
-chat key can be paired with a separate OpenAI transcription key, and changing
-one card never touches the other.
+key**, **Transcription model** and **Admin token** for server-side speech to
+text; its base URL is under the card's **Advanced** toggle and is auto-filled.
+It is independent of the chat provider, so a DeepSeek or PPIO chat key can be
+paired with a separate OpenAI transcription key, and changing one card never
+touches the other.
 
 Each card has its own **Save** button and configuration status line. **Save**
 pushes the credentials to the companion proxy's `POST /v1/settings`, so no

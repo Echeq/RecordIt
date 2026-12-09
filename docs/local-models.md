@@ -86,19 +86,20 @@ Local quality and latency therefore depend on both the device and the chosen
 model. A desktop with the small model is the strongest local setup; a phone is
 better served by the base model or by Cloud AI.
 
-## PPIO chat model tiers
+## PPIO chat models
 
 When **Translation + Study Pack → API** uses the **PPIO** provider, the chat
-model selector offers three tiers. Prices are CNY per million tokens (Mt) from
-the PPIO pricing page (Dec 2026).
+model selector shows the exact model ids. Prices are CNY per million tokens
+(Mt) from the PPIO pricing page (Dec 2026):
 
-| Tier | Model id | Input | Output |
-| --- | --- | --- | --- |
-| Ultra cheap | `zai-org/autoglm-phone-9b-multilingual` | ¥0.25/Mt | ¥1/Mt |
-| Cheap + fast | `tencent/hy4-flash` | ¥0.5/Mt | ¥2/Mt |
-| Standard fast (recommended) | `zai-org/glm-5.3-flash` | ¥0.8/Mt | ¥2.8/Mt |
+| Model id | Input | Output |
+| --- | --- | --- |
+| `zai-org/autoglm-phone-9b-multilingual` | ¥0.25/Mt | ¥1/Mt |
+| `tencent/hy4-flash` | ¥0.5/Mt | ¥2/Mt |
+| `zai-org/glm-5.3-flash` | ¥0.8/Mt | ¥2.8/Mt |
 
-The PPIO base URL is `https://api.ppio.com/openai/v1`. The proxy appends
+The PPIO base URL is `https://api.ppio.com/openai/v1` and is auto-filled under
+the card's **Advanced** toggle (collapsed by default). The proxy appends
 `/chat/completions`, so the full endpoint is
 `https://api.ppio.com/openai/v1/chat/completions`. Stored `.../openai` and
 legacy `https://api.ppinfra.com/v3/openai` values are normalized to the v1
@@ -137,9 +138,9 @@ against `/audio/transcriptions` with a silent probe.
 
 1. Open **RecordIt → Settings** and set **Voice → Transcription** to **API**.
    The ASR API card appears.
-2. Paste an **OpenAI API key** into the key field (the card also accepts a
-   **Base URL** and a **Transcription model**: `whisper-1`,
-   `gpt-4o-transcribe` or **Custom**).
+2. Paste an **OpenAI API key** into the key field and pick a **Transcription
+   model** (`whisper-1`, `gpt-4o-transcribe` or **Custom**). The **Base URL**
+   is under the card's **Advanced** toggle and is auto-filled.
 3. Enter the **Admin token** from the proxy logs
    (`podman logs bingyan-host | grep "settings token"`) and press **Save**.
 4. The card shows **Transcription API: Configured** once the proxy accepts the

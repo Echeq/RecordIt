@@ -24,6 +24,8 @@ export interface SegmentedTabsProps {
   readonly accessibilityLabel?: string;
   readonly style?: StyleProp<ViewStyle>;
   readonly testID?: string;
+  /** Smaller labels for long model ids; tabs still scroll horizontally. */
+  readonly compact?: boolean;
 }
 
 /** Horizontally scrolling text tabs with a coral underline on the active item. */
@@ -34,6 +36,7 @@ export function SegmentedTabs({
   accessibilityLabel,
   style,
   testID,
+  compact = false,
 }: SegmentedTabsProps): JSX.Element {
   return (
     <ScrollView
@@ -60,7 +63,13 @@ export function SegmentedTabs({
               pressed ? styles.pressed : undefined,
             ]}
           >
-            <Text style={[styles.label, selected ? styles.labelSelected : undefined]}>
+            <Text
+              style={[
+                styles.label,
+                compact ? styles.labelCompact : undefined,
+                selected ? styles.labelSelected : undefined,
+              ]}
+            >
               {item.label}
             </Text>
             <View
@@ -94,6 +103,10 @@ const styles = StyleSheet.create({
   label: {
     ...typography.headline,
     color: colors.textSecondary,
+  },
+  labelCompact: {
+    ...typography.caption,
+    fontWeight: "500",
   },
   labelSelected: {
     color: colors.coral,

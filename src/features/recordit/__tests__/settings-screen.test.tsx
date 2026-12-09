@@ -198,6 +198,11 @@ describe("RecordIt settings screen", () => {
     expect(view.getByTestId("translation-api-config")).toBeTruthy();
     expect(view.getByTestId("ai-provider")).toBeTruthy();
     expect(view.getByTestId("ai-api-key")).toBeTruthy();
+    expect(view.getByTestId("ai-autofill-caption")).toBeTruthy();
+    // Base URL is under a collapsed Advanced section by default.
+    expect(view.getByTestId("chat-advanced-toggle")).toBeTruthy();
+    expect(view.queryByTestId("ai-base-url")).toBeNull();
+    await fireEvent.press(view.getByTestId("chat-advanced-toggle"));
     expect(view.getByTestId("ai-base-url")).toBeTruthy();
     expect(view.getByTestId("ai-chat-model-tabs")).toBeTruthy();
     expect(view.getByTestId("ai-admin-token")).toBeTruthy();
@@ -226,7 +231,7 @@ describe("RecordIt settings screen", () => {
     expect(view.getByTestId("tab-deepseek-reasoner")).toBeTruthy();
     expect(view.queryByTestId("tab-gpt-4o-mini")).toBeNull();
 
-    // PPIO offers three model tiers with short price labels.
+    // PPIO tabs are the exact model ids, with no tier or price labels.
     await fireEvent.press(view.getByTestId("tab-ppio"));
     expect(
       view.getByTestId("tab-zai-org/glm-5.3-flash").props.accessibilityState
@@ -237,12 +242,16 @@ describe("RecordIt settings screen", () => {
     ).toBeTruthy();
     expect(view.getByTestId("tab-tencent/hy4-flash")).toBeTruthy();
     expect(
-      view.getByText("Ultra cheap · ¥0.25/Mt in · ¥1/Mt out"),
+      view.getByText("zai-org/autoglm-phone-9b-multilingual"),
     ).toBeTruthy();
-    expect(view.getByText("Cheap + fast · ¥0.5/Mt in · ¥2/Mt out")).toBeTruthy();
-    expect(
-      view.getByText("Standard fast · recommended · ¥0.8/Mt in · ¥2.8/Mt out"),
-    ).toBeTruthy();
+    expect(view.getByText("tencent/hy4-flash")).toBeTruthy();
+    expect(view.queryByText(/Ultra cheap|Cheap \+ fast|Standard fast/)).toBeNull();
+    // Selecting the provider fills the base URL and default model.
+    expect(view.queryByTestId("ai-base-url")).toBeNull();
+    await fireEvent.press(view.getByTestId("chat-advanced-toggle"));
+    expect(view.getByTestId("ai-base-url").props.value).toBe(
+      "https://api.ppio.com/openai/v1",
+    );
     expect(view.getByTestId("ppio-base-hint").props.children).toBe(
       "PPIO base URL: https://api.ppio.com/openai/v1 (the proxy appends /chat/completions).",
     );
@@ -316,6 +325,7 @@ describe("RecordIt settings screen", () => {
     const view = await render(<SettingsScreen />);
     await fireEvent.press(view.getByTestId("translation-option-api"));
     await fireEvent.press(view.getByTestId("tab-ppio"));
+    await fireEvent.press(view.getByTestId("chat-advanced-toggle"));
 
     await fireEvent.changeText(
       view.getByTestId("ai-base-url"),
@@ -878,6 +888,7 @@ describe("RecordIt settings screen", () => {
     const view = await render(<SettingsScreen />);
     await fireEvent.press(view.getByTestId("asr-option-api"));
     expect(view.getByTestId("asr-api-clear")).toBeTruthy();
+    await fireEvent.press(view.getByTestId("asr-advanced-toggle"));
     expect(
       await view.findByText("Transcription API: Configured"),
     ).toBeTruthy();
@@ -914,6 +925,55 @@ describe("RecordIt settings screen", () => {
       provider: "generic",
       transcriptionApiKey: "",
       transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+    });
+  });
+
+  it("saves with only the API key and admin token, auto-filling the PPIO base and model", async () => {
+    setSettingsToken("TEST2345");
+    const posts: Record<string, unknown>[] = [];
+    const fetchMock = jest.fn(
+      async (
+        _input: string,
+        init?: { readonly method?: string; readonly body?: string },
+      ) => {
+        if (init?.method === "POST") {
+          posts.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              configured: true,
+              baseUrl: "https://api.ppio.com/openai/v1",
+              chatModel: "zai-org/glm-5.3-flash",
+              provider: "generic",
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ configured: false }),
+        };
+      },
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+    await fireEvent.press(view.getByTestId("tab-ppio"));
+    await fireEvent.changeText(view.getByTestId("ai-api-key"), "sk-ppio");
+    // Base URL stays under collapsed Advanced: the user never types it.
+    expect(view.queryByTestId("ai-base-url")).toBeNull();
+    await fireEvent.press(view.getByTestId("ai-save"));
+
+    await waitFor(() => {
+      expect(posts.length).toBe(1);
+    });
+    expect(posts[0]).toMatchObject({
+      apiKey: "sk-ppio",
+      baseUrl: "https://api.ppio.com/openai/v1",
+      chatModel: "zai-org/glm-5.3-flash",
+      provider: "generic",
     });
   });
 });

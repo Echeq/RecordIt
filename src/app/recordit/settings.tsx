@@ -1,6 +1,13 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
-import { useCallback, useEffect, useRef, useState, type JSX } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from "react";
 import {
   Platform,
   Pressable,
@@ -254,8 +261,7 @@ const PROVIDER_TABS = PROVIDER_PRESETS.map((preset) => ({
  * Chat-model presets shown per provider.
  *
  * Generic endpoints accept arbitrary ids, so they only offer the Custom input.
- * PPIO exposes three tiers; the ids are the live catalog ids and the price is
- * shown next to the tier name so the cheap/fast trade-off is visible.
+ * The tabs render the exact model id; tier names and prices stay in the docs.
  */
 const CHAT_MODEL_PRESETS: Record<ProviderChoice, readonly ChatModelPreset[]> = {
   openai: [
@@ -277,10 +283,7 @@ function chatModelTabs(
   return [
     ...CHAT_MODEL_PRESETS[choice].map((model) => ({
       key: model.id,
-      label:
-        model.price.length > 0
-          ? `${model.label} · ${model.price}`
-          : model.label,
+      label: model.id,
     })),
     { key: "custom", label: "Custom" },
   ];
@@ -302,6 +305,9 @@ const EMBEDDING_MODEL_WARNING =
 
 const PROVIDER_NOTE =
   "Chat models: translation and study pack. Transcription uses its own key in the ASR API card above.";
+
+const AUTOFILL_CAPTION =
+  "Base URL and model are filled automatically. You only need the API key and the admin token.";
 
 /** Local model selector options for the web on-device transcriber. */
 const LOCAL_MODEL_TABS: readonly {
@@ -398,6 +404,45 @@ function AiField({
   );
 }
 
+interface AdvancedSectionProps {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+  readonly testID: string;
+  readonly children: ReactNode;
+}
+
+/** Collapsed-by-default Advanced block that hides provider plumbing. */
+function AdvancedSection({
+  open,
+  onToggle,
+  testID,
+  children,
+}: AdvancedSectionProps) {
+  return (
+    <View style={styles.advanced}>
+      <Pressable
+        accessibilityLabel="Advanced"
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={onToggle}
+        style={({ pressed }) => [
+          styles.advancedToggle,
+          pressed && styles.pressed,
+        ]}
+        testID={testID}
+      >
+        <Text style={styles.advancedLabel}>Advanced</Text>
+        <Ionicons
+          color={colors.textSecondary}
+          name={open ? "chevron-up" : "chevron-down"}
+          size={18}
+        />
+      </Pressable>
+      {open ? <View style={styles.advancedBody}>{children}</View> : null}
+    </View>
+  );
+}
+
 /** RecordIt settings: processing mode and the web AI proxy configuration. */
 export default function RecordItSettingsScreen() {
   const [settings, setLocalSettings] = useState<RecordItSettings>(() =>
@@ -413,6 +458,12 @@ export default function RecordItSettingsScreen() {
   const [providerChoice, setProviderChoice] = useState<ProviderChoice>(() =>
     providerChoiceOf(loadAiSettings()),
   );
+  // Base URL lives under Advanced and starts collapsed. A stored Generic
+  // endpoint has no auto-filled base URL, so it starts expanded.
+  const [chatAdvanced, setChatAdvanced] = useState<boolean>(
+    () => providerChoiceOf(loadAiSettings()) === "generic",
+  );
+  const [asrAdvanced, setAsrAdvanced] = useState<boolean>(false);
   const [localModel, setLocalModel] = useState<LocalModelChoice>(() =>
     loadLocalModelChoice(),
   );
@@ -564,7 +615,9 @@ export default function RecordItSettingsScreen() {
       }
       setProviderChoice(preset.id);
       if (preset.id === "generic") {
-        // Generic has no preset list: keep the current id editable as Custom.
+        // Generic has no preset list: keep the current id editable as Custom
+        // and reveal the base URL, which cannot be auto-filled.
+        setChatAdvanced(true);
         setCustomChat(true);
         setCustomChatModel(draft.chatModel);
         updateDraft({
@@ -892,6 +945,8 @@ export default function RecordItSettingsScreen() {
     setCustomTranscribeModel("");
     setCustomChat(false);
     setCustomChatModel("");
+    setChatAdvanced(false);
+    setAsrAdvanced(false);
 
     const refreshed = await fetchSettingsStatus();
     setProxyStatus(refreshed.kind === "ok" ? refreshed.status : null);
@@ -1055,15 +1110,6 @@ export default function RecordItSettingsScreen() {
                 testID="asr-api-key"
                 value={draft.transcriptionApiKey}
               />
-              <AiField
-                keyboardType="url"
-                label="Base URL"
-                onChangeText={(value) =>
-                  updateDraft({ transcriptionBaseUrl: value })
-                }
-                testID="asr-api-base-url"
-                value={draft.transcriptionBaseUrl}
-              />
               <View style={styles.field}>
                 <View style={styles.sectionHeader}>
                   <Text style={styles.fieldLabel}>Transcription model</Text>
@@ -1107,6 +1153,21 @@ export default function RecordItSettingsScreen() {
                 testID="asr-admin-token"
                 value={adminToken}
               />
+              <AdvancedSection
+                onToggle={() => setAsrAdvanced((value) => !value)}
+                open={asrAdvanced}
+                testID="asr-advanced-toggle"
+              >
+                <AiField
+                  keyboardType="url"
+                  label="Base URL"
+                  onChangeText={(value) =>
+                    updateDraft({ transcriptionBaseUrl: value })
+                  }
+                  testID="asr-api-base-url"
+                  value={draft.transcriptionBaseUrl}
+                />
+              </AdvancedSection>
               <View style={styles.actions}>
                 <PrimaryButton
                   disabled={asrSave.kind === "saving"}
@@ -1284,45 +1345,14 @@ export default function RecordItSettingsScreen() {
                   </Text>
                 )}
               </View>
-              <AiField
-                hint={
-                  configured
-                    ? "Saved — enter a new key to replace"
-                    : undefined
-                }
-                label="API key"
-                onChangeText={(value) => updateDraft({ apiKey: value })}
-                placeholder="sk-..."
-                secure
-                testID="ai-api-key"
-                value={draft.apiKey}
-              />
-              <AiField
-                hint={
-                  providerChoice === "ppio"
-                    ? `PPIO base URL: ${PPIO_BASE_URL} (the proxy appends /chat/completions).`
-                    : undefined
-                }
-                hintTestID="ppio-base-hint"
-                keyboardType="url"
-                label="Base URL"
-                onChangeText={(value) => updateDraft({ baseUrl: value })}
-                testID="ai-base-url"
-                value={draft.baseUrl}
-              />
-              {ppioBaseUrlNeedsV1(draft.baseUrl) ? (
-                <Text
-                  accessibilityLiveRegion="polite"
-                  style={styles.warning}
-                  testID="ppio-base-warning"
-                >
-                  PPIO base URL must end with /v1.
-                </Text>
-              ) : null}
+              <Text style={styles.caption} testID="ai-autofill-caption">
+                {AUTOFILL_CAPTION}
+              </Text>
               <View style={styles.field}>
                 <Text style={styles.fieldLabel}>Chat model</Text>
                 <SegmentedTabs
                   accessibilityLabel="Chat model"
+                  compact
                   items={chatModelTabs(providerChoice)}
                   onChange={onSelectChatModel}
                   style={styles.providerTabs}
@@ -1354,6 +1384,19 @@ export default function RecordItSettingsScreen() {
                 ) : null}
               </View>
               <AiField
+                hint={
+                  configured
+                    ? "Saved — enter a new key to replace"
+                    : undefined
+                }
+                label="API key"
+                onChangeText={(value) => updateDraft({ apiKey: value })}
+                placeholder="sk-..."
+                secure
+                testID="ai-api-key"
+                value={draft.apiKey}
+              />
+              <AiField
                 hint={ADMIN_TOKEN_HINT}
                 label="Admin token"
                 onChangeText={(value) => setAdminToken(value)}
@@ -1362,6 +1405,35 @@ export default function RecordItSettingsScreen() {
                 testID="ai-admin-token"
                 value={adminToken}
               />
+
+              <AdvancedSection
+                onToggle={() => setChatAdvanced((value) => !value)}
+                open={chatAdvanced}
+                testID="chat-advanced-toggle"
+              >
+                <AiField
+                  hint={
+                    providerChoice === "ppio"
+                      ? `PPIO base URL: ${PPIO_BASE_URL} (the proxy appends /chat/completions).`
+                      : undefined
+                  }
+                  hintTestID="ppio-base-hint"
+                  keyboardType="url"
+                  label="Base URL"
+                  onChangeText={(value) => updateDraft({ baseUrl: value })}
+                  testID="ai-base-url"
+                  value={draft.baseUrl}
+                />
+                {ppioBaseUrlNeedsV1(draft.baseUrl) ? (
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={styles.warning}
+                    testID="ppio-base-warning"
+                  >
+                    PPIO base URL must end with /v1.
+                  </Text>
+                ) : null}
+              </AdvancedSection>
 
               <View style={styles.rememberRow}>
                 <View style={styles.rememberText}>
@@ -1631,6 +1703,26 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
     marginTop: spacing.xs,
     padding: spacing.lg,
+  },
+  advanced: {
+    borderTopColor: colors.separator,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: spacing.xs,
+  },
+  advancedToggle: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingVertical: spacing.xs,
+  },
+  advancedLabel: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontWeight: "600",
+  },
+  advancedBody: {
+    gap: spacing.lg,
+    paddingTop: spacing.sm,
   },
   localNote: {
     backgroundColor: colors.surfaceMuted,
