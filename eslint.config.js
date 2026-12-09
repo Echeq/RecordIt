@@ -11,6 +11,7 @@ module.exports = defineConfig([
       "web-build/**",
       "server-build/**",
       "build/**",
+      ".run/**",
     ],
   },
 ]);

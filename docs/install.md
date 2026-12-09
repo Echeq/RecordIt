@@ -9,7 +9,8 @@ phone testing, verification and troubleshooting.
 
 - A **web app** served by a local proxy on one port. It records a lecture from
   the browser microphone, shows a live Chinese transcript with one English or
-  Spanish lane, and renders a study pack.
+  Spanish lane, and opens the study-pack screen (pack generation from a live
+  recording is not wired yet; the Demo replay produces a pack).
 - **Local Whisper in the browser** for transcription: free, no API key, and no
   audio upload. Both Balanced and Accurate models ship inside the image.
 - **Cloud AI** for translation and study packs through a provider you configure
@@ -228,7 +229,8 @@ Then, in the app:
 4. Check the **Mock** badge. A `Mock` translation lane means the proxy returned
    stub output because no key is configured (or `STUB_MODE=true`); a live
    provider row replaces it once a valid key is saved.
-5. Confirm the study pack renders after a recorded session.
+5. Optionally open **Demo** and run the replay to confirm the study-pack screen
+   and export render. Live-session pack generation is not wired yet.
 
 If a call fails, read the status code:
 
