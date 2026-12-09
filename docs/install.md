@@ -62,9 +62,10 @@ browser with the vendored Whisper models.
 `npm run container:build` is equivalent to a Podman build that keeps the
 `HEALTHCHECK` (`--format docker`). The build vendors **both** Whisper models
 into the image (Balanced `whisper-base` and Accurate `whisper-small`), which is
-why the default image is about 518 MB. The running container needs no model
-download, so Local transcription works instantly and offline after the page
-assets load.
+why the default image is about 518 MB. A clean build now verifies the shared
+size and SHA-256 model checksums and retries the mirror if the primary Hugging
+Face endpoint fails. The running container needs no model download, so Local
+transcription works instantly and offline after the page assets load.
 
 `SETTINGS_TOKEN=choose-a-token` sets a fixed admin token for this demo. Use any
 value you like; it protects credential changes only. See

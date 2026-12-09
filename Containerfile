@@ -5,15 +5,20 @@
 # proxy. Stage 2 is distroless: it carries only the static export and the
 # compiled server. Native mobile modules are not part of this image.
 
-FROM node:22-bookworm-slim AS builder
+# Base images are pinned by digest so a rebuild always starts from the same
+# layers (the tag is kept only for readability). Refresh both digests in one
+# deliberate commit, then re-run the container build.
+FROM docker.io/library/node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS builder
 WORKDIR /app
 
 ENV CI=1 \
     EXPO_NO_TELEMETRY=1
 
 # Web Whisper vendoring: which Transformers.js models to bake into the image
-# and which Hugging Face endpoint to fetch them from (set
-# https://hf-mirror.com where huggingface.co is blocked). WHISPER_MODEL_IDS
+# and which Hugging Face endpoint to fetch them from. The script retries the
+# same path against https://hf-mirror.com when the primary endpoint fails, so
+# the default stays https://huggingface.co; override HF_ENDPOINT to start from
+# the mirror on networks where huggingface.co is blocked. WHISPER_MODEL_IDS
 # ships both model sizes so the Settings local-model selector works offline;
 # WHISPER_MODEL_ID stays the build-compatible default.
 ARG WHISPER_MODEL_ID=Xenova/whisper-base
@@ -38,11 +43,13 @@ ENV EXPO_PUBLIC_MOCK_MODE=false \
 
 RUN npm run export:check
 RUN npm run server:build
-# Vendor the Whisper engine bundle, ONNX Runtime WASM binaries and one model
+# Vendor the Whisper engine bundle, ONNX Runtime WASM binaries and both models
 # into build/vendor; served from the container's own origin at /vendor/*.
+# Runs after `COPY . .` so the committed scripts/web-vendor.lock.json is
+# available and every model file is checked against its pinned sha256.
 RUN npm run web:vendor
 
-FROM gcr.io/distroless/nodejs22-debian12:nonroot
+FROM gcr.io/distroless/nodejs22-debian12:nonroot@sha256:13593b7570658e8477de39e2f4a1dd25db2f836d68a0ba771251572d23bb4f8e
 
 WORKDIR /app
 

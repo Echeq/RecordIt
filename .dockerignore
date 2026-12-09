@@ -1,0 +1,58 @@
+# Reproducible, hermetic build context for the RecordIt container image.
+#
+# Podman prefers `.containerignore` when it exists, so this repository keeps
+# only `.dockerignore`; both Podman (fallback) and Docker read it. The builder
+# installs node_modules with `npm ci` and regenerates dist/server-build, so
+# host copies of those directories must never enter the context.
+
+# VCS metadata
+.git
+.gitignore
+
+# Installed dependencies (the builder runs `npm ci`)
+node_modules
+
+# Generated output, rebuilt inside the builder
+dist
+build
+server-build
+web-build
+.expo
+.expo-shared
+.expo-*
+coverage
+coverage-*
+*.tsbuildinfo
+
+# Local dev state, hotfix scripts and logs
+.run
+*.log
+tmp
+tmp-*
+
+# Native prebuild output (not part of the web image)
+android
+ios
+*.xcworkspace
+*.xcodeproj
+
+# Secrets and local environment overrides (keep the example for docs)
+.env
+.env.*
+!.env.example
+
+# Signing credentials
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Project documentation and planning material
+docs
+product
+
+# OS/editor noise
+.DS_Store
+.idea
+.vscode

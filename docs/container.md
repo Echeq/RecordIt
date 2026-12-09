@@ -486,6 +486,38 @@ podman run --rm -p 8080:8080 bingyan-recordit:distroless
 `--format docker` is required for Podman to keep the `HEALTHCHECK`; the
 default OCI image format does not support it.
 
+### Reproducibility
+
+The build is pinned end to end so a clean rebuild fetches the same inputs:
+
+- **Base images by digest.** `Containerfile` pulls
+  `docker.io/library/node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb`
+  and
+  `gcr.io/distroless/nodejs22-debian12:nonroot@sha256:13593b7570658e8477de39e2f4a1dd25db2f836d68a0ba771251572d23bb4f8e`,
+  not floating tags. Moving to new base images is a deliberate commit that
+  updates both digests and re-tests the image.
+- **Model revisions by commit.** `scripts/fetch-web-whisper.mjs` fetches
+  `Xenova/whisper-base` at `64da57285918e20ea79ea5c88eed7197933abaa8` and
+  `Xenova/whisper-small` at `2d67713f236afa48a18992566e7647f6ca848e13`
+  instead of the moving `main` branch.
+- **Checksums by lock file.** `scripts/web-vendor.lock.json` records the
+  `size` and `sha256` of every vendored model file. The first run writes the
+  lock; later runs verify each downloaded file and fail loudly on a size or
+  hash mismatch (an unknown or extra file is also an error).
+- **Endpoint fallback with retry.** The primary endpoint is `HF_ENDPOINT`
+  (default `https://huggingface.co`). When a download fails, the script
+  retries the same path against `https://hf-mirror.com`; each endpoint gets
+  three attempts with 200 ms / 800 ms / 2000 ms exponential backoff before the
+  final error.
+- **Commit the lock when models change.** If a model id or pinned revision
+  changes, re-run `npm run web:vendor` and commit the regenerated
+  `scripts/web-vendor.lock.json` in the same change. Never hand-edit the lock.
+
+The build context is likewise bounded by `.dockerignore`, which keeps
+`node_modules`, `dist`, `build`, `server-build`, `.run`, `docs`, `product`,
+native folders, logs and `.env*` files out of the image (see the Podman notes
+below).
+
 Then open <http://localhost:8080>. To run on another host port:
 
 ```sh
@@ -599,9 +631,9 @@ podman inspect --format '{{.State.Health.Status}}' bingyan-distroless
 - `gcr.io` can be slow or blocked on some networks. If the pull fails, the
   build stops with the registry error; change the `FROM` line deliberately
   rather than switching base images silently.
-- The build context excludes `node_modules`, `dist`, `server-build`, `.git`,
-  native folders, logs and every `.env*` file except `.env.example`; see
-  `.containerignore`. No secrets enter the image.
+- The build context excludes `node_modules`, `dist`, `build`, `server-build`,
+  `.run`, `docs`, `product`, `.git`, native folders, logs and every `.env*`
+  file except `.env.example`; see `.dockerignore`. No secrets enter the image.
 - Podman cannot run the native mobile app; that limitation is inherent, not a
   configuration issue.
 
