@@ -85,6 +85,14 @@ export interface TranslationCoordinator {
   ): Promise<TranslationResult>;
   getStatus(): TranslationStatus;
   subscribe(listener: (status: TranslationStatus) => void): () => void;
+  /**
+   * Provider/engine message from the last failed translation, or `null` when
+   * the last translation succeeded. The UI surfaces this verbatim so a real
+   * error (for example a provider 401) is not hidden behind a generic banner.
+   */
+  getLastError(): string | null;
+  /** Subscribes to the last translation error; `null` clears it. */
+  subscribeError(listener: (message: string | null) => void): () => void;
 }
 
 /** Language state and actions. */
@@ -222,8 +230,10 @@ export function createTranslationCoordinator(
   const latencyTracker = new LatencyTracker();
   const confidenceTracker = new ConfidenceTracker();
   const statusListeners = new Set<(status: TranslationStatus) => void>();
+  const errorListeners = new Set<(message: string | null) => void>();
 
   let status: TranslationStatus = "idle";
+  let lastError: string | null = null;
 
   const setStatus = (next: TranslationStatus): void => {
     if (next === status) {
@@ -234,6 +244,21 @@ export function createTranslationCoordinator(
       listener(status);
     }
   };
+
+  const setLastError = (next: string | null): void => {
+    if (next === lastError) {
+      return;
+    }
+    lastError = next;
+    for (const listener of errorListeners) {
+      listener(lastError);
+    }
+  };
+
+  const messageOf = (error: unknown, fallback: string): string =>
+    error instanceof Error && error.message.length > 0
+      ? error.message
+      : fallback;
 
   const persist = async (
     engine: TranslationEngine,
@@ -282,7 +307,15 @@ export function createTranslationCoordinator(
       clock(),
     );
     setStatus(finalStatus);
+    // A successful translation clears the last provider/engine error so a
+    // later healthy row removes the global error card.
+    setLastError(null);
     return result;
+  };
+
+  const fail = (message: string, status: TranslationStatus): void => {
+    setLastError(message);
+    setStatus(status);
   };
 
   const assertFinal = (segment: Segment): void => {
@@ -293,11 +326,9 @@ export function createTranslationCoordinator(
 
   const assertPair = (lang: TargetLang): void => {
     if (!isSupportedPair(sourceLanguage, lang)) {
-      setStatus("error");
-      throw new TranslationUnavailableError(
-        "error",
-        `Unsupported language pair ${sourceLanguage}->${lang}`,
-      );
+      const message = `Unsupported language pair ${sourceLanguage}->${lang}`;
+      fail(message, "error");
+      throw new TranslationUnavailableError("error", message);
     }
   };
 
@@ -342,13 +373,13 @@ export function createTranslationCoordinator(
     });
 
     if (decision.engine === "none") {
-      setStatus(decision.status);
+      fail(decision.reason, decision.status);
       throw new TranslationUnavailableError(decision.status, decision.reason);
     }
 
     if (decision.engine === "on_device") {
       if (!mlkit) {
-        setStatus(decision.status);
+        fail("on-device engine is not configured", decision.status);
         throw new TranslationUnavailableError(
           decision.status,
           "on-device engine is not configured",
@@ -365,15 +396,14 @@ export function createTranslationCoordinator(
         if (cloud && consent && online) {
           return runEngine(cloud, segment, lang, "cloud");
         }
-        setStatus("error");
-        throw error instanceof Error
-          ? error
-          : new Error("on-device translation failed");
+        const message = messageOf(error, "on-device translation failed");
+        fail(message, "error");
+        throw error instanceof Error ? error : new Error(message);
       }
     }
 
     if (!cloud) {
-      setStatus("degraded");
+      fail("cloud engine is not configured", "degraded");
       throw new TranslationUnavailableError(
         "degraded",
         "cloud engine is not configured",
@@ -383,10 +413,9 @@ export function createTranslationCoordinator(
     try {
       return await runEngine(cloud, segment, lang, "cloud");
     } catch (error) {
-      setStatus("error");
-      throw error instanceof Error
-        ? error
-        : new Error("cloud translation failed");
+      const message = messageOf(error, "cloud translation failed");
+      fail(message, "error");
+      throw error instanceof Error ? error : new Error(message);
     }
   };
 
@@ -399,7 +428,7 @@ export function createTranslationCoordinator(
     setStatus("translating");
 
     if (!cloud) {
-      setStatus("degraded");
+      fail("cloud engine is not configured", "degraded");
       throw new TranslationUnavailableError(
         "degraded",
         "cloud engine is not configured",
@@ -414,17 +443,16 @@ export function createTranslationCoordinator(
       );
       const blocked = consent ? "offline" : "cloud translation consent not granted";
       const next: TranslationStatus = consent ? "degraded" : "blocked_consent";
-      setStatus(next);
+      fail(blocked, next);
       throw new TranslationUnavailableError(next, blocked);
     }
 
     try {
       return await runEngine(cloud, segment, lang, "cloud");
     } catch (error) {
-      setStatus("error");
-      throw error instanceof Error
-        ? error
-        : new Error("cloud translation failed");
+      const message = messageOf(error, "cloud translation failed");
+      fail(message, "error");
+      throw error instanceof Error ? error : new Error(message);
     }
   };
 
@@ -436,6 +464,13 @@ export function createTranslationCoordinator(
       statusListeners.add(listener);
       return () => {
         statusListeners.delete(listener);
+      };
+    },
+    getLastError: () => lastError,
+    subscribeError: (listener: (message: string | null) => void) => {
+      errorListeners.add(listener);
+      return () => {
+        errorListeners.delete(listener);
       };
     },
   };

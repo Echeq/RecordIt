@@ -68,6 +68,11 @@ export interface LiveSessionViewModel {
   /** True while the ASR engine is still starting after the recorder began. */
   readonly transcriptionLoading: boolean;
   readonly error?: string;
+  /**
+   * Last provider/engine translation failure, already formatted for display.
+   * Cleared as soon as a later translation succeeds.
+   */
+  readonly translationError?: string;
 }
 
 /** Actions forwarded by the live-session screen to the hook. */

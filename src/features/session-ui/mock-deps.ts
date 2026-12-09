@@ -215,7 +215,9 @@ export function createMockLiveDeps(
 
   let journal: string | null = null;
   let status: TranslationStatus = "on_device";
+  let lastError: string | null = null;
   const statusListeners = new Set<(next: TranslationStatus) => void>();
+  const errorListeners = new Set<(message: string | null) => void>();
 
   const recorder = createRecorderService({
     port: createFakePort(),
@@ -270,6 +272,10 @@ export function createMockLiveDeps(
       for (const listener of statusListeners) {
         listener(status);
       }
+      lastError = null;
+      for (const listener of errorListeners) {
+        listener(lastError);
+      }
       return {
         segmentId: segment.id,
         lang,
@@ -286,6 +292,15 @@ export function createMockLiveDeps(
       statusListeners.add(listener);
       return () => {
         statusListeners.delete(listener);
+      };
+    },
+    getLastError(): string | null {
+      return lastError;
+    },
+    subscribeError(listener: (message: string | null) => void) {
+      errorListeners.add(listener);
+      return () => {
+        errorListeners.delete(listener);
       };
     },
   };

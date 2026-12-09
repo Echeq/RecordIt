@@ -54,6 +54,14 @@ export interface TranslatorLike {
   ): Promise<TranslationResult>;
   getStatus(): TranslationStatus;
   subscribe(listener: (status: TranslationStatus) => void): () => void;
+  /**
+   * Provider/engine message from the last failed translation, or `null`.
+   * Optional so older test doubles keep working; the hook falls back to the
+   * caught error message when the translator does not expose it.
+   */
+  getLastError?(): string | null;
+  /** Subscribes to the last translation error; `null` clears it. */
+  subscribeError?(listener: (message: string | null) => void): () => void;
 }
 
 /** Structural subset of the observable language store. */

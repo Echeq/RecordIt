@@ -98,6 +98,7 @@ export function useLiveSession(
   const [cloudConsent, setCloudConsent] = useState(false);
   const [degraded, setDegraded] = useState<DegradedReason | undefined>();
   const [error, setError] = useState<string | undefined>();
+  const [translationError, setTranslationError] = useState<string | undefined>();
   const [asrUnavailable, setAsrUnavailable] = useState(false);
   const [transcriptionLoading, setTranscriptionLoading] = useState(false);
 
@@ -134,13 +135,18 @@ export function useLiveSession(
               : row,
           ),
         );
-      } catch {
+        // A healthy row removes the global provider-error card.
+        setTranslationError(undefined);
+      } catch (cause) {
         const translationStatus = translator.getStatus();
         if (translationStatus === "blocked_consent") {
           setDegraded("cloud_consent_denied");
         } else if (translationStatus === "degraded") {
           setDegraded("translation_model_missing");
         }
+        const providerMessage =
+          translator.getLastError?.() ?? messageOf(cause);
+        setTranslationError(`Translation failed: ${providerMessage}`);
         setRows((current) =>
           current.map((row) =>
             row.id === rowId ? { ...row, status: "error" } : row,
@@ -242,6 +248,22 @@ export function useLiveSession(
             : current,
         );
       }
+    });
+  }, [deps]);
+
+  // Provider/engine error text -> global translation error card.
+  useEffect(() => {
+    if (!deps) {
+      return undefined;
+    }
+    const subscribeError = deps.translator.subscribeError;
+    if (!subscribeError) {
+      return undefined;
+    }
+    return subscribeError((message) => {
+      setTranslationError(
+        message === null ? undefined : `Translation failed: ${message}`,
+      );
     });
   }, [deps]);
 
@@ -533,6 +555,7 @@ export function useLiveSession(
     setCloudConsent(false);
     setDegraded(undefined);
     setError(undefined);
+    setTranslationError(undefined);
 
     // Deletion ends the session for good: close the shared mic stream too.
     try {
@@ -596,6 +619,7 @@ export function useLiveSession(
       : (deps.asrLabel ?? "Chinese ASR"),
     transcriptionLoading,
     error,
+    translationError,
     actions,
   };
 }

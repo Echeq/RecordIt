@@ -2,6 +2,7 @@ import { describe, expect, it } from "@jest/globals";
 
 import { MemoryTranslationRepository } from "../../../domain/memory";
 import type { Segment } from "../../../domain/types";
+import { CloudTranslationError } from "../cloud";
 import { createMockEngine } from "../mock";
 import {
   ConfidenceTracker,
@@ -340,6 +341,50 @@ describe("translation coordinator", () => {
     expect(
       (await repo.listTranslations("seg3")).map((row) => row.lane),
     ).toEqual(["cloud"]);
+  });
+
+  it("records the provider error on a 401 and clears it after a success", async () => {
+    const repo = new MemoryTranslationRepository();
+    const providerMessage =
+      "The translation provider returned HTTP 401: failed to authenticate API key";
+    let calls = 0;
+    const cloud: TranslationEngine = {
+      name: "proxy-cloud",
+      lane: "cloud",
+      capabilities: () => ({
+        hasModel: true,
+        supportsPair: true,
+        onDevice: false,
+      }),
+      async translate(): Promise<TranslationOutput> {
+        calls += 1;
+        if (calls === 1) {
+          throw new CloudTranslationError(502, "provider_error", providerMessage);
+        }
+        return { text: "ok", confidence: 1 };
+      },
+    };
+    const coordinator = createTranslationCoordinator({
+      mlkit: null,
+      cloud,
+      mock: createMockEngine(),
+      repo,
+      consentProvider: { hasConsent: () => true },
+      mode: "cloud",
+    });
+    const seen: (string | null)[] = [];
+    coordinator.subscribeError((message) => seen.push(message));
+
+    await expect(
+      coordinator.translateSegment(segment("segFail"), "en"),
+    ).rejects.toThrow(/401/);
+    expect(coordinator.getLastError()).toBe(providerMessage);
+    expect(coordinator.getStatus()).toBe("error");
+
+    const result = await coordinator.translateSegment(segment("segOk"), "en");
+    expect(result.text).toBe("ok");
+    expect(coordinator.getLastError()).toBeNull();
+    expect(seen).toEqual([providerMessage, null]);
   });
 });
 

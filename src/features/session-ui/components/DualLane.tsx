@@ -70,7 +70,7 @@ function TranscriptRowView({ row }: { readonly row: TranscriptRow }): JSX.Elemen
           </View>
         ) : null}
         {row.status === "error" ? (
-          <Text style={styles.error}>Translation unavailable for this line.</Text>
+          <Text style={styles.error}>Translation failed — see the message above.</Text>
         ) : null}
       </View>
     </View>

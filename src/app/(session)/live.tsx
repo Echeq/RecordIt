@@ -251,6 +251,33 @@ export default function LiveSessionScreen() {
             </Text>
           ) : null}
 
+          {session.translationError !== undefined ? (
+            <View
+              style={styles.translationErrorCard}
+              testID="translation-error"
+              accessibilityRole="alert"
+            >
+              <Text style={styles.translationErrorTitle}>
+                Translation failed
+              </Text>
+              <Text selectable style={styles.translationErrorMessage}>
+                {session.translationError}
+              </Text>
+              <Text style={styles.translationErrorHint}>
+                Open Settings → Translation + Study Pack → API → Test connection
+                to verify the key.
+              </Text>
+              <PrimaryButton
+                label="Open Settings"
+                accessibilityLabel="Open translation settings"
+                onPress={() => router.push("/recordit/settings")}
+                size="sm"
+                style={styles.translationErrorAction}
+                testID="translation-error-settings"
+              />
+            </View>
+          ) : null}
+
           {session.error !== undefined ? (
             <View style={styles.errorDetails} testID="session-error-details">
               <Text style={styles.errorDetailsLabel}>Details</Text>
@@ -413,6 +440,35 @@ const styles = StyleSheet.create({
   cloudHint: {
     ...typography.caption,
     color: colors.textSecondary,
+  },
+  translationErrorCard: {
+    backgroundColor: colors.peachSurface,
+    borderColor: colors.peach,
+    borderLeftWidth: 3,
+    borderRadius: radii.card,
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  translationErrorTitle: {
+    ...typography.headline,
+    color: colors.danger,
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  translationErrorMessage: {
+    ...typography.body,
+    color: colors.textPrimary,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  translationErrorHint: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+  translationErrorAction: {
+    alignSelf: "flex-start",
+    marginTop: spacing.xs,
   },
   inlineError: {
     ...typography.caption,

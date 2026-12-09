@@ -1,7 +1,14 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, renderHook } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  waitFor,
+} from "@testing-library/react-native";
 import { useState, type JSX } from "react";
 
+import type { RawSegment } from "@/features/asr";
 import type { TargetLang } from "@/features/translation";
 
 import { ConsentGate } from "../components/ConsentGate";
@@ -10,7 +17,11 @@ import { DualLane } from "../components/DualLane";
 import { LanguageToggle } from "../components/LanguageToggle";
 import { RecordingIndicator } from "../components/RecordingIndicator";
 import { createMockLiveDeps } from "../mock-deps";
-import type { LiveSessionDeps, TranscriptFeed } from "../ports";
+import type {
+  LiveSessionDeps,
+  TranscriptFeed,
+  TranslatorLike,
+} from "../ports";
 import { formatTranscriptionError } from "../transcription-error";
 import type { DegradedReason, TranscriptRow } from "../types";
 import { useLiveSession } from "../useLiveSession";
@@ -305,6 +316,12 @@ describe("DualLane", () => {
         translationLane: "cloud",
         status: "final",
       },
+      {
+        id: "four",
+        startMs: 12_000,
+        zh: "翻译失败了。",
+        status: "error",
+      },
     ];
 
     const view = await render(<DualLane rows={rows} />);
@@ -315,6 +332,9 @@ describe("DualLane", () => {
     expect(view.getByText("On-device")).toBeTruthy();
     expect(view.getByText("Cloud")).toBeTruthy();
     expect(view.getAllByTestId("lane-badge").length).toBe(2);
+    expect(
+      view.getByText("Translation failed — see the message above."),
+    ).toBeTruthy();
   });
 
   it("shows the listening empty state", async () => {
@@ -528,6 +548,120 @@ describe("useLiveSession ASR errors", () => {
       "Allow microphone access in the browser site settings.",
     );
     expect(result.current.degraded).toBe("asr_unavailable");
+  });
+});
+
+function manualTranscript(): {
+  readonly feed: TranscriptFeed;
+  emit(segment: RawSegment): void;
+} {
+  const listeners = new Set<(segment: RawSegment) => void>();
+  const feed: TranscriptFeed = {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    subscribeError() {
+      return () => undefined;
+    },
+    async start() {
+      return undefined;
+    },
+    async stop() {
+      return undefined;
+    },
+    push() {
+      return undefined;
+    },
+  };
+
+  return {
+    feed,
+    emit(segment) {
+      for (const listener of listeners) {
+        listener(segment);
+      }
+    },
+  };
+}
+
+describe("useLiveSession translation errors", () => {
+  it("exposes the provider error and clears it on a later success", async () => {
+    const { feed, emit } = manualTranscript();
+    const providerMessage =
+      "The translation provider returned HTTP 401: failed to authenticate API key";
+    const errorListeners = new Set<(message: string | null) => void>();
+    let fail = true;
+    const translator: TranslatorLike = {
+      async translateSegment(segment, lang) {
+        if (fail) {
+          for (const listener of errorListeners) {
+            listener(providerMessage);
+          }
+          throw new Error(providerMessage);
+        }
+        for (const listener of errorListeners) {
+          listener(null);
+        }
+        return {
+          segmentId: segment.id,
+          lang,
+          text: "hello",
+          lane: "cloud",
+          confidence: 1,
+          createdAt: 1,
+        };
+      },
+      getStatus: () => (fail ? "error" : "cloud"),
+      subscribe: () => () => undefined,
+      getLastError: () => (fail ? providerMessage : null),
+      subscribeError(listener) {
+        errorListeners.add(listener);
+        return () => {
+          errorListeners.delete(listener);
+        };
+      },
+    };
+    const deps: LiveSessionDeps = {
+      ...createMockLiveDeps("zh-es"),
+      transcript: feed,
+      translator,
+    };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      emit({
+        startMs: 0,
+        endMs: 1_000,
+        text: "第一句",
+        confidence: 0.9,
+        isFinal: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.translationError).toBe(
+        `Translation failed: ${providerMessage}`,
+      );
+    });
+    expect(result.current.rows[0]?.status).toBe("error");
+
+    fail = false;
+    await act(async () => {
+      emit({
+        startMs: 1_000,
+        endMs: 2_000,
+        text: "第二句",
+        confidence: 0.9,
+        isFinal: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.translationError).toBeUndefined();
+    });
   });
 });
 
