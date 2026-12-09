@@ -156,9 +156,15 @@ export interface LiveSessionDeps {
   /**
    * Whether cloud translation can actually run (API translation selected AND
    * the proxy reports a configured provider). Drives the consent gate's default
-   * checkbox state.
+   * checkbox state when the translation pipeline mode is unknown.
    */
   readonly cloudConfigured?: boolean;
+  /**
+   * Whether the user selected the API translation pipeline. This is known
+   * before the proxy status resolves, so the consent gate can default the
+   * cloud-translation checkbox on even when `cloudConfigured` is still false.
+   */
+  readonly translationApiMode?: boolean;
 }
 
 /** Lane label helper re-exported for the view layer. */

@@ -107,10 +107,15 @@ export function useLiveSession(
   const depsRef = useRef<LiveSessionDeps | null>(deps);
   const segmentsRef = useRef(new Map<string, Segment>());
   const segmentIndexRef = useRef(0);
+  const rowsRef = useRef<TranscriptRow[]>([]);
 
   useEffect(() => {
     depsRef.current = deps;
   }, [deps]);
+
+  useEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
 
   const translateRow = useCallback(
     async (segment: Segment, rowId: string, lang: TargetLang) => {
@@ -135,8 +140,16 @@ export function useLiveSession(
               : row,
           ),
         );
-        // A healthy row removes the global provider-error card.
+        // A healthy row removes the global provider-error card, and a success
+        // proves consent and the model are fine: clear the transient consent /
+        // model-missing banner too.
         setTranslationError(undefined);
+        setDegraded((current) =>
+          current === "cloud_consent_denied" ||
+          current === "translation_model_missing"
+            ? undefined
+            : current,
+        );
       } catch (cause) {
         const translationStatus = translator.getStatus();
         if (translationStatus === "blocked_consent") {
@@ -443,9 +456,25 @@ export function useLiveSession(
         return;
       }
 
+      // A successful grant of the translation_cloud scope proves the early
+      // "cloud consent not granted" failures were transient. Retranslate the
+      // rows that errored once, fire-and-forget, so the screen recovers
+      // without needing new speech.
+      if (consent.cloudTranslation) {
+        for (const row of rowsRef.current) {
+          if (row.status !== "error") {
+            continue;
+          }
+          const segment = segmentsRef.current.get(row.id);
+          if (segment !== undefined) {
+            void translateRow(segment, row.id, langRef.current);
+          }
+        }
+      }
+
       await start();
     },
-    [start],
+    [start, translateRow],
   );
 
   const pause = useCallback(async (): Promise<void> => {

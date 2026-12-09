@@ -80,6 +80,10 @@ export default function LiveSessionScreen() {
   const busy = session.status === "stopping";
   const active =
     session.status === "recording" || session.status === "paused";
+  // A successful translation proves consent and the model are fine: the
+  // global error card and the "cloud translation off" hint only make sense
+  // while no row has a translation at all. Rows keep their own error text.
+  const noTranslations = session.rows.every((row) => !row.translation);
 
   const accept = (selection: ConsentSelection): void => {
     setConsent(selection);
@@ -200,6 +204,7 @@ export default function LiveSessionScreen() {
             busy={session.status === "armed" || active}
             cloudTranscription={deps?.cloudTranscription ?? false}
             cloudConfigured={deps?.cloudConfigured ?? false}
+            cloudTranslationDefault={deps?.translationApiMode ?? false}
           />
         </ScrollView>
       ) : (
@@ -245,13 +250,13 @@ export default function LiveSessionScreen() {
             />
           ) : null}
 
-          {session.degraded === "cloud_consent_denied" ? (
+          {session.degraded === "cloud_consent_denied" && noTranslations ? (
             <Text style={styles.cloudHint} testID="cloud-translation-off-hint">
               Cloud translation off — enable in Settings.
             </Text>
           ) : null}
 
-          {session.translationError !== undefined ? (
+          {session.translationError !== undefined && noTranslations ? (
             <View
               style={styles.translationErrorCard}
               testID="translation-error"

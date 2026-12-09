@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render } from "@testing-library/react-native";
 
+import type {
+  DegradedReason,
+  TranscriptRow,
+} from "@/features/session-ui/types";
+
 import LiveSessionScreen from "../live";
 
 let mockTranslationError: string | undefined;
+let mockDegraded: DegradedReason | undefined;
+let mockRows: TranscriptRow[];
 const mockPush = jest.fn();
 
 jest.mock("expo-router", () => ({
@@ -26,9 +33,10 @@ jest.mock("@/features/session-ui/useLiveSession", () => ({
   useLiveSession: () => ({
     status: "idle",
     elapsedMs: 0,
-    rows: [],
+    rows: mockRows,
     targetLang: "en",
     translationMode: "auto",
+    degraded: mockDegraded,
     cloudConsent: false,
     asrLabel: "Chinese ASR",
     transcriptionLoading: false,
@@ -58,6 +66,8 @@ async function openSession(
 describe("LiveSessionScreen translation error", () => {
   beforeEach(() => {
     mockTranslationError = undefined;
+    mockDegraded = undefined;
+    mockRows = [];
     mockPush.mockClear();
   });
 
@@ -86,5 +96,57 @@ describe("LiveSessionScreen translation error", () => {
     await openSession(view);
 
     expect(view.queryByTestId("translation-error")).toBeNull();
+  });
+
+  it("hides the global card and cloud hint once a row has a translation", async () => {
+    mockTranslationError =
+      "Translation failed: cloud consent not granted";
+    mockDegraded = "cloud_consent_denied";
+    mockRows = [
+      {
+        id: "one",
+        startMs: 0,
+        zh: "第一句",
+        translation: "First sentence.",
+        translationLane: "cloud",
+        status: "final",
+      },
+      {
+        id: "two",
+        startMs: 1_000,
+        zh: "第二句",
+        status: "error",
+      },
+    ];
+
+    const view = await render(<LiveSessionScreen />);
+    await openSession(view);
+
+    expect(view.queryByTestId("translation-error")).toBeNull();
+    expect(view.queryByTestId("cloud-translation-off-hint")).toBeNull();
+    // The failing row still carries its own inline error text.
+    expect(
+      view.getByText("Translation failed — see the message above."),
+    ).toBeTruthy();
+  });
+
+  it("keeps the global card and cloud hint while no row has a translation", async () => {
+    mockTranslationError =
+      "Translation failed: cloud consent not granted";
+    mockDegraded = "cloud_consent_denied";
+    mockRows = [
+      {
+        id: "one",
+        startMs: 0,
+        zh: "第一句",
+        status: "error",
+      },
+    ];
+
+    const view = await render(<LiveSessionScreen />);
+    await openSession(view);
+
+    expect(view.getByTestId("translation-error")).toBeTruthy();
+    expect(view.getByTestId("cloud-translation-off-hint")).toBeTruthy();
   });
 });

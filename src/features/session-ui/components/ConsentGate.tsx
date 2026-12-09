@@ -37,6 +37,12 @@ export interface ConsentGateProps {
    * starts checked; users still opt out by unticking it.
    */
   cloudConfigured?: boolean;
+  /**
+   * Whether the API translation pipeline is selected. Known before the proxy
+   * status resolves, so it takes precedence over `cloudConfigured`: the
+   * checkbox starts checked even while the proxy has not reported a provider.
+   */
+  cloudTranslationDefault?: boolean;
 }
 
 interface CheckboxRowProps {
@@ -93,6 +99,7 @@ export function ConsentGate({
   webServerAsr,
   cloudTranscription,
   cloudConfigured,
+  cloudTranslationDefault,
 }: ConsentGateProps): JSX.Element {
   const [record, setRecord] = useState(initial?.record ?? false);
   const [transcribe, setTranscribe] = useState(initial?.transcribe ?? false);
@@ -100,7 +107,8 @@ export function ConsentGate({
     initial?.cloudTranscription ?? false,
   );
   const [cloudTranslation, setCloudTranslation] = useState(
-    initial?.cloudTranslation ?? (cloudConfigured ?? false),
+    initial?.cloudTranslation ??
+      (cloudTranslationDefault ?? cloudConfigured ?? false),
   );
   const [cloudSummary, setCloudSummary] = useState(
     initial?.cloudSummary ?? false,

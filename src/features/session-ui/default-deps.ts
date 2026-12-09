@@ -582,6 +582,7 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     cloudConfigured:
       settings.translationMode === "api" &&
       (isWeb ? settingsStatus.configured : true),
+    translationApiMode: settings.translationMode === "api",
   };
 }
 

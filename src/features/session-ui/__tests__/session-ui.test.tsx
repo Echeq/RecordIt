@@ -117,8 +117,29 @@ describe("ConsentGate", () => {
     });
   });
 
-  it("an explicit initial selection overrides the cloudConfigured default", async () => {
+  it("starts cloud translation checked when API translation is selected even if the proxy is not configured", async () => {
     const onAccept = jest.fn();
+    const view = await render(
+      <ConsentGate
+        onAccept={onAccept}
+        cloudTranslationDefault
+        cloudConfigured={false}
+      />,
+    );
+
+    await fireEvent.press(view.getByTestId("consent-record"));
+    await fireEvent.press(view.getByTestId("consent-transcribe"));
+    await fireEvent.press(view.getByTestId("consent-accept"));
+    expect(onAccept).toHaveBeenCalledWith({
+      record: true,
+      transcribe: true,
+      cloudTranscription: false,
+      cloudTranslation: true,
+      cloudSummary: false,
+    });
+  });
+
+  it("an explicit initial selection overrides the cloudConfigured default", async () => {    const onAccept = jest.fn();
     const view = await render(
       <ConsentGate
         onAccept={onAccept}
@@ -662,6 +683,69 @@ describe("useLiveSession translation errors", () => {
     await waitFor(() => {
       expect(result.current.translationError).toBeUndefined();
     });
+  });
+
+  it("clears the transient consent-denied banner after a later success", async () => {
+    const { feed, emit } = manualTranscript();
+    let fail = true;
+    const translator: TranslatorLike = {
+      async translateSegment(segment, lang) {
+        if (fail) {
+          throw new Error("cloud consent not granted");
+        }
+        return {
+          segmentId: segment.id,
+          lang,
+          text: "hello",
+          lane: "cloud",
+          confidence: 1,
+          createdAt: 1,
+        };
+      },
+      getStatus: () => (fail ? "blocked_consent" : "cloud"),
+      subscribe: () => () => undefined,
+      getLastError: () => (fail ? "cloud consent not granted" : null),
+    };
+    const deps: LiveSessionDeps = {
+      ...createMockLiveDeps("zh-es"),
+      transcript: feed,
+      translator,
+    };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      emit({
+        startMs: 0,
+        endMs: 1_000,
+        text: "第一句",
+        confidence: 0.9,
+        isFinal: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.degraded).toBe("cloud_consent_denied");
+    });
+    expect(result.current.translationError).toBe(
+      "Translation failed: cloud consent not granted",
+    );
+
+    fail = false;
+    await act(async () => {
+      emit({
+        startMs: 1_000,
+        endMs: 2_000,
+        text: "第二句",
+        confidence: 0.9,
+        isFinal: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.rows[1]?.translation).toBe("hello");
+    });
+    expect(result.current.degraded).toBeUndefined();
+    expect(result.current.translationError).toBeUndefined();
   });
 });
 
