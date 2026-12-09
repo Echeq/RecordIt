@@ -13,6 +13,7 @@ import {
   DEFAULT_OPENAI_TRANSCRIBE_MODEL,
 } from "../config";
 import {
+  ApiError,
   MAX_TRANSCRIBE_AUDIO_BYTES,
   type TranscribeRequestBody,
 } from "../contracts";
@@ -70,6 +71,42 @@ function request(
     language: "zh",
     consent: true,
     ...overrides,
+  };
+}
+
+interface CapturedFetch {
+  readonly url: string;
+  readonly authorization: string;
+}
+
+/** Replaces the global fetch for one test and records the outgoing call. */
+function useFakeFetch(text = "hello"): {
+  calls: CapturedFetch[];
+  restore: () => void;
+} {
+  const calls: CapturedFetch[] = [];
+  const globals = globalThis as unknown as { fetch: unknown };
+  const original = globals.fetch;
+  globals.fetch = async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ): Promise<Response> => {
+    const headers = (init?.headers ?? {}) as unknown as Record<string, string>;
+    calls.push({
+      url: String(input),
+      authorization: headers.authorization ?? "",
+    });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ text }),
+    } as unknown as Response;
+  };
+  return {
+    calls,
+    restore: () => {
+      globals.fetch = original;
+    },
   };
 }
 
@@ -145,6 +182,81 @@ describe("POST /v1/transcribe", () => {
     expect(result.body).toMatchObject({
       error: { code: "transcription_unavailable" },
     });
+  });
+
+  it("uses the transcription key when the chat provider is generic", async () => {
+    const credentials = credentialStore();
+    credentials.set({
+      apiKey: "sk-chat",
+      baseUrl: "https://api.ppio.com/v1",
+      provider: "generic",
+      transcriptionApiKey: "sk-openai",
+      transcriptionBaseUrl: "https://asr.example.com/v1",
+    });
+
+    const fake = useFakeFetch("hello world");
+    try {
+      const result = await handleTranscribe(
+        request(),
+        deps(new OpenAiProvider(credentials), credentials),
+      );
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual({ text: "hello world" });
+      expect(fake.calls).toEqual([
+        {
+          url: "https://asr.example.com/v1/audio/transcriptions",
+          authorization: "Bearer sk-openai",
+        },
+      ]);
+    } finally {
+      fake.restore();
+    }
+  });
+
+  it("falls back to the chat key and base URL when no transcription key is set", async () => {
+    const credentials = credentialStore();
+    credentials.set({
+      apiKey: "sk-chat",
+      baseUrl: "https://api.openai.com/v1",
+      provider: "openai",
+    });
+
+    const fake = useFakeFetch("你好");
+    try {
+      const result = await handleTranscribe(
+        request(),
+        deps(new OpenAiProvider(credentials), credentials),
+      );
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual({ text: "你好" });
+      expect(fake.calls).toEqual([
+        {
+          url: "https://api.openai.com/v1/audio/transcriptions",
+          authorization: "Bearer sk-chat",
+        },
+      ]);
+    } finally {
+      fake.restore();
+    }
+  });
+
+  it("rejects an invalid transcription base URL with 400", () => {
+    const credentials = credentialStore();
+
+    let caught: unknown;
+    try {
+      credentials.set({
+        apiKey: "sk-chat",
+        transcriptionBaseUrl: "not a url",
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(ApiError);
+    const apiError = caught as ApiError;
+    expect(apiError.status).toBe(400);
+    expect(apiError.code).toBe("invalid_credentials");
   });
 
   it("returns provider text with 200 for every allowed MIME type", async () => {

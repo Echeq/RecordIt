@@ -15,12 +15,16 @@ export type CredentialSource = "env" | "runtime" | "none";
  * Which AI provider the runtime credentials target.
  *
  * `"openai"` supports chat completions and audio transcription; `"generic"`
- * is any OpenAI-compatible chat-only endpoint (e.g. DeepSeek), so server-side
- * audio transcription is refused.
+ * is any OpenAI-compatible chat-only endpoint (e.g. DeepSeek, PPIO). Chat uses
+ * this provider, while transcription has its own optional key and base URL, so
+ * a generic chat provider can still be paired with OpenAI transcription.
  */
 export type AiProviderKind = "openai" | "generic";
 
 const ALLOWED_PROVIDERS: readonly AiProviderKind[] = ["openai", "generic"];
+
+/** Display default for the transcription endpoint when none is set. */
+export const DEFAULT_TRANSCRIPTION_BASE_URL = "https://api.openai.com/v1";
 
 /** Fully resolved credentials used by the live provider. */
 export interface RuntimeCredentials {
@@ -28,6 +32,16 @@ export interface RuntimeCredentials {
   readonly baseUrl: string;
   readonly chatModel: string;
   readonly transcribeModel: string;
+  /**
+   * Optional API key dedicated to audio transcription. Empty means unset, in
+   * which case transcription falls back to `apiKey`.
+   */
+  readonly transcriptionApiKey: string;
+  /**
+   * Base URL used for audio transcription. Always an absolute http(s) URL:
+   * it defaults to `DEFAULT_TRANSCRIPTION_BASE_URL` when unset.
+   */
+  readonly transcriptionBaseUrl: string;
   readonly provider: AiProviderKind;
   readonly source: CredentialSource;
 }
@@ -38,6 +52,10 @@ export interface CredentialDefaults {
   readonly baseUrl: string;
   readonly chatModel: string;
   readonly transcribeModel: string;
+  /** Optional transcription key default; empty means fall back to `apiKey`. */
+  readonly transcriptionApiKey?: string | undefined;
+  /** Optional transcription base URL default. */
+  readonly transcriptionBaseUrl?: string | undefined;
   /** Environment default; the environment always means `"openai"`. */
   readonly provider?: AiProviderKind;
 }
@@ -48,18 +66,25 @@ export interface CredentialUpdate {
   readonly baseUrl?: string;
   readonly chatModel?: string;
   readonly transcribeModel?: string;
+  readonly transcriptionApiKey?: string;
+  readonly transcriptionBaseUrl?: string;
   readonly provider?: AiProviderKind;
 }
 
 /**
  * Safe projection of the credentials for GET/POST/DELETE /v1/settings.
- * It deliberately has no `apiKey` field.
+ * It deliberately has no key field.
  */
 export interface PublicCredentials {
   readonly configured: boolean;
   readonly baseUrl: string;
   readonly chatModel: string;
   readonly transcribeModel: string;
+  /** Transcription credential summary; never includes the key. */
+  readonly transcription: {
+    readonly configured: boolean;
+    readonly baseUrl: string;
+  };
   readonly provider: AiProviderKind;
   readonly source: CredentialSource;
 }
@@ -83,6 +108,8 @@ const ALLOWED_UPDATE_FIELDS = [
   "baseUrl",
   "chatModel",
   "transcribeModel",
+  "transcriptionApiKey",
+  "transcriptionBaseUrl",
   "provider",
 ] as const;
 
@@ -168,6 +195,55 @@ function readModel(
   return trimmed;
 }
 
+/** Reads an optional secret; an empty string clears it. */
+function readOptionalSecret(
+  value: unknown,
+  name: string,
+  fallback: string,
+  errors: string[],
+): string {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value !== "string") {
+    errors.push(`${name}: expected string`);
+    return fallback;
+  }
+  return value.trim();
+}
+
+/** Reads an optional http(s) base URL; an empty string clears it. */
+function readOptionalBaseUrl(
+  value: unknown,
+  name: string,
+  fallback: string,
+  errors: string[],
+): string {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value !== "string") {
+    errors.push(`${name}: expected string`);
+    return fallback;
+  }
+  const trimmed = value.trim().replace(/\/+$/, "");
+  if (trimmed.length === 0) {
+    return fallback;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    errors.push(`${name}: expected an absolute http(s) URL`);
+    return fallback;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    errors.push(`${name}: expected an absolute http(s) URL`);
+    return fallback;
+  }
+  return trimmed;
+}
+
 function readProvider(
   value: unknown,
   fallback: AiProviderKind,
@@ -190,11 +266,17 @@ function readProvider(
 
 function initialCredentials(initial: CredentialDefaults): RuntimeCredentials {
   const apiKey = (initial.apiKey ?? "").trim();
+  const transcriptionApiKey = (initial.transcriptionApiKey ?? "").trim();
+  const transcriptionBaseUrl =
+    (initial.transcriptionBaseUrl ?? "").trim().replace(/\/+$/, "") ||
+    DEFAULT_TRANSCRIPTION_BASE_URL;
   return {
     apiKey,
     baseUrl: initial.baseUrl,
     chatModel: initial.chatModel,
     transcribeModel: initial.transcribeModel,
+    transcriptionApiKey,
+    transcriptionBaseUrl,
     provider: initial.provider ?? "openai",
     source: apiKey.length > 0 ? "env" : "none",
   };
@@ -206,6 +288,10 @@ function toPublic(value: RuntimeCredentials): PublicCredentials {
     baseUrl: value.baseUrl,
     chatModel: value.chatModel,
     transcribeModel: value.transcribeModel,
+    transcription: {
+      configured: value.transcriptionApiKey.length > 0,
+      baseUrl: value.transcriptionBaseUrl,
+    },
     provider: value.provider,
     source: value.source,
   };
@@ -254,6 +340,18 @@ export function createCredentialStore(
         defaults.transcribeModel,
         errors,
       );
+      const transcriptionApiKey = readOptionalSecret(
+        input.transcriptionApiKey,
+        "transcriptionApiKey",
+        defaults.transcriptionApiKey ?? "",
+        errors,
+      );
+      const transcriptionBaseUrl = readOptionalBaseUrl(
+        input.transcriptionBaseUrl,
+        "transcriptionBaseUrl",
+        defaults.transcriptionBaseUrl ?? DEFAULT_TRANSCRIPTION_BASE_URL,
+        errors,
+      );
       const provider = readProvider(input.provider, defaults.provider ?? "openai", errors);
 
       if (errors.length > 0 || apiKey === undefined) {
@@ -267,6 +365,8 @@ export function createCredentialStore(
         baseUrl,
         chatModel,
         transcribeModel,
+        transcriptionApiKey,
+        transcriptionBaseUrl,
         provider,
         source: "runtime",
       };

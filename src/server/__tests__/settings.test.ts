@@ -16,6 +16,7 @@ import {
 } from "../config";
 import {
   createCredentialStore,
+  DEFAULT_TRANSCRIPTION_BASE_URL,
   type CredentialStore,
 } from "../credentials";
 import { ApiError, type TranscribeRequestBody } from "../contracts";
@@ -119,42 +120,99 @@ describe("runtime settings provider", () => {
   });
 });
 
-describe("transcription provider gating", () => {
-  it("returns 503 transcription_unsupported_provider for generic even with a key", async () => {
+describe("transcription credentials", () => {
+  it("keeps transcription credentials separate from the chat provider", () => {
     const credentials = credentialStore();
-    credentials.set({ apiKey: "sk-test", provider: "generic" });
-    const deps: HandlerDeps = {
-      credentials,
-      getMode: () => "live",
-      provider: new OpenAiProvider(credentials),
-    };
-
-    const result = await handleTranscribe(request(), deps);
-
-    expect(result.status).toBe(503);
-    expect(result.body).toMatchObject({
-      error: { code: "transcription_unsupported_provider" },
+    credentials.set({
+      apiKey: "sk-chat",
+      baseUrl: "https://api.ppio.com/v1",
+      provider: "generic",
+      transcriptionApiKey: "sk-openai",
     });
+
+    const current = credentials.get();
+    expect(current.provider).toBe("generic");
+    expect(current.apiKey).toBe("sk-chat");
+    expect(current.transcriptionApiKey).toBe("sk-openai");
+    expect(current.transcriptionBaseUrl).toBe(DEFAULT_TRANSCRIPTION_BASE_URL);
+
+    const view = credentials.publicView();
+    expect(view.provider).toBe("generic");
+    expect(view.transcription).toEqual({
+      configured: true,
+      baseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+    });
+    // Neither key appears in the public projection.
+    expect(JSON.stringify(view)).not.toContain("sk-openai");
+    expect(JSON.stringify(view)).not.toContain("sk-chat");
   });
 
-  it("refuses transcription on the provider itself for generic", async () => {
+  it("trims the transcription values and clears them with empty strings", () => {
     const credentials = credentialStore();
-    credentials.set({ apiKey: "sk-test", provider: "generic" });
-
-    await expect(
-      new OpenAiProvider(credentials).transcribe(
-        request().audio,
-        request().mimeType,
-        "zh",
-      ),
-    ).rejects.toMatchObject({
-      name: "ApiError",
-      status: 503,
-      code: "transcription_unsupported_provider",
+    credentials.set({
+      apiKey: "sk-chat",
+      transcriptionApiKey: "  sk-openai  ",
+      transcriptionBaseUrl: "  https://api.openai.com/v1/  ",
     });
+
+    expect(credentials.get().transcriptionApiKey).toBe("sk-openai");
+    expect(credentials.get().transcriptionBaseUrl).toBe(
+      "https://api.openai.com/v1",
+    );
+
+    credentials.set({
+      apiKey: "sk-chat",
+      transcriptionApiKey: "",
+      transcriptionBaseUrl: "",
+    });
+
+    expect(credentials.get().transcriptionApiKey).toBe("");
+    expect(credentials.get().transcriptionBaseUrl).toBe(
+      DEFAULT_TRANSCRIPTION_BASE_URL,
+    );
+    expect(credentials.publicView().transcription.configured).toBe(false);
   });
 
-  it("keeps the key-missing 503 code for the openai provider", async () => {
+  it("rejects an invalid transcription base URL with 400", () => {
+    const credentials = credentialStore();
+
+    let caught: unknown;
+    try {
+      credentials.set({
+        apiKey: "sk-chat",
+        transcriptionBaseUrl: "ftp://example.com",
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(ApiError);
+    const apiError = caught as ApiError;
+    expect(apiError.status).toBe(400);
+    expect(apiError.code).toBe("invalid_credentials");
+    // The rejected update must not change the store.
+    expect(credentials.get().transcriptionApiKey).toBe("");
+  });
+
+  it("clears transcription credentials when the runtime settings are cleared", () => {
+    const credentials = credentialStore();
+    credentials.set({
+      apiKey: "sk-chat",
+      transcriptionApiKey: "sk-openai",
+      transcriptionBaseUrl: "https://asr.example.com/v1",
+    });
+
+    credentials.clear();
+
+    const view = credentials.publicView();
+    expect(view.transcription).toEqual({
+      configured: false,
+      baseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+    });
+    expect(credentials.get().transcriptionApiKey).toBe("");
+  });
+
+  it("keeps the key-missing 503 code when no key is available", async () => {
     const credentials = credentialStore();
     expect(credentials.get().apiKey).toBe("");
     const deps: HandlerDeps = {

@@ -82,30 +82,55 @@ study pack screens, and the proxy contract. It does not prove native behavior.
 
 ## Translation and summary provider
 
-Open **RecordIt → Settings → AI API** in the web demo to configure the
-provider at runtime: pick the provider pill (**OpenAI**, **DeepSeek**,
-**PPIO** or **Generic (custom URL)**), paste an API key, optionally change the
-base URL, chat model and transcription model, then press **Save**. The browser
-posts to the proxy's `POST /v1/settings`, so no `-e OPENAI_API_KEY` is needed
-and the key is never returned to the client. **Clear** deletes it with
-`DELETE /v1/settings`.
+RecordIt → Settings has **two independent credential cards**. **Translation +
+Study Pack → API** configures the chat provider: pick the provider pill
+(**OpenAI**, **DeepSeek**, **PPIO** or **Generic (custom URL)**), paste a chat
+API key, optionally change the base URL and chat model, then press **Save**.
+**Voice → Transcription → API** configures server transcription with its own
+**OpenAI API key**, **Base URL**, **Transcription model** and **Admin token**,
+independent of the chat provider.
 
-Changing the key requires the **Admin token** field in the same section. The
+The browser posts to the proxy's `POST /v1/settings`, so no
+`-e OPENAI_API_KEY` is needed and the keys are never returned to the client.
+**Clear** deletes the chat key with `DELETE /v1/settings`.
+
+`POST /v1/settings` accepts the transcription credentials as separate fields,
+`transcriptionApiKey` and `transcriptionBaseUrl`, alongside `apiKey`,
+`baseUrl`, `chatModel`, `transcribeModel` and `provider`. `GET /v1/settings`
+returns the status projection with a nested transcription summary and no key:
+
+```json
+{
+  "configured": true,
+  "baseUrl": "https://api.openai.com/v1",
+  "chatModel": "gpt-4o-mini",
+  "transcribeModel": "whisper-1",
+  "provider": "openai",
+  "source": "runtime",
+  "transcription": { "configured": true, "baseUrl": "https://api.openai.com/v1" }
+}
+```
+
+Both keys stay in memory only and are never returned; an empty
+`transcriptionApiKey` falls back to the chat key so an existing OpenAI-only
+setup keeps working.
+
+Changing either card requires the **Admin token** field in that card. The
 token lives in this tab's `sessionStorage` only (never `localStorage`) and is
 sent as `x-settings-token`. `GET /v1/settings` stays public because it only
-returns the status projection, never the key. Without a valid token,
+returns the status projection, never a key. Without a valid token,
 `POST`/`DELETE /v1/settings` return:
 
 ```json
 {"error":{"code":"settings_locked","message":"Settings are locked. Enter the admin token from the proxy logs (Settings → AI API → Admin token)."}}
 ```
 
-- The container keeps the key **in memory only**, so restarting it clears the
-  key. Reload the page after a restart to push a remembered key again.
-- **Remember on this device** is optional and stores the key in this browser's
+- The container keeps both keys **in memory only**, so restarting it clears
+  them. Reload the page after a restart to push remembered keys again.
+- **Remember on this device** is optional and stores a key in this browser's
   `localStorage`; with it off the key lives only in memory for the current tab.
 - Use `localhost` or HTTPS and never expose the proxy publicly: anyone who can
-  reach it could use the configured key.
+  reach it could use the configured keys.
 
 The proxy runs with `STUB_MODE=true` by default, so `POST /v1/translate` and
 `POST /v1/study-pack` return deterministic stub output even though the browser
@@ -138,8 +163,9 @@ Credential-changing calls are locked behind an admin token:
 [server] settings token: 7KQ9M2XA
 ```
 
-Read it from the running container and paste it into **Settings → AI API →
-Admin token** (the field is secure and stored in that tab's `sessionStorage`):
+Read it from the running container and paste it into the **Admin token** field
+of either API card (the field is secure and stored in that tab's
+`sessionStorage`):
 
 ```sh
 podman logs bingyan-host | grep "settings token"
@@ -198,21 +224,17 @@ and where translation and study packs run are chosen separately:
 | API | Local | Server Whisper (`POST /v1/transcribe` on the proxy) | On-device ML Kit + local extractive pack (native only) |
 | API | API | Server Whisper (`POST /v1/transcribe` on the proxy) | Proxy + provider chat API |
 
-API transcription is **experimental: only the OpenAI provider has been tested**.
-The provider pill maps to a provider **kind** on the proxy: `openai` serves chat
-completions **and** audio transcription; `generic` (DeepSeek, PPIO or any custom
-OpenAI-compatible URL) serves **chat only**. With a `generic` provider the proxy
-refuses `POST /v1/transcribe` with `503 transcription_unsupported_provider`,
-even when a valid key is configured, unless and until that provider's audio
-endpoint is verified. The DeepSeek and PPIO presets
-(`https://api.deepseek.com` with model `deepseek-chat`, and
-`https://api.ppinfra.com/v3/openai` with model `zai-org/glm-5.3-flash`) are
-chat-only. Local ASR paired with API translation shows the ASR label
+API transcription uses the **separate OpenAI credentials from the ASR API
+card** (Voice → Transcription → API): its own key, base URL and transcription
+model, independent of the chat provider. The chat provider pill controls
+translation and study packs only; `openai` and `generic` both serve chat
+completions, and a DeepSeek or PPIO chat key can be paired with an OpenAI
+transcription key. Local ASR paired with API translation shows the ASR label
 "Local Whisper (on-device) (translation via API)" so users know the audio stays
 local while transcript text leaves the device.
 
-The **API** card offers three server transcription models, all paid per audio
-minute; Local stays free and on-device:
+The ASR API card offers three server transcription models, all paid per audio
+minute to the OpenAI transcription key; Local stays free and on-device:
 
 | API transcription model | Notes |
 | --- | --- |
@@ -220,10 +242,9 @@ minute; Local stays free and on-device:
 | `gpt-4o-transcribe` | OpenAI's newer, more accurate model |
 | Custom | Any model id an OpenAI-compatible provider exposes at `/audio/transcriptions` |
 
-Only the `openai` provider kind can serve these. PPIO, DeepSeek and Generic
-have no ASR endpoint — PPIO's audio category offers only MiniMax Speech TTS
-(GLM audio-to-text is retired) — so the proxy returns `503
-transcription_unsupported_provider` for them even with a valid key.
+The card defaults its base URL to `https://api.openai.com/v1`. Because
+transcription has its own credentials, any chat provider (OpenAI, DeepSeek,
+PPIO or Generic) can be combined with API transcription.
 
 ## Local Whisper (in-browser, default)
 

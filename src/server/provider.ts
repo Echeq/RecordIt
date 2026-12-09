@@ -265,23 +265,24 @@ export class OpenAiProvider implements Provider {
     language: "zh" | "en",
   ): Promise<{ text: string }> {
     const credentials = this.credentials.get();
-    if (credentials.provider === "generic") {
-      // Generic OpenAI-compatible endpoints (e.g. DeepSeek) only serve chat:
-      // they have no /audio/transcriptions route, so fail fast and typed
-      // instead of posting audio into a 404.
-      throw new ApiError(
-        503,
-        "transcription_unsupported_provider",
-        "The selected provider does not support audio transcription. Use an OpenAI key or the on-device model.",
-      );
-    }
-    if (credentials.apiKey.length === 0) {
+    // Transcription can have its own key/base URL, independent of the chat
+    // provider. When unset it falls back to the chat key and base URL so an
+    // existing OpenAI-only setup keeps working.
+    const apiKey =
+      credentials.transcriptionApiKey.length > 0
+        ? credentials.transcriptionApiKey
+        : credentials.apiKey;
+    if (apiKey.length === 0) {
       throw new ApiError(
         503,
         "transcription_unavailable",
         "Server transcription requires an API key. Set it in the proxy settings.",
       );
     }
+    const baseUrl =
+      credentials.transcriptionBaseUrl.length > 0
+        ? credentials.transcriptionBaseUrl
+        : credentials.baseUrl;
 
     const form = new FormData();
     // Copy into a fresh Uint8Array so the Blob owns an ArrayBuffer-backed view.
@@ -298,10 +299,10 @@ export class OpenAiProvider implements Provider {
     let response: Response;
     try {
       response = await fetch(
-        `${credentials.baseUrl}/audio/transcriptions`,
+        `${baseUrl}/audio/transcriptions`,
         {
           method: "POST",
-          headers: { authorization: `Bearer ${credentials.apiKey}` },
+          headers: { authorization: `Bearer ${apiKey}` },
           body: form,
         },
       );

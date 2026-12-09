@@ -166,6 +166,8 @@ interface AiDraft {
   readonly baseUrl: string;
   readonly chatModel: string;
   readonly transcribeModel: string;
+  readonly transcriptionApiKey: string;
+  readonly transcriptionBaseUrl: string;
   readonly provider: AiProviderSetting;
   readonly remember: boolean;
 }
@@ -187,13 +189,15 @@ function providerChoiceOf(settings: AiSettings): ProviderChoice {
   return settings.baseUrl === DEEPSEEK_BASE_URL ? "deepseek" : "generic";
 }
 
-/** Builds the form from stored settings; the key input always starts blank. */
+/** Builds the form from stored settings; the key inputs always start blank. */
 function draftFromSettings(settings: AiSettings): AiDraft {
   return {
     apiKey: "",
     baseUrl: settings.baseUrl,
     chatModel: settings.chatModel,
     transcribeModel: settings.transcribeModel,
+    transcriptionApiKey: "",
+    transcriptionBaseUrl: settings.transcriptionBaseUrl,
     provider: settings.provider,
     remember: settings.remember,
   };
@@ -207,7 +211,7 @@ const PROVIDER_TABS = PROVIDER_PRESETS.map((preset) => ({
 }));
 
 const PROVIDER_NOTE =
-  "Chat models: translation and study pack. The same provider serves API transcription when it is selected above.";
+  "Chat models: translation and study pack. Transcription uses its own key in the ASR API card above.";
 
 /** Local model selector options for the web on-device transcriber. */
 const LOCAL_MODEL_TABS: readonly {
@@ -248,9 +252,9 @@ function isKnownTranscribeModel(value: string): value is KnownTranscribeModel {
   return (TRANSCRIBE_MODELS as readonly string[]).includes(value);
 }
 
-/** Warning shown when the shared provider cannot transcribe audio server-side. */
+/** Warning shown when the chat provider cannot transcribe audio server-side. */
 const PROVIDER_ASR_WARNING =
-  "This provider has no audio transcription endpoint. API transcription returns 503 transcription_unsupported_provider; choose OpenAI or keep transcription Local.";
+  "This provider has no audio transcription endpoint. Set a separate OpenAI key below for API transcription, or keep transcription Local.";
 
 const PPIO_ASR_WARNING =
   " PPIO's audio category only offers MiniMax Speech TTS.";
@@ -500,71 +504,98 @@ export default function RecordItSettingsScreen() {
     [updateDraft],
   );
 
-  const onSaveAi = useCallback(async (): Promise<void> => {
-    if (aiBusy !== null) {
-      return;
-    }
-    const typedKey = draft.apiKey.trim();
-    const apiKey = typedKey.length > 0 ? typedKey : storedAi.apiKey;
-    if (apiKey.length === 0) {
-      setAiError("Enter an API key before saving.");
-      return;
-    }
-    const token = adminToken.trim() || getSettingsToken();
-    if (token.length === 0) {
-      // Do not fire a request the proxy will reject: ask for the token first.
-      setAiError(SETTINGS_TOKEN_REQUIRED_MESSAGE);
-      return;
-    }
-    setSettingsToken(token);
+  const onSaveAi = useCallback(
+    async (
+      source: "translation" | "transcription" = "translation",
+    ): Promise<void> => {
+      if (aiBusy !== null) {
+        return;
+      }
+      const typedKey = draft.apiKey.trim();
+      const apiKey = typedKey.length > 0 ? typedKey : storedAi.apiKey;
+      const typedTranscriptionKey = draft.transcriptionApiKey.trim();
+      const transcriptionApiKey =
+        typedTranscriptionKey.length > 0
+          ? typedTranscriptionKey
+          : storedAi.transcriptionApiKey;
+      // Each card validates its own credential: the chat card needs a chat
+      // key, and the ASR card needs the separate transcription key. The other
+      // card's stored fields are carried through untouched.
+      if (source === "transcription") {
+        if (transcriptionApiKey.length === 0) {
+          setAiError("Enter an OpenAI API key before saving transcription.");
+          return;
+        }
+      } else if (apiKey.length === 0) {
+        setAiError("Enter an API key before saving.");
+        return;
+      }
+      const token = adminToken.trim() || getSettingsToken();
+      if (token.length === 0) {
+        // Do not fire a request the proxy will reject: ask for the token first.
+        setAiError(SETTINGS_TOKEN_REQUIRED_MESSAGE);
+        return;
+      }
+      setSettingsToken(token);
 
-    setAiBusy("save");
-    setAiError(null);
-    setAiFeedback(null);
+      setAiBusy("save");
+      setAiError(null);
+      setAiFeedback(null);
 
-    const next = saveAiSettings({
-      apiKey,
-      baseUrl: draft.baseUrl,
-      chatModel: draft.chatModel,
-      transcribeModel: draft.transcribeModel,
-      provider: draft.provider,
-      remember: draft.remember,
-    });
-    setStoredAi(next);
+      const next = saveAiSettings({
+        apiKey,
+        baseUrl: draft.baseUrl,
+        chatModel: draft.chatModel,
+        transcribeModel: draft.transcribeModel,
+        transcriptionApiKey,
+        transcriptionBaseUrl: draft.transcriptionBaseUrl,
+        provider: draft.provider,
+        remember: draft.remember,
+      });
+      setStoredAi(next);
 
-    const result = await syncAiSettingsToProxy();
-    setAiBusy(null);
+      const result = await syncAiSettingsToProxy();
+      setAiBusy(null);
 
-    if (result.kind === "synced") {
-      setProxyStatus(result.status);
-      setStatusError(null);
-      updateDraft({ apiKey: "" });
-      showFeedback("Saved");
-      return;
-    }
-    if (result.kind === "locked") {
-      setAiError(lockedFeedback(result.error));
-      return;
-    }
-    if (result.kind === "skipped") {
+      if (result.kind === "synced") {
+        setProxyStatus(result.status);
+        setStatusError(null);
+        // Clear only the key the user just typed; the other card's draft and
+        // stored credentials stay untouched.
+        updateDraft(
+          source === "translation"
+            ? { apiKey: "" }
+            : { transcriptionApiKey: "" },
+        );
+        showFeedback("Saved");
+        return;
+      }
+      if (result.kind === "locked") {
+        setAiError(lockedFeedback(result.error));
+        return;
+      }
+      if (result.kind === "skipped") {
+        setAiError(
+          result.reason === "no_token"
+            ? SETTINGS_TOKEN_REQUIRED_MESSAGE
+            : "Enter an API key before saving.",
+        );
+        return;
+      }
       setAiError(
-        result.reason === "no_token"
-          ? SETTINGS_TOKEN_REQUIRED_MESSAGE
-          : "Enter an API key before saving.",
+        `Saved on this device, but the proxy did not accept it: ${result.error}`,
       );
-      return;
-    }
-    setAiError(
-      `Saved on this device, but the proxy did not accept it: ${result.error}`,
-    );
-  }, [
-    adminToken,
-    aiBusy,
-    draft,
-    showFeedback,
-    storedAi.apiKey,
-    updateDraft,
-  ]);
+    },
+    [
+      adminToken,
+      aiBusy,
+      draft,
+      showFeedback,
+      storedAi.apiKey,
+      storedAi.transcriptionApiKey,
+      updateDraft,
+    ],
+  );
 
   const onClearAi = useCallback(async (): Promise<void> => {
     if (aiBusy !== null) {
@@ -607,11 +638,18 @@ export default function RecordItSettingsScreen() {
   }, [adminToken, aiBusy, showFeedback]);
 
   const configured = proxyStatus?.configured === true;
+  const transcriptionConfigured =
+    proxyStatus?.transcription.configured === true;
   const statusLabel = aiChecking
     ? "Checking…"
     : configured
       ? "Configured"
       : "Not configured";
+  const transcriptionStatusLabel = aiChecking
+    ? "Transcription API: Checking…"
+    : transcriptionConfigured
+      ? "Transcription API: Configured"
+      : "Transcription API: Not configured";
 
   return (
     <View style={styles.root}>
@@ -691,16 +729,46 @@ export default function RecordItSettingsScreen() {
             </View>
           ) : (
             <View style={styles.aiCard} testID="asr-api-config">
-              <Text style={styles.note} testID="asr-api-note">
-                Server transcription uses the provider, key and admin token
-                from Translation + Study Pack → API.
-              </Text>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.fieldLabel}>Transcription API</Text>
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={styles.optionSublabel}
+                  testID="asr-api-status"
+                >
+                  {transcriptionStatusLabel}
+                </Text>
+              </View>
               {providerChoice !== "openai" ? (
                 <Text style={styles.warning} testID="asr-provider-warning">
                   {PROVIDER_ASR_WARNING}
                   {providerChoice === "ppio" ? PPIO_ASR_WARNING : null}
                 </Text>
               ) : null}
+              <AiField
+                hint={
+                  transcriptionConfigured
+                    ? "Saved — enter a new key to replace"
+                    : undefined
+                }
+                label="OpenAI API key"
+                onChangeText={(value) =>
+                  updateDraft({ transcriptionApiKey: value })
+                }
+                placeholder="sk-..."
+                secure
+                testID="asr-api-key"
+                value={draft.transcriptionApiKey}
+              />
+              <AiField
+                keyboardType="url"
+                label="Base URL"
+                onChangeText={(value) =>
+                  updateDraft({ transcriptionBaseUrl: value })
+                }
+                testID="asr-api-base-url"
+                value={draft.transcriptionBaseUrl}
+              />
               <View style={styles.field}>
                 <View style={styles.sectionHeader}>
                   <Text style={styles.fieldLabel}>Transcription model</Text>
@@ -735,6 +803,40 @@ export default function RecordItSettingsScreen() {
                   />
                 ) : null}
               </View>
+              <AiField
+                hint={ADMIN_TOKEN_HINT}
+                label="Admin token"
+                onChangeText={(value) => setAdminToken(value)}
+                placeholder="From podman logs"
+                secure
+                testID="asr-admin-token"
+                value={adminToken}
+              />
+              <PrimaryButton
+                fullWidth
+                label="Save"
+                loading={aiBusy === "save"}
+                onPress={() => void onSaveAi("transcription")}
+                testID="asr-api-save"
+              />
+              {aiFeedback !== null ? (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={styles.feedback}
+                  testID="asr-api-feedback"
+                >
+                  {aiFeedback}
+                </Text>
+              ) : null}
+              {aiError !== null ? (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={styles.error}
+                  testID="asr-api-error"
+                >
+                  {aiError}
+                </Text>
+              ) : null}
             </View>
           )}
         </View>

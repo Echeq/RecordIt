@@ -52,12 +52,12 @@ update this page with the result.
 - **iOS Safari worker/AudioWorklet limitations are expected.** Local Whisper
   relies on an AudioWorklet and worker-based inference; iOS Safari has tighter
   worker, memory and audio constraints, so phone demos should use Cloud AI.
-- **Server ASR is OpenAI-only.** With **Voice → Transcription → API**, the
-  OpenAI provider can use `POST /v1/transcribe`; DeepSeek, PPIO and Generic
-  providers return `503 transcription_unsupported_provider` and keep audio local.
+- **Server ASR uses its own OpenAI credentials.** With **Voice → Transcription →
+  API**, `POST /v1/transcribe` uses the separate Transcription API key and base
+  URL, independent of the chat provider, so any chat provider can be paired with
+  OpenAI transcription.
 - **API transcription is independent of browser support.** The server path posts
-  segments to the proxy and does not use the browser's speech stack; it is
-  experimental and only OpenAI-tested.
+  segments to the proxy and does not use the browser's speech stack.
 
 ## Test checklist
 

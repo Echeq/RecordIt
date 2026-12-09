@@ -103,6 +103,8 @@ describe("recordit AI settings", () => {
       baseUrl: "https://api.openai.com/v1",
       chatModel: "gpt-4o-mini",
       transcribeModel: "whisper-1",
+      transcriptionApiKey: "",
+      transcriptionBaseUrl: "https://api.openai.com/v1",
       provider: "openai",
       remember: true,
     });
@@ -150,6 +152,8 @@ describe("recordit AI settings", () => {
       baseUrl: "https://api.example.test/v1",
       chatModel: "gpt-4o",
       transcribeModel: "whisper-large-v3",
+      transcriptionApiKey: "sk-transcribe",
+      transcriptionBaseUrl: "https://asr.example.test/v1",
       provider: "openai",
       remember: true,
     });
@@ -168,6 +172,8 @@ describe("recordit AI settings", () => {
       baseUrl: "https://api.example.test/v1",
       chatModel: "gpt-4o",
       transcribeModel: "whisper-large-v3",
+      transcriptionApiKey: "sk-transcribe",
+      transcriptionBaseUrl: "https://asr.example.test/v1",
       provider: "openai",
       remember: true,
     });
@@ -183,6 +189,8 @@ describe("recordit AI settings", () => {
       baseUrl: "https://api.deepseek.com",
       chatModel: "deepseek-chat",
       transcribeModel: "whisper-1",
+      transcriptionApiKey: "sk-openai",
+      transcriptionBaseUrl: "https://api.openai.com/v1",
       provider: "generic",
       remember: true,
     });
@@ -202,6 +210,8 @@ describe("recordit AI settings", () => {
       baseUrl: "https://api.ppinfra.com/v3/openai",
       chatModel: "zai-org/glm-5.3-flash",
       transcribeModel: "whisper-1",
+      transcriptionApiKey: "",
+      transcriptionBaseUrl: "https://api.openai.com/v1",
       provider: "generic",
       remember: true,
     });
@@ -278,6 +288,8 @@ describe("recordit AI settings", () => {
       baseUrl: "https://api.example.test/v1",
       chatModel: "gpt-4o",
       transcribeModel: "whisper-1",
+      transcriptionApiKey: "",
+      transcriptionBaseUrl: "https://api.openai.com/v1",
       provider: "generic",
     });
     if (result.kind === "synced") {
@@ -547,6 +559,8 @@ describe("recordit AI settings", () => {
       baseUrl: "https://api.openai.com/v1",
       chatModel: "gpt-4o-mini",
       transcribeModel: "whisper-1",
+      transcriptionApiKey: "",
+      transcriptionBaseUrl: "https://api.openai.com/v1",
       provider: "openai",
       remember: false,
     });
@@ -648,6 +662,8 @@ describe("recordit local model choice", () => {
       baseUrl: "https://api.openai.com/v1",
       chatModel: "gpt-4o-mini",
       transcribeModel: "whisper-1",
+      transcriptionApiKey: "",
+      transcriptionBaseUrl: "https://api.openai.com/v1",
       provider: "openai",
     });
     expect("localModel" in body).toBe(false);

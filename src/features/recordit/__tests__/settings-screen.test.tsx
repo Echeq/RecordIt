@@ -425,9 +425,7 @@ describe("RecordIt settings screen", () => {
     await fireEvent.press(view.getByTestId("asr-option-api"));
 
     expect(view.getByTestId("asr-provider-warning")).toBeTruthy();
-    expect(
-      view.getByText(/transcription_unsupported_provider/),
-    ).toBeTruthy();
+    expect(view.getByText(/no audio transcription endpoint/)).toBeTruthy();
     expect(view.getByText(/MiniMax Speech TTS/)).toBeTruthy();
   });
 

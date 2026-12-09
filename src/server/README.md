@@ -26,7 +26,7 @@ storage.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `8787` | HTTP listen port. |
-| `OPENAI_API_KEY` | empty | Server-side provider key. Never commit it, never send it to the app. |
+| `OPENAI_API_KEY` | empty | Server-side provider key. Serves chat, and is the transcription fallback when no separate transcription key is set. Never commit it, never send it to the app. |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API base URL. |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Chat completion model. |
 | `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Speech-to-text model used by `POST /v1/transcribe`. |
@@ -35,8 +35,8 @@ storage.
 
 Keys live only in the server process environment. Nothing logs key values or
 transcript text. The generated settings token is the one exception: it is
-printed once at startup so the operator can enter it in Settings → AI API →
-Admin token.
+printed once at startup so the operator can enter it in the **Admin token**
+field of either API card.
 
 ## Modes
 
@@ -154,8 +154,28 @@ input segment id.
 ### `GET|POST|DELETE /v1/settings`
 
 Runtime provider credentials. `GET` is public and returns only the status
-projection (`configured`, `baseUrl`, `chatModel`, `transcribeModel`,
-`provider`, `source`) — never the key.
+projection: `configured`, `baseUrl`, `chatModel`, `transcribeModel`,
+`provider`, `source`, and a nested `transcription: { configured, baseUrl }`
+summary. It never returns a key.
+
+`POST` accepts the chat credentials (`apiKey`, `baseUrl`, `chatModel`,
+`transcribeModel`, `provider`) and the independent transcription credentials
+`transcriptionApiKey` and `transcriptionBaseUrl`. An empty
+`transcriptionApiKey` clears it and falls back to the chat key; both keys stay
+in the proxy's memory only and are never echoed in a response.
+
+```json
+// POST /v1/settings body (keys omitted elsewhere)
+{
+  "apiKey": "sk-chat...",
+  "baseUrl": "https://api.deepseek.com",
+  "chatModel": "deepseek-chat",
+  "provider": "generic",
+  "transcribeModel": "whisper-1",
+  "transcriptionApiKey": "sk-openai...",
+  "transcriptionBaseUrl": "https://api.openai.com/v1"
+}
+```
 
 `POST` and `DELETE` change credentials and require the admin token:
 
@@ -165,7 +185,7 @@ projection (`configured`, `baseUrl`, `chatModel`, `transcribeModel`,
 
 - The proxy logs a generated token once: `[server] settings token: XXXX`.
   Read it with `podman logs bingyan-host | grep "settings token"` and enter it
-  in Settings → AI API → Admin token.
+  in the **Admin token** field of either API card.
 - When `SETTINGS_TOKEN` is set, the proxy logs `[server] SETTINGS_TOKEN is set`
   and never echoes the value.
 - Missing or wrong token returns `401 settings_locked`. The token is never

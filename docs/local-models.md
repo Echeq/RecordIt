@@ -97,7 +97,7 @@ model runs, what it costs, and which model ids are available.
 | Cost | Free — no key, no per-minute billing | Paid per audio minute by the provider |
 | Models | `whisper-base` (Balanced) or `whisper-small` (Accurate) | `whisper-1`, `gpt-4o-transcribe`, or Custom (an OpenAI-compatible id) |
 | Audio leaves the device | No | Yes — each 5 s segment is uploaded |
-| Credentials | None | Provider key + admin token from Translation + Study Pack → API |
+| Credentials | None | Its own OpenAI key, base URL, model and admin token from **Voice → Transcription → API** |
 
 **API transcription model options:**
 
@@ -106,13 +106,24 @@ model runs, what it costs, and which model ids are available.
 - **Custom** — any model id that an OpenAI-compatible provider exposes at
   `/audio/transcriptions`. The selector reveals a free-text field for the id.
 
-API transcription uses the same provider, base URL, key and admin token that
-are configured under **Translation + Study Pack → API**; the ASR card has no
-credentials of its own. Only the **OpenAI** provider kind has a verified audio
-route. **PPIO**, **DeepSeek** and **Generic** have no ASR endpoint: PPIO's audio
-category offers only MiniMax Speech TTS (and GLM audio-to-text has been
-retired), while DeepSeek and Generic expose chat completions only. With any of
-those providers the proxy refuses audio with
-`503 transcription_unsupported_provider`, even when a valid key is configured.
-Keep transcription **Local**, or switch the provider to **OpenAI**, to use API
-transcription.
+API transcription has **its own OpenAI credentials**, set in the ASR API card
+under **Voice → Transcription → API**. They are independent of the chat
+provider configured under **Translation + Study Pack → API**, so a DeepSeek or
+PPIO chat key can be paired with a separate OpenAI transcription key. Chat and
+transcription are two independent credential cards, each with its own **Save**
+button and status line; changing one never touches the other.
+
+### Where to put the API transcription key
+
+1. Open **RecordIt → Settings** and set **Voice → Transcription** to **API**.
+   The ASR API card appears.
+2. Paste an **OpenAI API key** into the key field (the card also accepts a
+   **Base URL** and a **Transcription model**: `whisper-1`,
+   `gpt-4o-transcribe` or **Custom**).
+3. Enter the **Admin token** from the proxy logs
+   (`podman logs bingyan-host | grep "settings token"`) and press **Save**.
+4. The card shows **Transcription API: Configured** once the proxy accepts the
+   key. The key lives in the proxy's memory only and is never returned.
+
+The chat provider's key (under **Translation + Study Pack → API**) is separate
+and is not reused for transcription.

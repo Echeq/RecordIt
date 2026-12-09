@@ -203,20 +203,32 @@ size and Podman notes.
 
 ## Configure the AI provider (web)
 
-Open **RecordIt → Settings → AI API** in the web demo to set the API key, base
-URL, chat model and transcription model at runtime, and to pick the provider
-pill: **OpenAI** (chat + audio), **DeepSeek** or **PPIO** (chat-only presets)
-or **Generic (custom URL)** for any other OpenAI-compatible endpoint. **Save**
-pushes the key to the companion proxy's `POST /v1/settings`, so no
-`-e OPENAI_API_KEY` is needed; the key is never returned to the browser.
-**Clear** removes it with `DELETE /v1/settings`.
+RecordIt → Settings has **two credential cards** that are configured
+independently.
 
-- The proxy keeps the key **in memory only**, so restarting it clears the key.
-  Reload the page after a restart to push a remembered key again.
-- **Remember on this device** stores the key in this browser's `localStorage`.
+**Translation + Study Pack → API** selects the chat provider: pick the provider
+pill **OpenAI**, **DeepSeek**, **PPIO** or **Generic (custom URL)**, then set
+the chat API key, base URL and chat model. This card feeds translation and
+study packs only. PPIO auto-fills the base URL
+`https://api.ppinfra.com/v3/openai` with model `zai-org/glm-5.3-flash`.
+
+**Voice → Transcription → API** (the ASR API card) owns its own **OpenAI API
+key**, **Base URL**, **Transcription model** and **Admin token** for server-side
+speech to text. It is independent of the chat provider, so a DeepSeek or PPIO
+chat key can be paired with a separate OpenAI transcription key, and changing
+one card never touches the other.
+
+Each card has its own **Save** button and configuration status line. **Save**
+pushes the credentials to the companion proxy's `POST /v1/settings`, so no
+`-e OPENAI_API_KEY` is needed, and the keys are never returned to the browser.
+**Clear** removes the chat key with `DELETE /v1/settings`.
+
+- The proxy keeps both keys **in memory only**, so restarting it clears them.
+  Reload the page after a restart to push remembered keys again.
+- **Remember on this device** stores a key in this browser's `localStorage`.
   Turn it off to keep the key in memory for the current tab only.
 - Use `localhost` or HTTPS, and never expose the proxy publicly: anyone who can
-  reach it could use the configured key.
+  reach it could use the configured keys.
 
 RecordIt → Settings has **two independent pipeline groups**, and any combination
 is allowed:
@@ -224,8 +236,8 @@ is allowed:
 1. **Voice → Transcription**: **Local** runs in-browser Whisper (Balanced
    `base` or Accurate `small` model) with no key and no audio upload. **API**
    posts short segments to the companion proxy's server transcription endpoint
-   (`POST /v1/transcribe`). API transcription is **experimental — only OpenAI
-   has been tested**; PPIO, DeepSeek and Generic are unverified.
+   (`POST /v1/transcribe`), using the separate OpenAI credentials set in the ASR
+   API card.
 2. **Translation + Study Pack**: **Local** uses ML Kit on native and the local
    extractive study-pack provider; on the web translation is native-only, so
    switch this group to API. **API** calls the configured provider's chat
@@ -243,7 +255,7 @@ audio segments leave the device. API translation defaults the cloud-translation
 consent on when a provider is configured, and an admin token protects key
 changes.
 
-The **API** card offers three transcription models:
+The **Voice → Transcription → API** card offers three transcription models:
 
 | Transcription model | What it is | Cost |
 | --- | --- | --- |
@@ -251,16 +263,12 @@ The **API** card offers three transcription models:
 | `gpt-4o-transcribe` | OpenAI's newer, more accurate model | Paid per audio minute |
 | Custom | Any OpenAI-compatible `/audio/transcriptions` model id | Provider-dependent |
 
-Local is free and runs on the device. API transcription is paid per audio
-minute and uses the provider, base URL, key and admin token from
-**Translation + Study Pack → API**. The DeepSeek and PPIO presets are
-**chat-only**, and Generic follows the same rule: they are OpenAI-compatible
-endpoints without a verified audio transcription route, so with any of them the
-proxy refuses API transcription with `503
-transcription_unsupported_provider` unless and until that provider's audio
-endpoint is verified. PPIO's audio category offers only MiniMax Speech TTS
-(GLM audio-to-text has been retired). PPIO auto-fills the base URL
-`https://api.ppinfra.com/v3/openai` with model `zai-org/glm-5.3-flash`.
+Local is free and runs on the device. OpenAI API transcription is **paid per
+audio minute**, billed to the separate OpenAI key entered in the ASR API card;
+the key is never shared with the chat provider. The card defaults its base URL
+to `https://api.openai.com/v1`, and because transcription no longer depends on
+the chat provider, any chat provider (OpenAI, DeepSeek, PPIO or Generic) can be
+combined with API transcription.
 
 ## Local model options
 

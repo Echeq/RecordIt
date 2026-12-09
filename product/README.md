@@ -110,8 +110,9 @@ browser's `localStorage`).
   on the loading screen.
 - Cloud AI: translation and study-pack calls through the companion proxy to an
   OpenAI-compatible provider, with the four provider presets.
-- Server ASR on `/v1/transcribe` for the OpenAI provider; generic providers
-  return `503 transcription_unsupported_provider`.
+- Server ASR on `/v1/transcribe` with its own OpenAI credentials (key, base URL,
+  transcription model and admin token) set in Voice → Transcription → API,
+  independent of the chat provider.
 - Admin-token-protected settings mutations; public GET status.
 - Demo replay, `LecturePack JSON v1`, citations and the local extractive
   fallback (visible through demo replay).
@@ -138,15 +139,15 @@ browser's `localStorage`).
 | Stage | Where it runs | Behavior | Fallback |
 | --- | --- | --- | --- |
 | Audio capture | User's device | Web: `getUserMedia` + `MediaRecorder`, PCM through an `AudioContext` forced to 16 kHz. Native: `expo-audio` `AudioStream` with WAV parts. | HTTPS-or-localhost requirement on web; typed recorder errors on native. |
-| ASR | User's device, or proxy when Voice → Transcription is API | Local: in-browser Whisper with vendored engine/models (native: Apple Speech / sherpa-onnx). API: server Whisper via `/v1/transcribe` (experimental; only OpenAI tested). | Local Whisper for non-OpenAI or unverified providers; typed `503` errors instead of a fake transcript. |
+| ASR | User's device, or proxy when Voice → Transcription is API | Local: in-browser Whisper with vendored engine/models (native: Apple Speech / sherpa-onnx). API: server Whisper via `/v1/transcribe` with its own OpenAI credentials (key, base URL, transcription model) set in Voice → Transcription → API, independent of the chat provider. | Local Whisper; a typed error instead of a fake transcript. |
 | Translation | Native on-device, or proxy when Translation + Study Pack is API | Local: ML Kit on native; on the web it is native-only, so the Settings copy directs the user to API. API: companion proxy calls the OpenAI-compatible chat provider. | Declared lane remains visible; a failed cloud call surfaces a typed error rather than silently switching. |
 | Study pack | Local extractive on device, or proxy when Translation + Study Pack is API (pipeline shipped, live wiring pending) | Local: extractive provider. API: proxy and provider chat. Both implement `LecturePack JSON v1`; demo replay generates a valid pack today. A real recording does **not** generate one yet. | Demo replay pack; no live-session pack is claimed. |
 | Export | User's device | A validated pack serializes deterministically and is shared as a JSON file. | Export failure is a typed error; the pack stays on device. |
 
 Additional rules:
 
-- Local mode never uploads audio. Cloud mode uploads only when the OpenAI
-  provider is selected for server transcription.
+- Local mode never uploads audio. Cloud mode uploads only when Voice →
+  Transcription is set to API, using its own separate OpenAI transcription key.
 - Provider keys exist only in the server process or the browser settings store;
   the app never receives a key from the proxy.
 - Consent scopes gate the processing paths. A missing scope blocks that path

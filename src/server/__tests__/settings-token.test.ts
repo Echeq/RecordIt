@@ -154,6 +154,47 @@ describe("/v1/settings admin token", () => {
     expect(response.body).not.toContain("sk-secret-value");
   });
 
+  it("stores a separate transcription key and never returns it", async () => {
+    const response = await call(
+      "/v1/settings",
+      "POST",
+      {
+        "content-type": "application/json",
+        "x-settings-token": TOKEN,
+      },
+      JSON.stringify({
+        apiKey: "sk-chat-value",
+        baseUrl: "https://api.ppio.com/v1",
+        provider: "generic",
+        transcriptionApiKey: "sk-openai-value",
+      }),
+    );
+    expect(response.status).toBe(200);
+    const body = JSON.parse(response.body) as {
+      transcription?: { configured: boolean; baseUrl: string };
+    };
+    expect(body.transcription).toEqual({
+      configured: true,
+      baseUrl: "https://api.openai.com/v1",
+    });
+    expect(response.body).not.toContain("sk-openai-value");
+    expect(response.body).not.toContain("sk-chat-value");
+  });
+
+  it("clears transcription credentials on DELETE", async () => {
+    const response = await call("/v1/settings", "DELETE", {
+      "x-settings-token": TOKEN,
+    });
+    expect(response.status).toBe(200);
+    const body = JSON.parse(response.body) as {
+      transcription?: { configured: boolean; baseUrl: string };
+    };
+    expect(body.transcription).toEqual({
+      configured: false,
+      baseUrl: "https://api.openai.com/v1",
+    });
+  });
+
   it("rejects DELETE without the token", async () => {
     const response = await call("/v1/settings", "DELETE");
     expect(response.status).toBe(401);

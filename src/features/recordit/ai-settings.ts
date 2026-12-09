@@ -70,10 +70,21 @@ export interface AiSettings {
   readonly baseUrl: string;
   readonly chatModel: string;
   readonly transcribeModel: string;
-  /** `"generic"` (e.g. DeepSeek) has no server-side audio transcription. */
+  /**
+   * Optional key dedicated to server-side audio transcription. Empty means the
+   * proxy falls back to the chat key. Kept separate so a generic chat provider
+   * (e.g. DeepSeek) can still transcribe through OpenAI.
+   */
+  readonly transcriptionApiKey: string;
+  /** Base URL used for server-side audio transcription. */
+  readonly transcriptionBaseUrl: string;
+  /** Chat provider kind; transcription credentials are independent. */
   readonly provider: AiProviderSetting;
   readonly remember: boolean;
 }
+
+/** Default transcription endpoint shown on a fresh install. */
+export const DEFAULT_TRANSCRIPTION_BASE_URL = "https://api.openai.com/v1";
 
 /** Defaults shown on a fresh install or when storage cannot be read. */
 export const DEFAULT_AI_SETTINGS: AiSettings = {
@@ -81,6 +92,8 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   baseUrl: "https://api.openai.com/v1",
   chatModel: "gpt-4o-mini",
   transcribeModel: "whisper-1",
+  transcriptionApiKey: "",
+  transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
   provider: "openai",
   remember: true,
 };
@@ -107,14 +120,22 @@ export const SETTINGS_TOKEN_HINT =
 export const SETTINGS_TOKEN_REQUIRED_MESSAGE =
   "Enter the admin token before saving or clearing.";
 
+/** Transcription credential summary from the proxy; never includes the key. */
+export interface AiTranscriptionStatus {
+  readonly configured: boolean;
+  readonly baseUrl: string;
+}
+
 /** Runtime status reported by `GET /v1/settings` (no key is ever returned). */
 export interface AiSettingsStatus {
   readonly configured: boolean;
   readonly baseUrl: string;
   readonly chatModel: string;
   readonly transcribeModel: string;
-  /** `"openai"` (chat + audio) or `"generic"` (chat only). */
+  /** Chat provider kind: `"openai"` or `"generic"`. */
   readonly provider: string;
+  /** Separate transcription credential summary. */
+  readonly transcription: AiTranscriptionStatus;
   readonly source: string;
 }
 
@@ -305,6 +326,11 @@ function parseStoredSettings(raw: string): AiSettings | null {
         value.transcribeModel,
         DEFAULT_AI_SETTINGS.transcribeModel,
       ),
+      transcriptionApiKey: asText(value.transcriptionApiKey, ""),
+      transcriptionBaseUrl: asNonEmptyText(
+        value.transcriptionBaseUrl,
+        DEFAULT_AI_SETTINGS.transcriptionBaseUrl,
+      ),
       provider: asProvider(value.provider, DEFAULT_AI_SETTINGS.provider),
       remember:
         typeof value.remember === "boolean"
@@ -323,6 +349,10 @@ function normalize(settings: AiSettings): AiSettings {
     chatModel: settings.chatModel.trim() || DEFAULT_AI_SETTINGS.chatModel,
     transcribeModel:
       settings.transcribeModel.trim() || DEFAULT_AI_SETTINGS.transcribeModel,
+    transcriptionApiKey: settings.transcriptionApiKey.trim(),
+    transcriptionBaseUrl:
+      settings.transcriptionBaseUrl.trim() ||
+      DEFAULT_AI_SETTINGS.transcriptionBaseUrl,
     provider: asProvider(settings.provider, DEFAULT_AI_SETTINGS.provider),
     remember: settings.remember !== false,
   };
@@ -464,6 +494,11 @@ function parseStatus(body: unknown): AiSettingsStatus {
     typeof body === "object" && body !== null
       ? (body as Record<string, unknown>)
       : {};
+  const nested =
+    typeof value.transcription === "object" &&
+    value.transcription !== null
+      ? (value.transcription as Record<string, unknown>)
+      : null;
   return {
     configured: value.configured === true,
     baseUrl: asText(value.baseUrl, ""),
@@ -471,6 +506,16 @@ function parseStatus(body: unknown): AiSettingsStatus {
     transcribeModel: asText(value.transcribeModel, ""),
     // An older proxy without the field means the full OpenAI provider.
     provider: asProvider(value.provider, "openai"),
+    // Prefer the nested summary; an older proxy's flat fields describe the
+    // single shared OpenAI credential, so they stand in for transcription.
+    transcription: {
+      configured:
+        nested !== null ? nested.configured === true : value.configured === true,
+      baseUrl:
+        nested !== null
+          ? asText(nested.baseUrl, "")
+          : asText(value.baseUrl, ""),
+    },
     source: asText(value.source, ""),
   };
 }
@@ -505,7 +550,10 @@ function errorMessage(error: unknown): string {
  */
 export async function syncAiSettingsToProxy(): Promise<AiSettingsSyncResult> {
   const settings = loadAiSettings();
-  if (settings.apiKey.length === 0) {
+  if (
+    settings.apiKey.length === 0 &&
+    settings.transcriptionApiKey.length === 0
+  ) {
     return { kind: "skipped", reason: "no_key" };
   }
   const token = getSettingsToken();
@@ -530,6 +578,8 @@ export async function syncAiSettingsToProxy(): Promise<AiSettingsSyncResult> {
   if (settings.transcribeModel.length > 0) {
     body.transcribeModel = settings.transcribeModel;
   }
+  body.transcriptionApiKey = settings.transcriptionApiKey;
+  body.transcriptionBaseUrl = settings.transcriptionBaseUrl;
   body.provider = settings.provider;
 
   try {
