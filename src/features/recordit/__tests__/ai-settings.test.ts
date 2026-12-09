@@ -131,7 +131,7 @@ describe("recordit AI settings", () => {
       {
         id: "ppio",
         label: "PPIO",
-        baseUrl: "https://api.ppinfra.com/v3/openai",
+        baseUrl: "https://api.ppio.com/openai/v1",
         chatModel: "zai-org/glm-5.3-flash",
       },
       {
@@ -201,7 +201,7 @@ describe("recordit AI settings", () => {
     expect(reloaded.loadAiSettings().provider).toBe("generic");
   });
 
-  it("round-trips the PPIO preset as a chat-only generic provider", () => {
+  it("migrates the legacy PPInfra base URL on load", () => {
     const storage = createStorage();
     installStorage(storage);
     const ai = freshAi();
@@ -218,11 +218,70 @@ describe("recordit AI settings", () => {
     });
 
     expect(saved.provider).toBe("generic");
+    expect(saved.baseUrl).toBe("https://api.ppio.com/openai/v1");
     const reloaded = freshAi();
     const settings = reloaded.loadAiSettings();
     expect(settings.provider).toBe("generic");
-    expect(settings.baseUrl).toBe("https://api.ppinfra.com/v3/openai");
+    expect(settings.baseUrl).toBe("https://api.ppio.com/openai/v1");
     expect(settings.chatModel).toBe("zai-org/glm-5.3-flash");
+  });
+
+  it("normalizes PPIO base URLs so the proxy can append /chat/completions", () => {
+    const ai = freshAi();
+
+    expect(ai.normalizePpioBaseUrl("https://api.ppio.com/openai")).toBe(
+      "https://api.ppio.com/openai/v1",
+    );
+    expect(ai.normalizePpioBaseUrl("https://api.ppio.com/openai/")).toBe(
+      "https://api.ppio.com/openai/v1",
+    );
+    expect(ai.normalizePpioBaseUrl("https://api.ppio.com/openai/v1")).toBe(
+      "https://api.ppio.com/openai/v1",
+    );
+    expect(
+      ai.normalizePpioBaseUrl("https://api.ppinfra.com/v3/openai"),
+    ).toBe("https://api.ppio.com/openai/v1");
+    expect(ai.normalizePpioBaseUrl("https://api.deepseek.com")).toBe(
+      "https://api.deepseek.com",
+    );
+    expect(ai.isPpioBaseUrl("https://api.ppio.com/openai")).toBe(true);
+    expect(ai.ppioBaseUrlNeedsV1("https://api.ppio.com/openai")).toBe(true);
+    expect(ai.ppioBaseUrlNeedsV1("https://api.ppio.com/openai/v1")).toBe(
+      false,
+    );
+  });
+
+  it("normalizes a stored PPIO base URL while loading", () => {
+    installStorage(
+      createStorage(
+        JSON.stringify({
+          apiKey: "sk-ppio",
+          baseUrl: "https://api.ppio.com/openai",
+          chatModel: "zai-org/glm-5.3-flash",
+          transcribeModel: "whisper-1",
+          provider: "generic",
+          remember: true,
+        }),
+      ),
+    );
+    const ai = freshAi();
+
+    expect(ai.loadAiSettings().baseUrl).toBe(
+      "https://api.ppio.com/openai/v1",
+    );
+  });
+
+  it("exposes the three PPIO chat model tiers", () => {
+    const ai = freshAi();
+
+    expect(ai.PPIO_CHAT_MODEL_PRESETS.map((preset) => preset.id)).toEqual([
+      "zai-org/autoglm-phone-9b-multilingual",
+      "tencent/hy4-flash",
+      "zai-org/glm-5.3-flash",
+    ]);
+    expect(ai.PPIO_CHAT_MODEL_PRESETS[0].price).toContain("¥0.25");
+    expect(ai.PPIO_CHAT_MODEL_PRESETS[1].price).toContain("¥0.5");
+    expect(ai.PPIO_CHAT_MODEL_PRESETS[2].price).toContain("¥0.8");
   });
 
   it("falls back to openai when stored JSON has an unknown provider", () => {
@@ -300,12 +359,12 @@ describe("recordit AI settings", () => {
     }
   });
 
-  it("POSTs provider generic for the PPIO preset", async () => {
+  it("POSTs provider generic with the normalized PPIO v1 base URL", async () => {
     installStorage(
       createStorage(
         JSON.stringify({
           apiKey: "sk-ppio",
-          baseUrl: "https://api.ppinfra.com/v3/openai",
+          baseUrl: "https://api.ppio.com/openai",
           chatModel: "zai-org/glm-5.3-flash",
           transcribeModel: "whisper-1",
           provider: "generic",
@@ -318,7 +377,7 @@ describe("recordit AI settings", () => {
       async (_input: string, _init?: FetchCallInit) =>
         jsonResponse({
           configured: true,
-          baseUrl: "https://api.ppinfra.com/v3/openai",
+          baseUrl: "https://api.ppio.com/openai/v1",
           chatModel: "zai-org/glm-5.3-flash",
           transcribeModel: "whisper-1",
           provider: "generic",
@@ -334,12 +393,13 @@ describe("recordit AI settings", () => {
     expect(result.kind).toBe("synced");
     const body = JSON.parse(fetchMock.mock.calls[0][1]?.body ?? "{}");
     expect(body).toMatchObject({
-      baseUrl: "https://api.ppinfra.com/v3/openai",
+      baseUrl: "https://api.ppio.com/openai/v1",
       chatModel: "zai-org/glm-5.3-flash",
       provider: "generic",
     });
     if (result.kind === "synced") {
       expect(result.status.provider).toBe("generic");
+      expect(result.status.baseUrl).toBe("https://api.ppio.com/openai/v1");
     }
   });
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Platform } from "react-native";
-import { fireEvent, render } from "@testing-library/react-native";
+import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import SettingsScreen from "@/app/recordit/settings";
 import {
   ADMIN_TOKEN_INCORRECT_MESSAGE,
@@ -226,15 +226,26 @@ describe("RecordIt settings screen", () => {
     expect(view.getByTestId("tab-deepseek-reasoner")).toBeTruthy();
     expect(view.queryByTestId("tab-gpt-4o-mini")).toBeNull();
 
-    // PPIO offers its own two chat models.
+    // PPIO offers three model tiers with short price labels.
     await fireEvent.press(view.getByTestId("tab-ppio"));
     expect(
       view.getByTestId("tab-zai-org/glm-5.3-flash").props.accessibilityState
         .selected,
     ).toBe(true);
     expect(
-      view.getByTestId("tab-deepseek-ai/DeepSeek-V3.2"),
+      view.getByTestId("tab-zai-org/autoglm-phone-9b-multilingual"),
     ).toBeTruthy();
+    expect(view.getByTestId("tab-tencent/hy4-flash")).toBeTruthy();
+    expect(
+      view.getByText("Ultra cheap · ¥0.25/Mt in · ¥1/Mt out"),
+    ).toBeTruthy();
+    expect(view.getByText("Cheap + fast · ¥0.5/Mt in · ¥2/Mt out")).toBeTruthy();
+    expect(
+      view.getByText("Standard fast · recommended · ¥0.8/Mt in · ¥2.8/Mt out"),
+    ).toBeTruthy();
+    expect(view.getByTestId("ppio-base-hint").props.children).toBe(
+      "PPIO base URL: https://api.ppio.com/openai/v1 (the proxy appends /chat/completions).",
+    );
 
     // Custom reveals the editable id and keeps what is typed.
     await fireEvent.press(view.getByTestId("tab-custom"));
@@ -246,6 +257,79 @@ describe("RecordIt settings screen", () => {
     expect(view.getByTestId("ai-chat-model").props.value).toBe(
       "zai-org/glm-5.3-flash-preview",
     );
+  });
+
+  it("saves the exact model id for each PPIO tier", async () => {
+    setSettingsToken("TEST2345");
+    const posts: Record<string, unknown>[] = [];
+    const fetchMock = jest.fn(
+      async (
+        _input: string,
+        init?: { readonly method?: string; readonly body?: string },
+      ) => {
+        if (init?.method === "POST") {
+          posts.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              configured: true,
+              baseUrl: "https://api.ppio.com/openai/v1",
+              chatModel: "zai-org/glm-5.3-flash",
+              provider: "generic",
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ configured: false }),
+        };
+      },
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+    await fireEvent.press(view.getByTestId("tab-ppio"));
+    await fireEvent.changeText(view.getByTestId("ai-api-key"), "sk-ppio");
+
+    const tiers = [
+      "zai-org/autoglm-phone-9b-multilingual",
+      "tencent/hy4-flash",
+      "zai-org/glm-5.3-flash",
+    ];
+    for (const [index, tier] of tiers.entries()) {
+      await fireEvent.press(view.getByTestId(`tab-${tier}`));
+      expect(
+        view.getByTestId(`tab-${tier}`).props.accessibilityState.selected,
+      ).toBe(true);
+      await fireEvent.press(view.getByTestId("ai-save"));
+      await waitFor(() => {
+        expect(posts.length).toBe(index + 1);
+      });
+      expect(posts[index]).toMatchObject({ chatModel: tier });
+    }
+  });
+
+  it("warns when a PPIO base URL misses /v1 and clears it once fixed", async () => {
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+    await fireEvent.press(view.getByTestId("tab-ppio"));
+
+    await fireEvent.changeText(
+      view.getByTestId("ai-base-url"),
+      "https://api.ppio.com/openai",
+    );
+    expect(view.getByTestId("ppio-base-warning").props.children).toBe(
+      "PPIO base URL must end with /v1.",
+    );
+
+    await fireEvent.changeText(
+      view.getByTestId("ai-base-url"),
+      "https://api.ppio.com/openai/v1",
+    );
+    expect(view.queryByTestId("ppio-base-warning")).toBeNull();
   });
 
   it("warns about an embedding model and disables Save until it changes", async () => {

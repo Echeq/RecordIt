@@ -16,6 +16,52 @@ export type AiProviderSetting = "openai" | "generic";
 
 const ALLOWED_PROVIDERS: readonly AiProviderSetting[] = ["openai", "generic"];
 
+/**
+ * PPIO's OpenAI-compatible base URL.
+ *
+ * The provider appends `/chat/completions`, so the full chat endpoint is
+ * `https://api.ppio.com/openai/v1/chat/completions`.
+ */
+export const PPIO_BASE_URL = "https://api.ppio.com/openai/v1";
+
+/** Old PPInfra base URL, migrated to {@link PPIO_BASE_URL} on load. */
+export const PPIO_LEGACY_BASE_URL = "https://api.ppinfra.com/v3/openai";
+
+/** One selectable chat-model preset with an optional short price label. */
+export interface ChatModelPreset {
+  /** Model id sent to the provider. */
+  readonly id: string;
+  /** Short tier name shown on the tab. */
+  readonly label: string;
+  /** Compact price note (CNY per million tokens) shown with the tier. */
+  readonly price: string;
+}
+
+/**
+ * PPIO chat-model tiers from the live catalog.
+ *
+ * Prices are CNY per million tokens (Mt), input first then output. The
+ * standard-fast tier is the recommended default because it is the best
+ * balance of translation quality and latency.
+ */
+export const PPIO_CHAT_MODEL_PRESETS: readonly ChatModelPreset[] = [
+  {
+    id: "zai-org/autoglm-phone-9b-multilingual",
+    label: "Ultra cheap",
+    price: "¥0.25/Mt in · ¥1/Mt out",
+  },
+  {
+    id: "tencent/hy4-flash",
+    label: "Cheap + fast",
+    price: "¥0.5/Mt in · ¥2/Mt out",
+  },
+  {
+    id: "zai-org/glm-5.3-flash",
+    label: "Standard fast · recommended",
+    price: "¥0.8/Mt in · ¥2.8/Mt out",
+  },
+];
+
 /** One selectable provider preset in the Settings screen. */
 export interface ProviderPreset {
   /** Pill id in the Settings screen. */
@@ -52,7 +98,7 @@ export function providerPresets(): readonly ProviderPreset[] {
     {
       id: "ppio",
       label: "PPIO",
-      baseUrl: "https://api.ppinfra.com/v3/openai",
+      baseUrl: PPIO_BASE_URL,
       chatModel: "zai-org/glm-5.3-flash",
     },
     {
@@ -350,6 +396,62 @@ function asProvider(
     : fallback;
 }
 
+/** Classifies a base URL by PPIO host so legacy PPInfra URLs can migrate. */
+function ppioHostKind(baseUrl: string): "ppio" | "ppinfra" | null {
+  const match = /^https?:\/\/([^/?#]+)/i.exec(baseUrl.trim());
+  const host = (match?.[1] ?? "").toLowerCase();
+  if (host === "api.ppinfra.com") {
+    return "ppinfra";
+  }
+  if (host === "api.ppio.com") {
+    return "ppio";
+  }
+  return null;
+}
+
+/** True for the PPIO and legacy PPInfra hosts. */
+export function isPpioBaseUrl(baseUrl: string): boolean {
+  return ppioHostKind(baseUrl) !== null;
+}
+
+/**
+ * Normalizes a PPIO base URL to the OpenAI-compatible `/v1` path.
+ *
+ * The proxy appends `/chat/completions`, which PPIO only serves under
+ * `https://api.ppio.com/openai/v1`. Legacy PPInfra URLs are migrated to the
+ * current PPIO host. Every other provider's URL is returned trimmed only.
+ */
+export function normalizePpioBaseUrl(baseUrl: string): string {
+  const trimmed = baseUrl.trim().replace(/\/+$/, "");
+  if (trimmed.length === 0) {
+    return trimmed;
+  }
+  const host = ppioHostKind(trimmed);
+  if (host === null) {
+    return trimmed;
+  }
+  if (host === "ppinfra") {
+    return PPIO_BASE_URL;
+  }
+  if (/\/v1$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^https?:\/\/api\.ppio\.com(?:\/openai)?$/i.test(trimmed)) {
+    return PPIO_BASE_URL;
+  }
+  return `${trimmed}/v1`;
+}
+
+/**
+ * True when a PPIO/PPInfra base URL would still miss `/v1` after trimming.
+ *
+ * Stored settings are normalized on load, so this normally only fires while
+ * the user is editing the URL. It drives the Settings warning.
+ */
+export function ppioBaseUrlNeedsV1(baseUrl: string): boolean {
+  return isPpioBaseUrl(baseUrl) && !/\/v1\/?$/i.test(baseUrl.trim());
+}
+
 function parseStoredSettings(raw: string): AiSettings | null {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -359,7 +461,9 @@ function parseStoredSettings(raw: string): AiSettings | null {
     const value = parsed as Record<string, unknown>;
     return {
       apiKey: asText(value.apiKey, ""),
-      baseUrl: asNonEmptyText(value.baseUrl, DEFAULT_AI_SETTINGS.baseUrl),
+      baseUrl: normalizePpioBaseUrl(
+        asNonEmptyText(value.baseUrl, DEFAULT_AI_SETTINGS.baseUrl),
+      ),
       chatModel: asNonEmptyText(value.chatModel, DEFAULT_AI_SETTINGS.chatModel),
       transcribeModel: asNonEmptyText(
         value.transcribeModel,
@@ -384,7 +488,9 @@ function parseStoredSettings(raw: string): AiSettings | null {
 function normalize(settings: AiSettings): AiSettings {
   return {
     apiKey: settings.apiKey.trim(),
-    baseUrl: settings.baseUrl.trim() || DEFAULT_AI_SETTINGS.baseUrl,
+    baseUrl: normalizePpioBaseUrl(
+      settings.baseUrl.trim() || DEFAULT_AI_SETTINGS.baseUrl,
+    ),
     chatModel: settings.chatModel.trim() || DEFAULT_AI_SETTINGS.chatModel,
     transcribeModel:
       settings.transcribeModel.trim() || DEFAULT_AI_SETTINGS.transcribeModel,
@@ -411,8 +517,8 @@ export function loadAiSettings(): AiSettings {
       if (raw !== null) {
         const parsed = parseStoredSettings(raw);
         if (parsed !== null) {
-          memory = parsed;
-          return { ...parsed };
+          memory = normalize(parsed);
+          return { ...memory };
         }
       }
     } catch {
@@ -540,7 +646,7 @@ function parseStatus(body: unknown): AiSettingsStatus {
       : null;
   return {
     configured: value.configured === true,
-    baseUrl: asText(value.baseUrl, ""),
+    baseUrl: normalizePpioBaseUrl(asText(value.baseUrl, "")),
     chatModel: asText(value.chatModel, ""),
     transcribeModel: asText(value.transcribeModel, ""),
     // An older proxy without the field means the full OpenAI provider.

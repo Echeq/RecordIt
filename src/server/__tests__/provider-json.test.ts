@@ -130,6 +130,35 @@ describe("OpenAiProvider JSON mode", () => {
     expect(result[0].text).toBe("prose");
   });
 
+  it("calls the PPIO v1 chat completions URL for the PPIO preset base", async () => {
+    const store = createCredentialStore({
+      apiKey: undefined,
+      baseUrl: DEFAULT_OPENAI_BASE_URL,
+      chatModel: DEFAULT_OPENAI_MODEL,
+      transcribeModel: DEFAULT_OPENAI_TRANSCRIBE_MODEL,
+    });
+    store.set({
+      apiKey: KEY,
+      baseUrl: "https://api.ppio.com/openai/v1",
+      chatModel: "zai-org/glm-5.3-flash",
+      provider: "generic",
+    });
+
+    let requested = "";
+    (globalThis as { fetch: unknown }).fetch = async (
+      input: string | URL | Request,
+    ): Promise<Response> => {
+      requested = String(input);
+      return okResponse(translation("hello"));
+    };
+
+    await new OpenAiProvider(store).translate(INPUT);
+
+    expect(requested).toBe(
+      "https://api.ppio.com/openai/v1/chat/completions",
+    );
+  });
+
   it("includes the provider message in a non-2xx error and redacts the key", async () => {
     (globalThis as { fetch: unknown }).fetch = async (): Promise<Response> =>
       errorResponse(401, `Invalid key ${KEY} for this project.`);

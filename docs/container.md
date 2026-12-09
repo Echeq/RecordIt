@@ -90,6 +90,21 @@ API key, optionally change the base URL and chat model, then press **Save**.
 **OpenAI API key**, **Base URL**, **Transcription model** and **Admin token**,
 independent of the chat provider.
 
+The **PPIO** pill auto-fills the OpenAI-compatible base URL
+`https://api.ppio.com/openai/v1` (the proxy appends `/chat/completions`, so the
+full endpoint is `https://api.ppio.com/openai/v1/chat/completions`) and offers
+three chat-model tiers. Prices are CNY per million tokens (Mt) from the PPIO
+pricing page (Dec 2026):
+
+| Tier | Model id | Input | Output |
+| --- | --- | --- | --- |
+| Ultra cheap | `zai-org/autoglm-phone-9b-multilingual` | ¥0.25/Mt | ¥1/Mt |
+| Cheap + fast | `tencent/hy4-flash` | ¥0.5/Mt | ¥2/Mt |
+| Standard fast (recommended) | `zai-org/glm-5.3-flash` | ¥0.8/Mt | ¥2.8/Mt |
+
+Stored `.../openai` and legacy `https://api.ppinfra.com/v3/openai` values are
+normalized to `https://api.ppio.com/openai/v1` on load.
+
 The browser posts to the proxy's `POST /v1/settings`, so no
 `-e OPENAI_API_KEY` is needed and the keys are never returned to the client.
 **Clear** deletes the chat key with `DELETE /v1/settings`.

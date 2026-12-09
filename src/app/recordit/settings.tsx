@@ -15,15 +15,19 @@ import {
   ADMIN_TOKEN_INCORRECT_MESSAGE,
   DEFAULT_AI_SETTINGS,
   DEFAULT_TRANSCRIPTION_BASE_URL,
+  PPIO_BASE_URL,
+  PPIO_CHAT_MODEL_PRESETS,
   SETTINGS_TOKEN_HINT,
   SETTINGS_TOKEN_REQUIRED_MESSAGE,
   clearAiSettings,
   clearTranscriptionApi,
   fetchSettingsStatus,
   getSettingsToken,
+  isPpioBaseUrl,
   loadAiSettings,
   loadLocalModelChoice,
   maskSecret,
+  ppioBaseUrlNeedsV1,
   providerPresets,
   saveAiSettings,
   saveLocalModelChoice,
@@ -33,6 +37,7 @@ import {
   type AiProviderSetting,
   type AiSettings,
   type AiSettingsStatus,
+  type ChatModelPreset,
   type LocalModelChoice,
 } from "@/features/recordit/ai-settings";
 import {
@@ -212,14 +217,13 @@ function saveLabel(state: SaveState): string {
 type ProviderChoice = "openai" | "deepseek" | "ppio" | "generic";
 
 const DEEPSEEK_BASE_URL = "https://api.deepseek.com";
-const PPIO_BASE_URL = "https://api.ppinfra.com/v3/openai";
 
 /** Derives the highlighted pill from the stored settings (mount-time only). */
 function providerChoiceOf(settings: AiSettings): ProviderChoice {
   if (settings.provider === "openai") {
     return "openai";
   }
-  if (settings.baseUrl === PPIO_BASE_URL) {
+  if (isPpioBaseUrl(settings.baseUrl)) {
     return "ppio";
   }
   return settings.baseUrl === DEEPSEEK_BASE_URL ? "deepseek" : "generic";
@@ -250,11 +254,19 @@ const PROVIDER_TABS = PROVIDER_PRESETS.map((preset) => ({
  * Chat-model presets shown per provider.
  *
  * Generic endpoints accept arbitrary ids, so they only offer the Custom input.
+ * PPIO exposes three tiers; the ids are the live catalog ids and the price is
+ * shown next to the tier name so the cheap/fast trade-off is visible.
  */
-const CHAT_MODEL_PRESETS: Record<ProviderChoice, readonly string[]> = {
-  openai: ["gpt-4o-mini", "gpt-4o"],
-  deepseek: ["deepseek-chat", "deepseek-reasoner"],
-  ppio: ["zai-org/glm-5.3-flash", "deepseek-ai/DeepSeek-V3.2"],
+const CHAT_MODEL_PRESETS: Record<ProviderChoice, readonly ChatModelPreset[]> = {
+  openai: [
+    { id: "gpt-4o-mini", label: "gpt-4o-mini", price: "" },
+    { id: "gpt-4o", label: "gpt-4o", price: "" },
+  ],
+  deepseek: [
+    { id: "deepseek-chat", label: "deepseek-chat", price: "" },
+    { id: "deepseek-reasoner", label: "deepseek-reasoner", price: "" },
+  ],
+  ppio: PPIO_CHAT_MODEL_PRESETS,
   generic: [],
 };
 
@@ -263,14 +275,20 @@ function chatModelTabs(
   choice: ProviderChoice,
 ): readonly { readonly key: string; readonly label: string }[] {
   return [
-    ...CHAT_MODEL_PRESETS[choice].map((model) => ({ key: model, label: model })),
+    ...CHAT_MODEL_PRESETS[choice].map((model) => ({
+      key: model.id,
+      label:
+        model.price.length > 0
+          ? `${model.label} · ${model.price}`
+          : model.label,
+    })),
     { key: "custom", label: "Custom" },
   ];
 }
 
 /** True when the model matches one of the provider's preset ids. */
 function isPresetChatModel(choice: ProviderChoice, model: string): boolean {
-  return CHAT_MODEL_PRESETS[choice].includes(model);
+  return CHAT_MODEL_PRESETS[choice].some((preset) => preset.id === model);
 }
 
 /** Embedding and rerank models cannot serve chat completions. */
@@ -341,6 +359,7 @@ interface AiFieldProps {
   readonly secure?: boolean;
   readonly keyboardType?: "default" | "url";
   readonly hint?: string;
+  readonly hintTestID?: string;
 }
 
 function AiField({
@@ -352,6 +371,7 @@ function AiField({
   secure = false,
   keyboardType = "default",
   hint,
+  hintTestID,
 }: AiFieldProps) {
   return (
     <View style={styles.field}>
@@ -369,7 +389,11 @@ function AiField({
         testID={testID}
         value={value}
       />
-      {hint !== undefined ? <Text style={styles.fieldHint}>{hint}</Text> : null}
+      {hint !== undefined ? (
+        <Text style={styles.fieldHint} testID={hintTestID}>
+          {hint}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -1274,12 +1298,27 @@ export default function RecordItSettingsScreen() {
                 value={draft.apiKey}
               />
               <AiField
+                hint={
+                  providerChoice === "ppio"
+                    ? `PPIO base URL: ${PPIO_BASE_URL} (the proxy appends /chat/completions).`
+                    : undefined
+                }
+                hintTestID="ppio-base-hint"
                 keyboardType="url"
                 label="Base URL"
                 onChangeText={(value) => updateDraft({ baseUrl: value })}
                 testID="ai-base-url"
                 value={draft.baseUrl}
               />
+              {ppioBaseUrlNeedsV1(draft.baseUrl) ? (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={styles.warning}
+                  testID="ppio-base-warning"
+                >
+                  PPIO base URL must end with /v1.
+                </Text>
+              ) : null}
               <View style={styles.field}>
                 <Text style={styles.fieldLabel}>Chat model</Text>
                 <SegmentedTabs

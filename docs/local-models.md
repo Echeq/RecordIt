@@ -86,6 +86,24 @@ Local quality and latency therefore depend on both the device and the chosen
 model. A desktop with the small model is the strongest local setup; a phone is
 better served by the base model or by Cloud AI.
 
+## PPIO chat model tiers
+
+When **Translation + Study Pack → API** uses the **PPIO** provider, the chat
+model selector offers three tiers. Prices are CNY per million tokens (Mt) from
+the PPIO pricing page (Dec 2026).
+
+| Tier | Model id | Input | Output |
+| --- | --- | --- | --- |
+| Ultra cheap | `zai-org/autoglm-phone-9b-multilingual` | ¥0.25/Mt | ¥1/Mt |
+| Cheap + fast | `tencent/hy4-flash` | ¥0.5/Mt | ¥2/Mt |
+| Standard fast (recommended) | `zai-org/glm-5.3-flash` | ¥0.8/Mt | ¥2.8/Mt |
+
+The PPIO base URL is `https://api.ppio.com/openai/v1`. The proxy appends
+`/chat/completions`, so the full endpoint is
+`https://api.ppio.com/openai/v1/chat/completions`. Stored `.../openai` and
+legacy `https://api.ppinfra.com/v3/openai` values are normalized to the v1
+base URL on load.
+
 ## Local Whisper vs API transcription model
 
 The **Voice → Transcription** group has two modes. They differ in where the
