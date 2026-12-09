@@ -637,14 +637,17 @@ describe("recordit AI settings", () => {
     expect(reloaded.loadAiSettings().apiKey).toBe("");
   });
 
-  it("masks a secret to its last four characters", () => {
+  it("masks a key with a fixed placeholder", () => {
     const ai = freshAi();
 
-    expect(ai.maskSecret("sk-1234abcd")).toBe("sk-…abcd");
-    expect(ai.maskSecret("  sk-1234abcd  ")).toBe("sk-…abcd");
+    expect(ai.maskKeyDisplay("sk-1234abcd")).toBe("sk-*****************");
+    expect(ai.maskKeyDisplay("  sk-1234abcd  ")).toBe("sk-*****************");
+    expect(ai.maskKeyDisplay("")).toBe("");
+    expect(ai.maskKeyDisplay()).toBe("");
+    expect(ai.maskKeyDisplay("abc")).toBe("sk-*****************");
+    // The alias follows the same fixed mask so no tail is exposed.
+    expect(ai.maskSecret("sk-1234abcd")).toBe("sk-*****************");
     expect(ai.maskSecret("")).toBe("");
-    expect(ai.maskSecret()).toBe("");
-    expect(ai.maskSecret("abc")).toBe("sk-…abc");
   });
 
   it("POSTs a chat credential test and returns a typed ok result", async () => {

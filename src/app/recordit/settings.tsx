@@ -22,6 +22,7 @@ import {
   ADMIN_TOKEN_INCORRECT_MESSAGE,
   DEFAULT_AI_SETTINGS,
   DEFAULT_TRANSCRIPTION_BASE_URL,
+  MASKED_KEY_DISPLAY,
   PPIO_BASE_URL,
   PPIO_CHAT_MODEL_PRESETS,
   SETTINGS_TOKEN_HINT,
@@ -33,7 +34,7 @@ import {
   isPpioBaseUrl,
   loadAiSettings,
   loadLocalModelChoice,
-  maskSecret,
+  maskKeyDisplay,
   ppioBaseUrlNeedsV1,
   providerPresets,
   saveAiSettings,
@@ -404,6 +405,99 @@ function AiField({
   );
 }
 
+interface SecretKeyFieldProps {
+  readonly label: string;
+  /** Test-id prefix for the masked row, Replace and Cancel controls. */
+  readonly testIDPrefix: string;
+  readonly inputTestID: string;
+  readonly placeholder?: string;
+  /** True when a key is configured on the proxy or stored on this device. */
+  readonly configured: boolean;
+  /** True when the user pressed Replace and the secure input is visible. */
+  readonly editing: boolean;
+  readonly value: string;
+  readonly onChangeText: (value: string) => void;
+  readonly onReplace: () => void;
+  readonly onCancel: () => void;
+}
+
+/**
+ * Key field for a saved credential.
+ *
+ * When a key is configured the field is a read-only fixed mask plus a Replace
+ * button, so the key is visible as present but never rendered. Replace swaps in
+ * the empty secure input; Cancel restores the mask. Before any key is saved the
+ * secure input is shown directly.
+ */
+function SecretKeyField({
+  label,
+  testIDPrefix,
+  inputTestID,
+  placeholder,
+  configured,
+  editing,
+  value,
+  onChangeText,
+  onReplace,
+  onCancel,
+}: SecretKeyFieldProps) {
+  if (configured && !editing) {
+    return (
+      <View style={styles.field}>
+        <Text style={styles.fieldLabel}>{label}</Text>
+        <View style={styles.keyRow}>
+          <Text style={styles.keyValue} testID={`${testIDPrefix}-masked`}>
+            {MASKED_KEY_DISPLAY}
+          </Text>
+          <Pressable
+            accessibilityLabel={`Replace ${label}`}
+            accessibilityRole="button"
+            hitSlop={layout.hitSlop}
+            onPress={onReplace}
+            style={({ pressed }) => [
+              styles.keyActionButton,
+              pressed && styles.pressed,
+            ]}
+            testID={`${testIDPrefix}-replace`}
+          >
+            <Text style={styles.keyActionLabel}>Replace</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <>
+      <AiField
+        label={label}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        secure
+        testID={inputTestID}
+        value={value}
+      />
+      {editing ? (
+        <View style={styles.keyCancelRow}>
+          <Pressable
+            accessibilityLabel={`Cancel replacing ${label}`}
+            accessibilityRole="button"
+            hitSlop={layout.hitSlop}
+            onPress={onCancel}
+            style={({ pressed }) => [
+              styles.keyActionButton,
+              pressed && styles.pressed,
+            ]}
+            testID={`${testIDPrefix}-cancel`}
+          >
+            <Text style={styles.keyActionLabel}>Cancel</Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
 interface AdvancedSectionProps {
   readonly open: boolean;
   readonly onToggle: () => void;
@@ -496,6 +590,10 @@ export default function RecordItSettingsScreen() {
   const [statusError, setStatusError] = useState<string | null>(null);
   const [chatSave, setChatSave] = useState<SaveState>({ kind: "idle" });
   const [asrSave, setAsrSave] = useState<SaveState>({ kind: "idle" });
+  // A configured key is masked until the user presses Replace; Cancel or a
+  // successful save/re-clear returns to the masked view.
+  const [editingChatKey, setEditingChatKey] = useState(false);
+  const [editingAsrKey, setEditingAsrKey] = useState(false);
   const [chatTest, setChatTest] = useState<TestState>({ kind: "idle" });
   const [asrTest, setAsrTest] = useState<TestState>({ kind: "idle" });
   const chatSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -604,6 +702,27 @@ export default function RecordItSettingsScreen() {
   const updateDraft = useCallback((patch: Partial<AiDraft>): void => {
     setDraft((previous) => ({ ...previous, ...patch }));
   }, []);
+
+  const onReplaceChatKey = useCallback((): void => {
+    // Start from a blank input so the old key can never be re-submitted.
+    updateDraft({ apiKey: "" });
+    setEditingChatKey(true);
+  }, [updateDraft]);
+
+  const onCancelChatKey = useCallback((): void => {
+    updateDraft({ apiKey: "" });
+    setEditingChatKey(false);
+  }, [updateDraft]);
+
+  const onReplaceAsrKey = useCallback((): void => {
+    updateDraft({ transcriptionApiKey: "" });
+    setEditingAsrKey(true);
+  }, [updateDraft]);
+
+  const onCancelAsrKey = useCallback((): void => {
+    updateDraft({ transcriptionApiKey: "" });
+    setEditingAsrKey(false);
+  }, [updateDraft]);
 
   const onSelectProvider = useCallback(
     (choice: string): void => {
@@ -779,6 +898,11 @@ export default function RecordItSettingsScreen() {
             ? { apiKey: "" }
             : { transcriptionApiKey: "" },
         );
+        if (source === "translation") {
+          setEditingChatKey(false);
+        } else {
+          setEditingAsrKey(false);
+        }
         setSave({ kind: "saved" });
         const timer = source === "transcription" ? asrSaveTimer : chatSaveTimer;
         const reset =
@@ -868,6 +992,7 @@ export default function RecordItSettingsScreen() {
         transcriptionApiKey: "",
         transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
       });
+      setEditingAsrKey(false);
       const refreshed = await fetchSettingsStatus();
       if (refreshed.kind === "ok") {
         // A successful clear means transcription is unconfigured, even if a
@@ -940,6 +1065,8 @@ export default function RecordItSettingsScreen() {
     const result = await clearAiSettings();
     setStoredAi(DEFAULT_AI_SETTINGS);
     setDraft(draftFromSettings(DEFAULT_AI_SETTINGS));
+    setEditingChatKey(false);
+    setEditingAsrKey(false);
     setProviderChoice(providerChoiceOf(DEFAULT_AI_SETTINGS));
     setCustomTranscribe(false);
     setCustomTranscribeModel("");
@@ -985,10 +1112,13 @@ export default function RecordItSettingsScreen() {
   const configured = proxyStatus?.configured === true;
   const transcriptionConfigured =
     proxyStatus?.transcription.configured === true;
-  const chatMaskedKey = maskSecret(storedAi.apiKey || draft.apiKey);
-  const asrMaskedKey = maskSecret(
-    storedAi.transcriptionApiKey || draft.transcriptionApiKey,
-  );
+  const chatMaskedKey = maskKeyDisplay(storedAi.apiKey);
+  const asrMaskedKey = maskKeyDisplay(storedAi.transcriptionApiKey);
+  // A saved key can live on the proxy, in local settings, or both. Either is
+  // enough to show the read-only mask instead of the empty secure input.
+  const chatKeyPresent = configured || storedAi.apiKey.trim().length > 0;
+  const asrKeyPresent =
+    transcriptionConfigured || storedAi.transcriptionApiKey.trim().length > 0;
   const chatModelWarning = looksLikeEmbeddingModel(draft.chatModel);
   const isWeb = Platform.OS === "web";
   const chatProviderLabel =
@@ -1095,19 +1225,18 @@ export default function RecordItSettingsScreen() {
                   {transcriptionStatusLabel}
                 </Text>
               </View>
-              <AiField
-                hint={
-                  transcriptionConfigured
-                    ? "Saved — enter a new key to replace"
-                    : undefined
-                }
+              <SecretKeyField
+                configured={asrKeyPresent}
+                editing={editingAsrKey}
+                inputTestID="asr-api-key"
                 label="OpenAI API key"
+                onCancel={onCancelAsrKey}
                 onChangeText={(value) =>
                   updateDraft({ transcriptionApiKey: value })
                 }
+                onReplace={onReplaceAsrKey}
                 placeholder="sk-..."
-                secure
-                testID="asr-api-key"
+                testIDPrefix="asr-key"
                 value={draft.transcriptionApiKey}
               />
               <View style={styles.field}>
@@ -1383,17 +1512,16 @@ export default function RecordItSettingsScreen() {
                   </Text>
                 ) : null}
               </View>
-              <AiField
-                hint={
-                  configured
-                    ? "Saved — enter a new key to replace"
-                    : undefined
-                }
+              <SecretKeyField
+                configured={chatKeyPresent}
+                editing={editingChatKey}
+                inputTestID="ai-api-key"
                 label="API key"
+                onCancel={onCancelChatKey}
                 onChangeText={(value) => updateDraft({ apiKey: value })}
+                onReplace={onReplaceChatKey}
                 placeholder="sk-..."
-                secure
-                testID="ai-api-key"
+                testIDPrefix="chat-key"
                 value={draft.apiKey}
               />
               <AiField
@@ -1760,6 +1888,41 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
+  },
+  keyRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.md,
+    justifyContent: "space-between",
+  },
+  keyValue: {
+    ...typography.body,
+    backgroundColor: colors.surfaceMuted,
+    borderColor: colors.separator,
+    borderRadius: radii.button,
+    borderWidth: 1,
+    color: colors.textPrimary,
+    flex: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  keyActionButton: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceMuted,
+    borderColor: colors.separator,
+    borderRadius: radii.button,
+    borderWidth: 1,
+    justifyContent: "center",
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  keyActionLabel: {
+    ...typography.caption,
+    color: colors.coral,
+    fontWeight: "600",
+  },
+  keyCancelRow: {
+    alignItems: "flex-end",
   },
   fieldHint: {
     ...typography.caption,

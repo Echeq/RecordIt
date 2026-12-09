@@ -630,7 +630,14 @@ describe("RecordIt settings screen", () => {
     await fireEvent.press(view.getByTestId("ai-save"));
 
     expect(await view.findByText("Saved ✓")).toBeTruthy();
-    expect(await view.findByText("sk-…abcd")).toBeTruthy();
+    expect(await view.findByTestId("chat-key-masked")).toBeTruthy();
+    expect(view.getByTestId("chat-key-masked").props.children).toBe(
+      "sk-*****************",
+    );
+    expect(view.queryByTestId("ai-api-key")).toBeNull();
+    expect(view.getByTestId("ai-summary-key").props.children).toBe(
+      "sk-*****************",
+    );
     expect(view.queryByText("sk-1234abcd")).toBeNull();
     expect(view.getByTestId("ai-summary-caption").props.children).toBe(
       "Saved to the proxy (memory)",
@@ -640,6 +647,125 @@ describe("RecordIt settings screen", () => {
       ([, init]) => init?.method !== "POST",
     );
     expect(getCalls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("shows fixed masked keys and reveals the secure input only via Replace", async () => {
+    saveAiSettings({
+      ...DEFAULT_AI_SETTINGS,
+      apiKey: "sk-chat-1234abcd",
+      transcriptionApiKey: "sk-trans-9876",
+    });
+    const fetchMock = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        configured: true,
+        transcription: {
+          configured: true,
+          baseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+        },
+      }),
+    }));
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+    await fireEvent.press(view.getByTestId("asr-option-api"));
+
+    // Chat card: a saved key is a fixed mask, never the secure input.
+    expect(await view.findByTestId("chat-key-masked")).toBeTruthy();
+    expect(view.getByTestId("chat-key-masked").props.children).toBe(
+      "sk-*****************",
+    );
+    expect(view.queryByTestId("ai-api-key")).toBeNull();
+    expect(view.queryByText("sk-chat-1234abcd")).toBeNull();
+
+    // Replace reveals an empty secure input; Cancel restores the mask.
+    await fireEvent.press(view.getByTestId("chat-key-replace"));
+    expect(view.getByTestId("ai-api-key")).toBeTruthy();
+    expect(view.getByTestId("ai-api-key").props.value).toBe("");
+    expect(view.getByTestId("ai-api-key").props.secureTextEntry).toBe(true);
+    expect(view.queryByTestId("chat-key-masked")).toBeNull();
+    await fireEvent.press(view.getByTestId("chat-key-cancel"));
+    expect(view.getByTestId("chat-key-masked")).toBeTruthy();
+    expect(view.queryByTestId("ai-api-key")).toBeNull();
+
+    // ASR card behaves the same way with its own test ids.
+    expect(await view.findByTestId("asr-key-masked")).toBeTruthy();
+    expect(view.getByTestId("asr-key-masked").props.children).toBe(
+      "sk-*****************",
+    );
+    expect(view.queryByTestId("asr-api-key")).toBeNull();
+    expect(view.queryByText("sk-trans-9876")).toBeNull();
+
+    await fireEvent.press(view.getByTestId("asr-key-replace"));
+    expect(view.getByTestId("asr-api-key")).toBeTruthy();
+    expect(view.getByTestId("asr-api-key").props.value).toBe("");
+    expect(view.getByTestId("asr-api-key").props.secureTextEntry).toBe(true);
+    expect(view.queryByTestId("asr-key-masked")).toBeNull();
+    await fireEvent.press(view.getByTestId("asr-key-cancel"));
+    expect(view.getByTestId("asr-key-masked")).toBeTruthy();
+    expect(view.queryByTestId("asr-api-key")).toBeNull();
+  });
+
+  it("returns to the masked view after saving a replacement key", async () => {
+    saveAiSettings({
+      ...DEFAULT_AI_SETTINGS,
+      apiKey: "sk-old-1111",
+    });
+    setSettingsToken("TEST2345");
+    const posts: Record<string, unknown>[] = [];
+    const fetchMock = jest.fn(
+      async (
+        _input: string,
+        init?: { readonly method?: string; readonly body?: string },
+      ) => {
+        if (init?.method === "POST") {
+          posts.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              configured: true,
+              baseUrl: "https://api.openai.com/v1",
+              chatModel: "gpt-4o-mini",
+              transcribeModel: "whisper-1",
+              provider: "openai",
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            configured: true,
+            baseUrl: "https://api.openai.com/v1",
+            chatModel: "gpt-4o-mini",
+            transcribeModel: "whisper-1",
+            provider: "openai",
+          }),
+        };
+      },
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+    await fireEvent.press(view.getByTestId("chat-key-replace"));
+    await fireEvent.changeText(view.getByTestId("ai-api-key"), "sk-new-2222");
+    await fireEvent.press(view.getByTestId("ai-save"));
+
+    expect(await view.findByText("Saved ✓")).toBeTruthy();
+    expect(view.getByTestId("chat-key-masked").props.children).toBe(
+      "sk-*****************",
+    );
+    expect(view.queryByTestId("ai-api-key")).toBeNull();
+    expect(view.getByTestId("ai-summary-key").props.children).toBe(
+      "sk-*****************",
+    );
+    expect(view.queryByText("sk-new-2222")).toBeNull();
+    expect(view.queryByText("sk-old-1111")).toBeNull();
+    expect(posts[0]).toMatchObject({ apiKey: "sk-new-2222" });
   });
 
   it("tests the chat connection and renders its success detail", async () => {
@@ -812,7 +938,14 @@ describe("RecordIt settings screen", () => {
     await fireEvent.press(view.getByTestId("asr-api-save"));
 
     expect(await view.findByText("Saved ✓")).toBeTruthy();
-    expect(await view.findByText("sk-…9876")).toBeTruthy();
+    expect(await view.findByTestId("asr-key-masked")).toBeTruthy();
+    expect(view.getByTestId("asr-key-masked").props.children).toBe(
+      "sk-*****************",
+    );
+    expect(view.queryByTestId("asr-api-key")).toBeNull();
+    expect(view.getByTestId("asr-summary-key").props.children).toBe(
+      "sk-*****************",
+    );
     expect(view.queryByText("sk-trans-9876")).toBeNull();
     expect(view.getByTestId("asr-summary-caption").props.children).toBe(
       "Saved to the proxy (memory)",

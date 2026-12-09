@@ -172,17 +172,34 @@ export const ADMIN_TOKEN_INCORRECT_MESSAGE =
   "Admin token incorrect — use the token from `podman logs bingyan-host`.";
 
 /**
- * Masks a secret for display: `sk-…abcd` (last four characters).
+ * Fixed masked form shown wherever a saved key is displayed.
  *
- * Empty or missing keys return an empty string, and nothing here logs or
- * returns more than the tail.
+ * The mask is intentionally constant: it reveals neither the key's length nor
+ * any of its characters, so the UI can show that a key exists without ever
+ * rendering the key itself.
+ */
+export const MASKED_KEY_DISPLAY = "sk-*****************";
+
+/**
+ * Masks a key for display with a fixed {@link MASKED_KEY_DISPLAY} placeholder.
+ *
+ * Empty or missing keys return an empty string; a present key returns the same
+ * fixed placeholder regardless of its content or length. Nothing here logs or
+ * returns any part of the key.
+ */
+export function maskKeyDisplay(key?: string): string {
+  const value = (key ?? "").trim();
+  return value.length === 0 ? "" : MASKED_KEY_DISPLAY;
+}
+
+/**
+ * Backward-compatible alias for {@link maskKeyDisplay}.
+ *
+ * Older call sites and tests still import `maskSecret`; it now follows the
+ * fixed mask so no length or tail is ever exposed.
  */
 export function maskSecret(key?: string): string {
-  const value = (key ?? "").trim();
-  if (value.length === 0) {
-    return "";
-  }
-  return `sk-…${value.slice(-4)}`;
+  return maskKeyDisplay(key);
 }
 
 /** Transcription credential summary from the proxy; never includes the key. */
