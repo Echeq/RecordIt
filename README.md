@@ -243,11 +243,23 @@ audio segments leave the device. API translation defaults the cloud-translation
 consent on when a provider is configured, and an admin token protects key
 changes.
 
-The DeepSeek and PPIO presets are **chat-only**: they are OpenAI-compatible
-endpoints without a verified audio transcription route, so with a generic
-provider (`DeepSeek` / `PPIO` / `Generic`) API transcription is refused by the
-proxy with `503 transcription_unsupported_provider` unless and until that
-provider's audio endpoint is verified. PPIO auto-fills the base URL
+The **API** card offers three transcription models:
+
+| Transcription model | What it is | Cost |
+| --- | --- | --- |
+| `whisper-1` | OpenAI's original speech-to-text model | Paid per audio minute |
+| `gpt-4o-transcribe` | OpenAI's newer, more accurate model | Paid per audio minute |
+| Custom | Any OpenAI-compatible `/audio/transcriptions` model id | Provider-dependent |
+
+Local is free and runs on the device. API transcription is paid per audio
+minute and uses the provider, base URL, key and admin token from
+**Translation + Study Pack → API**. The DeepSeek and PPIO presets are
+**chat-only**, and Generic follows the same rule: they are OpenAI-compatible
+endpoints without a verified audio transcription route, so with any of them the
+proxy refuses API transcription with `503
+transcription_unsupported_provider` unless and until that provider's audio
+endpoint is verified. PPIO's audio category offers only MiniMax Speech TTS
+(GLM audio-to-text has been retired). PPIO auto-fills the base URL
 `https://api.ppinfra.com/v3/openai` with model `zai-org/glm-5.3-flash`.
 
 ## Local model options

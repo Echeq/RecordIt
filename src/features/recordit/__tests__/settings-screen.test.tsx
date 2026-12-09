@@ -3,10 +3,12 @@ import { Platform } from "react-native";
 import { fireEvent, render } from "@testing-library/react-native";
 import SettingsScreen from "@/app/recordit/settings";
 import {
+  DEFAULT_AI_SETTINGS,
   SETTINGS_LOCKED_MESSAGE,
   SETTINGS_TOKEN_HINT,
   SETTINGS_TOKEN_REQUIRED_MESSAGE,
   clearSettingsToken,
+  saveAiSettings,
   setSettingsToken,
 } from "@/features/recordit/ai-settings";
 import { setSettings } from "@/features/recordit/settings";
@@ -85,6 +87,8 @@ describe("RecordIt settings screen", () => {
         },
       },
     });
+    // The AI store is module-level memory too: reset it between cases.
+    saveAiSettings({ ...DEFAULT_AI_SETTINGS });
     // Keep the status probe off the network: the proxy is unreachable in Jest.
     (globalThis as { fetch?: unknown }).fetch = jest.fn(
       async () => ({
@@ -149,7 +153,7 @@ describe("RecordIt settings screen", () => {
     expect(view.queryByTestId("ai-admin-token")).toBeNull();
   });
 
-  it("selecting ASR API shows the transcription model and hides the local config", async () => {
+  it("selecting ASR API shows the transcription model selector and hides the local config", async () => {
     const view = await render(<SettingsScreen />);
 
     await fireEvent.press(view.getByTestId("asr-option-api"));
@@ -158,10 +162,16 @@ describe("RecordIt settings screen", () => {
       view.getByTestId("asr-option-api").props.accessibilityState.selected,
     ).toBe(true);
     expect(view.getByTestId("asr-api-config")).toBeTruthy();
-    expect(view.getByTestId("ai-transcribe-model")).toBeTruthy();
-    expect(view.getByTestId("ai-transcribe-model").props.value).toBe(
-      "whisper-1",
-    );
+    expect(view.getByTestId("ai-transcribe-model-tabs")).toBeTruthy();
+    expect(
+      view.getByTestId("tab-whisper-1").props.accessibilityState.selected,
+    ).toBe(true);
+    expect(
+      view.getByTestId("tab-gpt-4o-transcribe").props.accessibilityState
+        .selected,
+    ).toBe(false);
+    // The free-text field is hidden until Custom is chosen.
+    expect(view.queryByTestId("ai-transcribe-model")).toBeNull();
     expect(view.queryByTestId("asr-local-config")).toBeNull();
     expect(view.queryByTestId("local-model")).toBeNull();
     // The API card for translation is still hidden while translation is local.
@@ -337,5 +347,107 @@ describe("RecordIt settings screen", () => {
     expect(postCall?.[1]?.headers).toMatchObject({
       "x-settings-token": "TEST2345",
     });
+  });
+
+  it("saves the selected gpt-4o-transcribe model", async () => {
+    saveAiSettings({
+      ...DEFAULT_AI_SETTINGS,
+      apiKey: "sk-test",
+      provider: "openai",
+    });
+    setSettingsToken("TEST2345");
+    const view = await render(<SettingsScreen />);
+
+    await fireEvent.press(view.getByTestId("asr-option-api"));
+    expect(view.getByTestId("ai-transcribe-model-tabs")).toBeTruthy();
+    expect(
+      view.getByTestId("ai-transcribe-model-help").props.children,
+    ).toBe("OpenAI · paid per audio minute.");
+
+    await fireEvent.press(view.getByTestId("tab-gpt-4o-transcribe"));
+    expect(
+      view.getByTestId("tab-gpt-4o-transcribe").props.accessibilityState
+        .selected,
+    ).toBe(true);
+    expect(
+      view.getByTestId("ai-transcribe-model-help").props.children,
+    ).toBe("OpenAI · newer and more accurate · paid per audio minute.");
+
+    // Save lives in the Translation API card; both groups share the AI draft.
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+    await fireEvent.press(view.getByTestId("ai-save"));
+    expect((await view.findByTestId("ai-feedback")).props.children).toBe(
+      "Saved",
+    );
+
+    const stored = JSON.parse(values.get("recordit-ai-settings") ?? "{}") as {
+      transcribeModel?: string;
+    };
+    expect(stored.transcribeModel).toBe("gpt-4o-transcribe");
+  });
+
+  it("reveals the Custom model input and keeps the typed value", async () => {
+    const view = await render(<SettingsScreen />);
+
+    await fireEvent.press(view.getByTestId("asr-option-api"));
+    expect(view.queryByTestId("ai-transcribe-model")).toBeNull();
+
+    await fireEvent.press(view.getByTestId("tab-custom"));
+    expect(view.getByTestId("ai-transcribe-model")).toBeTruthy();
+    await fireEvent.changeText(
+      view.getByTestId("ai-transcribe-model"),
+      "whisper-large-v3",
+    );
+    expect(view.getByTestId("ai-transcribe-model").props.value).toBe(
+      "whisper-large-v3",
+    );
+
+    // Switching to a built-in option hides the input; returning to Custom
+    // restores the typed id instead of overwriting it.
+    await fireEvent.press(view.getByTestId("tab-gpt-4o-transcribe"));
+    expect(view.queryByTestId("ai-transcribe-model")).toBeNull();
+    await fireEvent.press(view.getByTestId("tab-custom"));
+    expect(view.getByTestId("ai-transcribe-model").props.value).toBe(
+      "whisper-large-v3",
+    );
+  });
+
+  it("warns when PPIO is the configured provider", async () => {
+    saveAiSettings({
+      ...DEFAULT_AI_SETTINGS,
+      apiKey: "sk-ppio",
+      baseUrl: "https://api.ppinfra.com/v3/openai",
+      chatModel: "zai-org/glm-5.3-flash",
+      provider: "generic",
+    });
+    const view = await render(<SettingsScreen />);
+
+    await fireEvent.press(view.getByTestId("asr-option-api"));
+
+    expect(view.getByTestId("asr-provider-warning")).toBeTruthy();
+    expect(
+      view.getByText(/transcription_unsupported_provider/),
+    ).toBeTruthy();
+    expect(view.getByText(/MiniMax Speech TTS/)).toBeTruthy();
+  });
+
+  it("warns for a generic provider but not for OpenAI", async () => {
+    const openaiView = await render(<SettingsScreen />);
+    await fireEvent.press(openaiView.getByTestId("asr-option-api"));
+    expect(openaiView.queryByTestId("asr-provider-warning")).toBeNull();
+
+    saveAiSettings({
+      ...DEFAULT_AI_SETTINGS,
+      apiKey: "sk-generic",
+      baseUrl: "https://api.example.test/v1",
+      provider: "generic",
+    });
+    const genericView = await render(<SettingsScreen />);
+    await fireEvent.press(genericView.getByTestId("asr-option-api"));
+    expect(genericView.getByTestId("asr-provider-warning")).toBeTruthy();
+    expect(
+      genericView.getByText(/no audio transcription endpoint/),
+    ).toBeTruthy();
+    expect(genericView.queryByText(/MiniMax Speech TTS/)).toBeNull();
   });
 });

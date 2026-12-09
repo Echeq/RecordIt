@@ -85,3 +85,34 @@ See [container.md](container.md) for the full vendor layout and build commands.
 Local quality and latency therefore depend on both the device and the chosen
 model. A desktop with the small model is the strongest local setup; a phone is
 better served by the base model or by Cloud AI.
+
+## Local Whisper vs API transcription model
+
+The **Voice → Transcription** group has two modes. They differ in where the
+model runs, what it costs, and which model ids are available.
+
+| | Local (in-browser Whisper) | API (provider server model) |
+| --- | --- | --- |
+| Runs on | The user's device (WASM/WebGPU) | The companion proxy and the provider |
+| Cost | Free — no key, no per-minute billing | Paid per audio minute by the provider |
+| Models | `whisper-base` (Balanced) or `whisper-small` (Accurate) | `whisper-1`, `gpt-4o-transcribe`, or Custom (an OpenAI-compatible id) |
+| Audio leaves the device | No | Yes — each 5 s segment is uploaded |
+| Credentials | None | Provider key + admin token from Translation + Study Pack → API |
+
+**API transcription model options:**
+
+- `whisper-1` — OpenAI's original speech-to-text model.
+- `gpt-4o-transcribe` — OpenAI's newer, more accurate model.
+- **Custom** — any model id that an OpenAI-compatible provider exposes at
+  `/audio/transcriptions`. The selector reveals a free-text field for the id.
+
+API transcription uses the same provider, base URL, key and admin token that
+are configured under **Translation + Study Pack → API**; the ASR card has no
+credentials of its own. Only the **OpenAI** provider kind has a verified audio
+route. **PPIO**, **DeepSeek** and **Generic** have no ASR endpoint: PPIO's audio
+category offers only MiniMax Speech TTS (and GLM audio-to-text has been
+retired), while DeepSeek and Generic expose chat completions only. With any of
+those providers the proxy refuses audio with
+`503 transcription_unsupported_provider`, even when a valid key is configured.
+Keep transcription **Local**, or switch the provider to **OpenAI**, to use API
+transcription.

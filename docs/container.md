@@ -211,6 +211,20 @@ chat-only. Local ASR paired with API translation shows the ASR label
 "Local Whisper (on-device) (translation via API)" so users know the audio stays
 local while transcript text leaves the device.
 
+The **API** card offers three server transcription models, all paid per audio
+minute; Local stays free and on-device:
+
+| API transcription model | Notes |
+| --- | --- |
+| `whisper-1` | OpenAI's original speech-to-text model |
+| `gpt-4o-transcribe` | OpenAI's newer, more accurate model |
+| Custom | Any model id an OpenAI-compatible provider exposes at `/audio/transcriptions` |
+
+Only the `openai` provider kind can serve these. PPIO, DeepSeek and Generic
+have no ASR endpoint — PPIO's audio category offers only MiniMax Speech TTS
+(GLM audio-to-text is retired) — so the proxy returns `503
+transcription_unsupported_provider` for them even with a valid key.
+
 ## Local Whisper (in-browser, default)
 
 In Local mode the web build transcribes microphone PCM entirely on the device —

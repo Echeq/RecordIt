@@ -71,15 +71,14 @@ interface PipelineOption {
 const ASR_OPTIONS: readonly PipelineOption[] = [
   {
     id: "local",
-    title: "Local",
-    body: "Browser Whisper or this device's speech model. Audio never leaves the device.",
+    title: "Whisper (in-browser)",
+    body: "Free and on-device: the browser runs Whisper locally, and native builds use this device's speech model. Audio never leaves the device.",
   },
   {
     id: "api",
     title: "API",
     body: "Server transcription through the companion proxy.",
-    sublabel:
-      "Experimental — only OpenAI tested; PPIO/DeepSeek/Generic unverified",
+    sublabel: "Experimental — only OpenAI tested",
   },
 ];
 
@@ -222,6 +221,40 @@ const LOCAL_MODEL_TABS: readonly {
 const LOCAL_MODEL_NOTE =
   "Applies to the next recording. Stored on this device.";
 
+/** Server transcription models offered by the API card. */
+const TRANSCRIBE_MODELS = ["whisper-1", "gpt-4o-transcribe"] as const;
+
+type KnownTranscribeModel = (typeof TRANSCRIBE_MODELS)[number];
+
+/** Segmented-tab items for the API transcription model selector. */
+const TRANSCRIBE_MODEL_TABS: readonly {
+  readonly key: string;
+  readonly label: string;
+}[] = [
+  ...TRANSCRIBE_MODELS.map((model) => ({ key: model, label: model })),
+  { key: "custom", label: "Custom" },
+];
+
+/** One-line description of the selected transcription model. */
+const TRANSCRIBE_MODEL_HELP: Record<string, string> = {
+  "whisper-1": "OpenAI · paid per audio minute.",
+  "gpt-4o-transcribe":
+    "OpenAI · newer and more accurate · paid per audio minute.",
+  custom: "Use the audio endpoint of an OpenAI-compatible provider.",
+};
+
+/** True for a model that the selector can show without the Custom input. */
+function isKnownTranscribeModel(value: string): value is KnownTranscribeModel {
+  return (TRANSCRIBE_MODELS as readonly string[]).includes(value);
+}
+
+/** Warning shown when the shared provider cannot transcribe audio server-side. */
+const PROVIDER_ASR_WARNING =
+  "This provider has no audio transcription endpoint. API transcription returns 503 transcription_unsupported_provider; choose OpenAI or keep transcription Local.";
+
+const PPIO_ASR_WARNING =
+  " PPIO's audio category only offers MiniMax Speech TTS.";
+
 /** Two-line hint under the Admin token field. */
 const ADMIN_TOKEN_HINT = `Required to change the key. Find it in the proxy logs:\n${SETTINGS_TOKEN_HINT}`;
 
@@ -289,6 +322,17 @@ export default function RecordItSettingsScreen() {
   );
   const [localModel, setLocalModel] = useState<LocalModelChoice>(() =>
     loadLocalModelChoice(),
+  );
+  // Custom transcription is not a model id of its own: it reveals the free-text
+  // field and preserves whatever the user last typed there.
+  const [customTranscribe, setCustomTranscribe] = useState<boolean>(
+    () => !isKnownTranscribeModel(draft.transcribeModel),
+  );
+  const [customTranscribeModel, setCustomTranscribeModel] = useState<string>(
+    () =>
+      isKnownTranscribeModel(draft.transcribeModel)
+        ? ""
+        : draft.transcribeModel,
   );
   const [adminToken, setAdminToken] = useState<string>(() =>
     getSettingsToken(),
@@ -428,6 +472,34 @@ export default function RecordItSettingsScreen() {
     setLocalModel(saveLocalModelChoice(choice));
   }, []);
 
+  const onSelectTranscribeModel = useCallback(
+    (choice: string): void => {
+      if (choice === "custom") {
+        setCustomTranscribe(true);
+        // Restore the last custom model id without clobbering it with a
+        // built-in option the user picked in between.
+        if (customTranscribeModel.trim().length > 0) {
+          updateDraft({ transcribeModel: customTranscribeModel });
+        }
+        return;
+      }
+      if (!isKnownTranscribeModel(choice)) {
+        return;
+      }
+      setCustomTranscribe(false);
+      updateDraft({ transcribeModel: choice });
+    },
+    [customTranscribeModel, updateDraft],
+  );
+
+  const onChangeCustomTranscribeModel = useCallback(
+    (value: string): void => {
+      setCustomTranscribeModel(value);
+      updateDraft({ transcribeModel: value });
+    },
+    [updateDraft],
+  );
+
   const onSaveAi = useCallback(async (): Promise<void> => {
     if (aiBusy !== null) {
       return;
@@ -513,6 +585,8 @@ export default function RecordItSettingsScreen() {
     setStoredAi(DEFAULT_AI_SETTINGS);
     setDraft(draftFromSettings(DEFAULT_AI_SETTINGS));
     setProviderChoice(providerChoiceOf(DEFAULT_AI_SETTINGS));
+    setCustomTranscribe(false);
+    setCustomTranscribeModel("");
 
     const refreshed = await fetchSettingsStatus();
     setProxyStatus(refreshed.kind === "ok" ? refreshed.status : null);
@@ -618,19 +692,49 @@ export default function RecordItSettingsScreen() {
           ) : (
             <View style={styles.aiCard} testID="asr-api-config">
               <Text style={styles.note} testID="asr-api-note">
-                API transcription is experimental: only OpenAI has been
-                tested. Configure the provider, key and admin token under
-                Translation + Study Pack → API.
+                Server transcription uses the provider, key and admin token
+                from Translation + Study Pack → API.
               </Text>
-              <AiField
-                hint="Applies to the next API transcription. Stored with the AI settings."
-                label="Transcription model"
-                onChangeText={(value) =>
-                  updateDraft({ transcribeModel: value })
-                }
-                testID="ai-transcribe-model"
-                value={draft.transcribeModel}
-              />
+              {providerChoice !== "openai" ? (
+                <Text style={styles.warning} testID="asr-provider-warning">
+                  {PROVIDER_ASR_WARNING}
+                  {providerChoice === "ppio" ? PPIO_ASR_WARNING : null}
+                </Text>
+              ) : null}
+              <View style={styles.field}>
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.fieldLabel}>Transcription model</Text>
+                  <Text
+                    style={styles.optionSublabel}
+                    testID="asr-api-sublabel"
+                  >
+                    Experimental — only OpenAI tested
+                  </Text>
+                </View>
+                <SegmentedTabs
+                  accessibilityLabel="Transcription model"
+                  items={TRANSCRIBE_MODEL_TABS}
+                  onChange={onSelectTranscribeModel}
+                  style={styles.providerTabs}
+                  testID="ai-transcribe-model-tabs"
+                  value={customTranscribe ? "custom" : draft.transcribeModel}
+                />
+                <Text style={styles.fieldHint} testID="ai-transcribe-model-help">
+                  {TRANSCRIBE_MODEL_HELP[
+                    customTranscribe ? "custom" : draft.transcribeModel
+                  ] ?? TRANSCRIBE_MODEL_HELP.custom}
+                </Text>
+                {customTranscribe ? (
+                  <AiField
+                    hint="Model id the endpoint accepts for /audio/transcriptions."
+                    label="Custom model"
+                    onChangeText={onChangeCustomTranscribeModel}
+                    placeholder="e.g. whisper-large-v3"
+                    testID="ai-transcribe-model"
+                    value={customTranscribeModel}
+                  />
+                ) : null}
+              </View>
             </View>
           )}
         </View>
@@ -1005,6 +1109,10 @@ const styles = StyleSheet.create({
   note: {
     ...typography.caption,
     color: colors.textSecondary,
+  },
+  warning: {
+    ...typography.caption,
+    color: colors.danger,
   },
   caption: {
     ...typography.caption,
