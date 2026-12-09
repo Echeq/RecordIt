@@ -388,7 +388,20 @@ export function useLiveSession(
         return;
       }
 
+      // The API transcription pipeline sends audio off-device. The recorder
+      // must not arm without the matching consent, even if a caller bypassed
+      // the gate and passed a selection without it.
+      if (active.cloudTranscription === true && !consent.cloudTranscription) {
+        setError(
+          "Cloud transcription consent is required for the selected transcription pipeline.",
+        );
+        return;
+      }
+
       const scopes: ConsentScope[] = ["asr"];
+      if (consent.cloudTranscription) {
+        scopes.push("transcription_cloud");
+      }
       if (consent.cloudTranslation) {
         scopes.push("translation_cloud");
       }

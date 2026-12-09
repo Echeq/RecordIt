@@ -141,8 +141,13 @@ export interface LiveSessionDeps {
    */
   readonly releaseMic?: () => void;
   /**
-   * Whether cloud translation can actually run (cloud mode selected AND the
-   * proxy reports a configured provider). Drives the consent gate's default
+   * Whether the API ASR pipeline is selected, so the consent gate can require
+   * the cloud-transcription checkbox before audio segments leave the device.
+   */
+  readonly cloudTranscription?: boolean;
+  /**
+   * Whether cloud translation can actually run (API translation selected AND
+   * the proxy reports a configured provider). Drives the consent gate's default
    * checkbox state.
    */
   readonly cloudConfigured?: boolean;

@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 import {
   Platform,
   Pressable,
@@ -36,8 +36,9 @@ import {
   saveSettings,
   setSettings,
   subscribe,
-  type ProcessingMode,
+  type AsrPipelineMode,
   type RecordItSettings,
+  type TranslationPipelineMode,
 } from "@/features/recordit/settings";
 import {
   LargeTitle,
@@ -53,30 +54,113 @@ import {
   typography,
 } from "@/ui";
 
-interface ModeOption {
-  readonly id: ProcessingMode;
+interface PipelineOption {
+  readonly id: string;
   readonly title: string;
   readonly body: string;
-  /** Web-specific body: the browser has no on-device ML Kit. */
-  readonly webBody: string;
+  /** Optional caveat rendered under the body. */
+  readonly sublabel?: string;
 }
 
-const MODE_OPTIONS: readonly ModeOption[] = [
+/**
+ * Voice → Transcription choices.
+ *
+ * API transcription is explicitly experimental: only OpenAI has been tested;
+ * PPIO, DeepSeek and generic OpenAI-compatible providers are unverified.
+ */
+const ASR_OPTIONS: readonly PipelineOption[] = [
   {
-    id: "on_device",
-    title: "On-device (phone power)",
-    body: "Speech recognition and translation run on this phone. Best privacy.",
-    webBody:
-      "Whisper runs in your browser; the engine and model ship with this app - no CDN, no key. First use is instant.",
+    id: "local",
+    title: "Local",
+    body: "Browser Whisper or this device's speech model. Audio never leaves the device.",
   },
   {
-    id: "cloud",
-    title: "Cloud AI (API)",
-    body: "Translation and study packs use the companion AI proxy. Requires consent and network.",
-    webBody:
-      "Server transcription and translation through the proxy. Requires an API key in the AI API section.",
+    id: "api",
+    title: "API",
+    body: "Server transcription through the companion proxy.",
+    sublabel:
+      "Experimental — only OpenAI tested; PPIO/DeepSeek/Generic unverified",
   },
 ];
+
+/**
+ * Translation + Study Pack choices.
+ *
+ * On the web, ML Kit translation is native-only, so Local translation shows a
+ * note telling the user to switch to API there.
+ */
+const TRANSLATION_OPTIONS: readonly PipelineOption[] = [
+  {
+    id: "local",
+    title: "Local",
+    body: "On-device ML Kit translation and a local extractive study pack.",
+  },
+  {
+    id: "api",
+    title: "API",
+    body: "The provider's chat model translates and builds the study pack.",
+  },
+];
+
+interface PipelineCardsProps {
+  readonly testIDPrefix: string;
+  readonly options: readonly PipelineOption[];
+  readonly value: string;
+  readonly onSelect: (id: string) => void;
+}
+
+/** Two selectable pipeline cards; mirrors a native radio group. */
+function PipelineCards({
+  testIDPrefix,
+  options,
+  value,
+  onSelect,
+}: PipelineCardsProps): JSX.Element {
+  return (
+    <View accessibilityRole="radiogroup" style={styles.options}>
+      {options.map((option) => {
+        const selected = option.id === value;
+        const accessibilityLabel =
+          option.sublabel !== undefined
+            ? `${option.title}. ${option.body} ${option.sublabel}`
+            : `${option.title}. ${option.body}`;
+        return (
+          <Pressable
+            key={option.id}
+            accessibilityLabel={accessibilityLabel}
+            accessibilityRole="radio"
+            accessibilityState={{ selected, checked: selected }}
+            onPress={() => onSelect(option.id)}
+            style={({ pressed }) => [
+              styles.option,
+              selected && styles.optionSelected,
+              pressed && styles.pressed,
+            ]}
+            testID={`${testIDPrefix}-${option.id}`}
+          >
+            <View style={styles.optionText}>
+              <Text style={styles.optionLabel}>{option.title}</Text>
+              <Text style={styles.optionBody}>{option.body}</Text>
+              {option.sublabel !== undefined ? (
+                <Text
+                  style={styles.optionSublabel}
+                  testID={`${testIDPrefix}-${option.id}-sublabel`}
+                >
+                  {option.sublabel}
+                </Text>
+              ) : null}
+            </View>
+            <View style={[styles.radio, selected && styles.radioSelected]}>
+              {selected ? (
+                <Ionicons color={colors.onCoral} name="checkmark" size={15} />
+              ) : null}
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 interface AiDraft {
   readonly apiKey: string;
@@ -124,7 +208,7 @@ const PROVIDER_TABS = PROVIDER_PRESETS.map((preset) => ({
 }));
 
 const PROVIDER_NOTE =
-  "Chat models: translation and study pack. Audio transcription stays on-device (browser Whisper).";
+  "Chat models: translation and study pack. The same provider serves API transcription when it is selected above.";
 
 /** Local model selector options for the web on-device transcriber. */
 const LOCAL_MODEL_TABS: readonly {
@@ -273,15 +357,42 @@ export default function RecordItSettingsScreen() {
     }
   }, []);
 
-  const onSelect = useCallback((processingMode: ProcessingMode): void => {
-    setLocalSettings(setSettings({ processingMode }));
-    void saveSettings();
-    setSaved(true);
-    if (savedTimer.current !== null) {
-      clearTimeout(savedTimer.current);
-    }
-    savedTimer.current = setTimeout(() => setSaved(false), 1600);
-  }, []);
+  const persistSelection = useCallback(
+    (
+      patch:
+        | { readonly asrMode: AsrPipelineMode }
+        | { readonly translationMode: TranslationPipelineMode },
+    ): void => {
+      setLocalSettings(setSettings(patch));
+      void saveSettings();
+      setSaved(true);
+      if (savedTimer.current !== null) {
+        clearTimeout(savedTimer.current);
+      }
+      savedTimer.current = setTimeout(() => setSaved(false), 1600);
+    },
+    [],
+  );
+
+  const onSelectAsr = useCallback(
+    (choice: string): void => {
+      if (choice !== "local" && choice !== "api") {
+        return;
+      }
+      persistSelection({ asrMode: choice });
+    },
+    [persistSelection],
+  );
+
+  const onSelectTranslation = useCallback(
+    (choice: string): void => {
+      if (choice !== "local" && choice !== "api") {
+        return;
+      }
+      persistSelection({ translationMode: choice });
+    },
+    [persistSelection],
+  );
 
   const updateDraft = useCallback((patch: Partial<AiDraft>): void => {
     setDraft((previous) => ({ ...previous, ...patch }));
@@ -454,101 +565,107 @@ export default function RecordItSettingsScreen() {
           />
         </View>
 
-        <View accessibilityRole="radiogroup" style={styles.options}>
-          {MODE_OPTIONS.map((option) => {
-            const selected = option.id === settings.processingMode;
-            const body = Platform.OS === "web" ? option.webBody : option.body;
-            return (
-              <Pressable
-                key={option.id}
-                accessibilityLabel={`${option.title}. ${body}`}
-                accessibilityRole="radio"
-                accessibilityState={{ selected, checked: selected }}
-                onPress={() => onSelect(option.id)}
-                style={({ pressed }) => [
-                  styles.option,
-                  selected && styles.optionSelected,
-                  pressed && styles.pressed,
-                ]}
-                testID={`processing-${option.id}`}
-              >
-                <View style={styles.optionText}>
-                  <Text style={styles.optionLabel}>{option.title}</Text>
-                  <Text style={styles.optionBody}>{body}</Text>
-                </View>
-                <View
-                  style={[styles.radio, selected && styles.radioSelected]}
-                >
-                  {selected ? (
-                    <Ionicons
-                      color={colors.onCoral}
-                      name="checkmark"
-                      size={15}
+        <View style={styles.section} testID="asr-pipeline">
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Voice → Transcription</Text>
+          </View>
+          <Text style={styles.sectionSubtitle}>
+            How speech becomes text. These choices are independent.
+          </Text>
+
+          <PipelineCards
+            onSelect={onSelectAsr}
+            options={ASR_OPTIONS}
+            testIDPrefix="asr-option"
+            value={settings.asrMode}
+          />
+
+          {settings.asrMode === "local" ? (
+            <View style={styles.aiCard} testID="asr-local-config">
+              {Platform.OS === "web" ? (
+                <View style={styles.field}>
+                  <View style={styles.sectionHeader}>
+                    <Text style={styles.fieldLabel}>Local model</Text>
+                    <Pill
+                      label="On-device"
+                      size="sm"
+                      testID="local-model-pill"
+                      variant="mint"
                     />
-                  ) : null}
+                  </View>
+                  <Text style={styles.fieldHint}>
+                    Whisper model the browser downloads for on-device
+                    transcription.
+                  </Text>
+                  <SegmentedTabs
+                    accessibilityLabel="Local model"
+                    items={LOCAL_MODEL_TABS}
+                    onChange={onSelectLocalModel}
+                    style={styles.providerTabs}
+                    testID="local-model"
+                    value={localModel}
+                  />
+                  <Text style={styles.fieldHint} testID="local-model-note">
+                    {LOCAL_MODEL_NOTE}
+                  </Text>
                 </View>
-              </Pressable>
-            );
-          })}
+              ) : (
+                <Text style={styles.note}>
+                  {"On-device transcription uses this device's speech model."}
+                </Text>
+              )}
+            </View>
+          ) : (
+            <View style={styles.aiCard} testID="asr-api-config">
+              <Text style={styles.note} testID="asr-api-note">
+                API transcription is experimental: only OpenAI has been
+                tested. Configure the provider, key and admin token under
+                Translation + Study Pack → API.
+              </Text>
+              <AiField
+                hint="Applies to the next API transcription. Stored with the AI settings."
+                label="Transcription model"
+                onChangeText={(value) =>
+                  updateDraft({ transcribeModel: value })
+                }
+                testID="ai-transcribe-model"
+                value={draft.transcribeModel}
+              />
+            </View>
+          )}
         </View>
 
-        {settings.processingMode === "on_device" && Platform.OS === "web" ? (
-          <View style={styles.section} testID="local-section">
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Local model</Text>
-              <Pill
-                label="On-device"
-                size="sm"
-                testID="local-model-pill"
-                variant="mint"
-              />
-            </View>
-            <Text style={styles.sectionSubtitle}>
-              Whisper model the browser downloads for on-device transcription.
-            </Text>
-            <View style={styles.aiCard}>
-              <View style={styles.field}>
-                <Text style={styles.fieldLabel}>Local model</Text>
-                <SegmentedTabs
-                  accessibilityLabel="Local model"
-                  items={LOCAL_MODEL_TABS}
-                  onChange={onSelectLocalModel}
-                  style={styles.providerTabs}
-                  testID="local-model"
-                  value={localModel}
-                />
-                <Text style={styles.fieldHint} testID="local-model-note">
-                  {LOCAL_MODEL_NOTE}
-                </Text>
-              </View>
-            </View>
+        <View style={styles.section} testID="translation-pipeline">
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Translation + Study Pack</Text>
+            <Pill
+              label={statusLabel}
+              size="sm"
+              testID="ai-status"
+              variant={configured ? "mint" : "neutral"}
+            />
           </View>
-        ) : null}
-        {settings.processingMode === "on_device" && Platform.OS !== "web" ? (
-          <View style={styles.section} testID="local-section">
-            <Text style={styles.note}>
-              {"On-device transcription uses this device's speech model."}
-            </Text>
-          </View>
-        ) : null}
+          <Text style={styles.sectionSubtitle}>
+            How the transcript is translated and turned into a study pack.
+          </Text>
 
-        {settings.processingMode === "cloud" ? (
-          <View style={styles.section} testID="ai-section">
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>AI API</Text>
-              <Pill
-                label={statusLabel}
-                size="sm"
-                testID="ai-status"
-                variant={configured ? "mint" : "neutral"}
-              />
+          <PipelineCards
+            onSelect={onSelectTranslation}
+            options={TRANSLATION_OPTIONS}
+            testIDPrefix="translation-option"
+            value={settings.translationMode}
+          />
+
+          {settings.translationMode === "local" ? (
+            <View style={styles.localNote} testID="translation-local-note">
+              <Text style={styles.note}>
+                {Platform.OS === "web"
+                  ? "On the web, on-device translation is native-only: ML Kit is unavailable in a browser. Switch this group to API to translate on the web."
+                  : "On-device ML Kit translation and a local extractive study pack run on this device. Nothing leaves it."}
+              </Text>
             </View>
-            <Text style={styles.sectionSubtitle}>
-              Used by the companion proxy for web transcription, translation and
-              study packs.
-            </Text>
-
-            <View style={styles.aiCard}>
+          ) : (
+            <View style={styles.aiCard} testID="translation-api-config">
               <View style={styles.field}>
                 <Text style={styles.fieldLabel}>Provider</Text>
                 <SegmentedTabs
@@ -561,7 +678,7 @@ export default function RecordItSettingsScreen() {
                 />
                 {providerChoice === "openai" ? (
                   <Text style={styles.fieldHint}>
-                    Chat and audio transcription through the proxy.
+                    Chat and API transcription through the proxy.
                   </Text>
                 ) : (
                   <Text style={styles.fieldHint} testID="ai-provider-note">
@@ -594,14 +711,6 @@ export default function RecordItSettingsScreen() {
                 onChangeText={(value) => updateDraft({ chatModel: value })}
                 testID="ai-chat-model"
                 value={draft.chatModel}
-              />
-              <AiField
-                label="Transcription model"
-                onChangeText={(value) =>
-                  updateDraft({ transcribeModel: value })
-                }
-                testID="ai-transcribe-model"
-                value={draft.transcribeModel}
               />
               <AiField
                 hint={ADMIN_TOKEN_HINT}
@@ -682,8 +791,8 @@ export default function RecordItSettingsScreen() {
                 publicly.
               </Text>
             </View>
-          </View>
-        ) : null}
+          )}
+        </View>
 
         <View style={styles.status}>
           {saved ? (
@@ -695,8 +804,10 @@ export default function RecordItSettingsScreen() {
 
         <View style={styles.notes}>
           <Text style={styles.note}>
-            Speech recognition still runs on-device in this MVP. Cloud mode needs
-            EXPO_PUBLIC_API_BASE_URL and the companion proxy.
+            The two groups are independent: you can transcribe locally and
+            translate through the API, or the other way round. API transcription
+            and translation need EXPO_PUBLIC_API_BASE_URL and the companion
+            proxy.
           </Text>
           <Text style={styles.caption}>
             If recording fails, rebuild the development client after native
@@ -766,6 +877,11 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textSecondary,
   },
+  optionSublabel: {
+    ...typography.caption,
+    color: colors.textTertiary,
+    fontStyle: "italic",
+  },
   radio: {
     alignItems: "center",
     borderColor: colors.separator,
@@ -805,6 +921,11 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
     marginTop: spacing.xs,
     padding: spacing.lg,
+  },
+  localNote: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radii.md,
+    padding: spacing.md,
   },
   field: {
     gap: spacing.xs,

@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { TranscriptFeed } from "../ports";
 import {
   createPreloadEngine,
+  nativeAsrFallbackReason,
   parseAiProvider,
+  selectTranslationMode,
   selectWebAsrMode,
   webWhisperOptions,
 } from "../default-deps";
@@ -62,37 +64,48 @@ describe("webWhisperOptions", () => {
 });
 
 describe("selectWebAsrMode", () => {
-  it("maps on-device to the in-browser Whisper adapter", () => {
-    expect(selectWebAsrMode("on_device", "openai", undefined)).toBe("whisper");
-    expect(selectWebAsrMode("on_device", "generic", undefined)).toBe("whisper");
+  it("maps local ASR to the in-browser Whisper adapter", () => {
+    expect(selectWebAsrMode("local", "openai", undefined)).toBe("whisper");
+    expect(selectWebAsrMode("local", "generic", undefined)).toBe("whisper");
   });
 
-  it("maps cloud with the OpenAI provider to the web server transcription path", () => {
-    expect(selectWebAsrMode("cloud", "openai", undefined)).toBe("server");
-  });
-
-  it("keeps local Whisper for cloud mode with a generic provider", () => {
-    // Generic OpenAI-compatible endpoints (e.g. DeepSeek) have no audio
-    // endpoint, so ASR stays on-device while translation goes through the API.
-    expect(selectWebAsrMode("cloud", "generic", undefined)).toBe("whisper");
+  it("maps API ASR to the web server transcription path", () => {
+    expect(selectWebAsrMode("api", "openai", undefined)).toBe("server");
+    // API transcription is experimental for non-OpenAI providers, but the
+    // user's explicit pipeline choice still selects the proxy path.
+    expect(selectWebAsrMode("api", "generic", undefined)).toBe("server");
   });
 
   it("honours an explicit browser, server or whisper env override", () => {
-    expect(selectWebAsrMode("cloud", "openai", "browser")).toBe("browser");
-    expect(selectWebAsrMode("on_device", "openai", "server")).toBe("server");
-    expect(selectWebAsrMode("cloud", "generic", "whisper")).toBe("whisper");
-    expect(selectWebAsrMode("on_device", "generic", "  Browser ")).toBe(
+    expect(selectWebAsrMode("api", "openai", "browser")).toBe("browser");
+    expect(selectWebAsrMode("local", "openai", "server")).toBe("server");
+    expect(selectWebAsrMode("api", "generic", "whisper")).toBe("whisper");
+    expect(selectWebAsrMode("local", "generic", "  Browser ")).toBe(
       "browser",
     );
-    expect(selectWebAsrMode("cloud", "openai", "SERVER")).toBe("server");
-    expect(selectWebAsrMode("cloud", "generic", "WHISPER")).toBe("whisper");
+    expect(selectWebAsrMode("api", "openai", "SERVER")).toBe("server");
+    expect(selectWebAsrMode("api", "generic", "WHISPER")).toBe("whisper");
   });
 
   it("ignores an unknown env override and falls back to the mode", () => {
-    expect(selectWebAsrMode("on_device", "openai", "auto")).toBe("whisper");
-    expect(selectWebAsrMode("cloud", "openai", "")).toBe("server");
-    expect(selectWebAsrMode("cloud", "generic", "")).toBe("whisper");
-    expect(selectWebAsrMode("cloud", "openai", "  ")).toBe("server");
+    expect(selectWebAsrMode("local", "openai", "auto")).toBe("whisper");
+    expect(selectWebAsrMode("api", "openai", "")).toBe("server");
+    expect(selectWebAsrMode("api", "generic", "")).toBe("server");
+    expect(selectWebAsrMode("api", "openai", "  ")).toBe("server");
+  });
+});
+
+describe("selectTranslationMode", () => {
+  it("maps API to cloud and local to on-device only", () => {
+    expect(selectTranslationMode("api")).toBe("cloud");
+    expect(selectTranslationMode("local")).toBe("on_device_only");
+  });
+});
+
+describe("nativeAsrFallbackReason", () => {
+  it("explains the web-only API ASR fallback on native", () => {
+    expect(nativeAsrFallbackReason("api")).toContain("web-only");
+    expect(nativeAsrFallbackReason("local")).toBeUndefined();
   });
 });
 

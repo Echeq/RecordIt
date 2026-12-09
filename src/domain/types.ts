@@ -47,7 +47,11 @@ export interface Session {
 }
 
 /** Data categories a learner can consent to. */
-export type ConsentScope = "asr" | "translation_cloud" | "summary_cloud";
+export type ConsentScope =
+  | "asr"
+  | "transcription_cloud"
+  | "translation_cloud"
+  | "summary_cloud";
 
 /** A consent decision for one session and policy version. */
 export interface ConsentRecord {

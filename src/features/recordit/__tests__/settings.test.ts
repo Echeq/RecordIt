@@ -2,7 +2,8 @@ import { describe, expect, it, jest } from "@jest/globals";
 
 /**
  * The native module is unavailable in Jest, so every persistence call must
- * fall back to the in-memory store instead of throwing.
+ * fall back to the in-memory store instead of throwing. The stored-file
+ * migration itself is covered through the pure `parseSettings` helper.
  */
 jest.mock("expo-file-system", () => ({
   get Paths(): never {
@@ -20,41 +21,130 @@ function freshSettings(): SettingsModule {
 }
 
 describe("recordit settings", () => {
-  it("defaults to on-device processing", () => {
+  it("defaults both pipelines to local and derives on-device", () => {
     const settings = freshSettings();
 
     expect(settings.DEFAULT_SETTINGS.processingMode).toBe("on_device");
-    expect(settings.getSettings()).toEqual({ processingMode: "on_device" });
+    expect(settings.DEFAULT_SETTINGS.asrMode).toBe("local");
+    expect(settings.DEFAULT_SETTINGS.translationMode).toBe("local");
+    expect(settings.getSettings()).toEqual({
+      processingMode: "on_device",
+      asrMode: "local",
+      translationMode: "local",
+    });
   });
 
-  it("updates settings and notifies subscribers until unsubscribed", () => {
+  it("updates one pipeline at a time and derives the legacy mode", () => {
+    const settings = freshSettings();
+
+    let next = settings.setSettings({ asrMode: "api" });
+    expect(next.asrMode).toBe("api");
+    expect(next.translationMode).toBe("local");
+    // Only one API lane: the legacy aggregate stays on-device.
+    expect(next.processingMode).toBe("on_device");
+
+    next = settings.setSettings({ translationMode: "api" });
+    expect(next.asrMode).toBe("api");
+    expect(next.translationMode).toBe("api");
+    // Both lanes API-backed: the legacy aggregate reads cloud.
+    expect(next.processingMode).toBe("cloud");
+  });
+
+  it("notifies subscribers until unsubscribed", () => {
     const settings = freshSettings();
     const seen: string[] = [];
     const unsubscribe = settings.subscribe((next) => {
-      seen.push(next.processingMode);
+      seen.push(`${next.asrMode}/${next.translationMode}`);
     });
+
+    settings.setSettings({ asrMode: "api" });
+    expect(seen).toEqual(["api/local"]);
+
+    settings.setSettings({ translationMode: "api" });
+    expect(seen).toEqual(["api/local", "api/api"]);
+
+    unsubscribe();
+    settings.setSettings({ asrMode: "local", translationMode: "local" });
+
+    expect(seen).toEqual(["api/local", "api/api"]);
+  });
+
+  it("maps a legacy processingMode patch onto both pipelines", () => {
+    const settings = freshSettings();
 
     const next = settings.setSettings({ processingMode: "cloud" });
 
-    expect(next.processingMode).toBe("cloud");
-    expect(settings.getSettings().processingMode).toBe("cloud");
-    expect(seen).toEqual(["cloud"]);
+    expect(next).toEqual({
+      processingMode: "cloud",
+      asrMode: "api",
+      translationMode: "api",
+    });
 
-    unsubscribe();
-    settings.setSettings({ processingMode: "on_device" });
-
-    expect(seen).toEqual(["cloud"]);
+    const back = settings.setSettings({ processingMode: "on_device" });
+    expect(back).toEqual({
+      processingMode: "on_device",
+      asrMode: "local",
+      translationMode: "local",
+    });
   });
 
-  it("round-trips cloud mode through the in-memory fallback", async () => {
+  it("migrates a stored legacy processingMode when parsing", () => {
     const settings = freshSettings();
-    settings.setSettings({ processingMode: "cloud" });
+
+    expect(settings.parseSettings('{"processingMode":"cloud"}')).toEqual({
+      processingMode: "cloud",
+      asrMode: "api",
+      translationMode: "api",
+    });
+    expect(settings.parseSettings('{"processingMode":"on_device"}')).toEqual({
+      processingMode: "on_device",
+      asrMode: "local",
+      translationMode: "local",
+    });
+  });
+
+  it("honours explicit pipeline modes and ignores a stale legacy field", () => {
+    const settings = freshSettings();
+
+    expect(
+      settings.parseSettings(
+        '{"processingMode":"cloud","asrMode":"api","translationMode":"local"}',
+      ),
+    ).toEqual({
+      processingMode: "on_device",
+      asrMode: "api",
+      translationMode: "local",
+    });
+
+    // A partial object fills the missing lane from the legacy field.
+    expect(
+      settings.parseSettings('{"processingMode":"cloud","asrMode":"local"}'),
+    ).toEqual({
+      processingMode: "on_device",
+      asrMode: "local",
+      translationMode: "api",
+    });
+  });
+
+  it("rejects corrupt or empty JSON", () => {
+    const settings = freshSettings();
+
+    expect(settings.parseSettings("not json")).toBeNull();
+    expect(settings.parseSettings("{}")).toBeNull();
+    expect(settings.parseSettings("null")).toBeNull();
+  });
+
+  it("keeps the in-memory fallback when the file system is unavailable", async () => {
+    const settings = freshSettings();
+    settings.setSettings({ asrMode: "api", translationMode: "local" });
 
     await expect(settings.saveSettings()).resolves.toBeUndefined();
-
     const loaded = await settings.loadSettings();
 
-    expect(loaded.processingMode).toBe("cloud");
-    expect(settings.getSettings().processingMode).toBe("cloud");
+    expect(loaded).toEqual({
+      processingMode: "on_device",
+      asrMode: "api",
+      translationMode: "local",
+    });
   });
 });

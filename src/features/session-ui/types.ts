@@ -44,6 +44,11 @@ export interface ConsentSelection {
   readonly record: boolean;
   /** Transcribing the lecture speech. Required. */
   readonly transcribe: boolean;
+  /**
+   * Sending audio segments to the cloud transcription proxy. Required when the
+   * ASR pipeline is API-backed, otherwise always false.
+   */
+  readonly cloudTranscription: boolean;
   /** Sending transcript text to the cloud translation proxy. Optional. */
   readonly cloudTranslation: boolean;
   /** Sending transcript text to the cloud summary service. Optional. */

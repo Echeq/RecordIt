@@ -26,7 +26,13 @@ export interface ConsentGateProps {
    */
   webServerAsr?: boolean;
   /**
-   * Whether cloud translation is actually available (cloud mode + a
+   * Whether the API ASR pipeline is selected. When true the "Use cloud
+   * transcription" checkbox is shown and required: audio segments leave the
+   * device for the proxy/provider.
+   */
+  cloudTranscription?: boolean;
+  /**
+   * Whether cloud translation is actually available (API translation + a
    * configured proxy provider). When true the cloud-translation checkbox
    * starts checked; users still opt out by unticking it.
    */
@@ -85,10 +91,14 @@ export function ConsentGate({
   busy = false,
   initial,
   webServerAsr,
+  cloudTranscription,
   cloudConfigured,
 }: ConsentGateProps): JSX.Element {
   const [record, setRecord] = useState(initial?.record ?? false);
   const [transcribe, setTranscribe] = useState(initial?.transcribe ?? false);
+  const [transcriptionCloud, setTranscriptionCloud] = useState(
+    initial?.cloudTranscription ?? false,
+  );
   const [cloudTranslation, setCloudTranslation] = useState(
     initial?.cloudTranslation ?? (cloudConfigured ?? false),
   );
@@ -97,13 +107,21 @@ export function ConsentGate({
   );
   const [showPrivacy, setShowPrivacy] = useState(false);
 
+  const requiresCloudTranscription = cloudTranscription ?? false;
   const webAsrOverride = process.env.EXPO_PUBLIC_WEB_ASR?.trim().toLowerCase();
   const usesWebServerAsr =
     webServerAsr ?? (Platform.OS === "web" && webAsrOverride === "server");
   const usesWebWhisper =
-    Platform.OS === "web" && !usesWebServerAsr && webAsrOverride !== "browser";
+    Platform.OS === "web" &&
+    !usesWebServerAsr &&
+    !requiresCloudTranscription &&
+    webAsrOverride !== "browser";
 
-  const canAccept = record && transcribe && !busy;
+  const canAccept =
+    record &&
+    transcribe &&
+    (!requiresCloudTranscription || transcriptionCloud) &&
+    !busy;
 
   return (
     <Card style={styles.card} padding={spacing.xl}>
@@ -117,9 +135,12 @@ export function ConsentGate({
 
       <Text style={styles.body}>
         Record a Chinese or English lecture. Everyone in the room must agree to
-        be recorded. Recording and transcription stay on this device. Cloud
-        translation and cloud summary are optional and only send transcript
-        text.
+        be recorded.{" "}
+        {requiresCloudTranscription
+          ? "Audio segments are sent to the transcription proxy when you tick the required box below."
+          : "Audio and on-device transcription stay on this device."}{" "}
+        Cloud translation and cloud summary are optional and only send
+        transcript text.
       </Text>
 
       {Platform.OS === "web" ? (
@@ -140,6 +161,13 @@ export function ConsentGate({
           Audio segments are sent to the local companion proxy for
           transcription. The proxy may forward them to its configured AI
           provider.
+        </Text>
+      ) : null}
+
+      {requiresCloudTranscription ? (
+        <Text style={styles.webNote} testID="consent-cloud-transcription-note">
+          Cloud transcription is experimental — only OpenAI has been tested;
+          PPIO, DeepSeek and generic providers are unverified.
         </Text>
       ) : null}
 
@@ -182,6 +210,16 @@ export function ConsentGate({
           checked={transcribe}
           onToggle={() => setTranscribe((value) => !value)}
         />
+        {requiresCloudTranscription ? (
+          <CheckboxRow
+            testID="consent-cloud-transcription"
+            label="Use cloud transcription"
+            description="Audio segments leave this device for the companion proxy, which may forward them to its configured AI provider."
+            required
+            checked={transcriptionCloud}
+            onToggle={() => setTranscriptionCloud((value) => !value)}
+          />
+        ) : null}
         <CheckboxRow
           testID="consent-cloud-translation"
           label="Use cloud translation"
@@ -228,7 +266,15 @@ export function ConsentGate({
         disabled={!canAccept}
         testID="consent-accept"
         onPress={() =>
-          onAccept({ record, transcribe, cloudTranslation, cloudSummary })
+          onAccept({
+            record,
+            transcribe,
+            cloudTranscription: requiresCloudTranscription
+              ? transcriptionCloud
+              : false,
+            cloudTranslation,
+            cloudSummary,
+          })
         }
         fullWidth
       />

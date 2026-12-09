@@ -191,6 +191,7 @@ export default function LiveSessionScreen() {
           <ConsentGate
             onAccept={accept}
             busy={session.status === "armed" || active}
+            cloudTranscription={deps?.cloudTranscription ?? false}
             cloudConfigured={deps?.cloudConfigured ?? false}
           />
         </ScrollView>

@@ -23,7 +23,8 @@ import type { LanguagePair } from "@/features/recordit/pairs";
 import { pairSource, pairTarget } from "@/features/recordit/pairs";
 import {
   loadSettings,
-  type ProcessingMode,
+  type AsrPipelineMode,
+  type TranslationPipelineMode,
 } from "@/features/recordit/settings";
 import {
   acquireMicStream,
@@ -98,30 +99,57 @@ export function webWhisperOptions(
 }
 
 /**
- * Picks the web transcription backend.
+ * Picks the web transcription backend from the ASR pipeline choice.
  *
  * An explicit `EXPO_PUBLIC_WEB_ASR` value of `"browser"`, `"server"` or
- * `"whisper"` wins. Otherwise the user's processing mode and the configured
- * provider decide: On-device always uses the in-browser Whisper adapter
- * (Transformers.js, no API key), Cloud AI uses the proxy Whisper endpoint
- * only when the provider is OpenAI — a generic OpenAI-compatible provider
- * (e.g. DeepSeek) has no audio endpoint, so cloud mode keeps local Whisper
- * while translation still goes through the API. Kept pure so the mapping is
- * unit-testable.
+ * `"whisper"` wins. Otherwise `local` uses the in-browser Whisper adapter
+ * (Transformers.js, no API key) and `api` uses the companion proxy's
+ * `/v1/transcribe` endpoint. The API path is experimental: only OpenAI has
+ * been tested; PPIO, DeepSeek and generic OpenAI-compatible providers are
+ * unverified. The provider is kept in the signature so callers and older
+ * probes keep working, but the explicit ASR choice now decides. Kept pure so
+ * the mapping is unit-testable.
  */
 export function selectWebAsrMode(
-  mode: ProcessingMode,
-  provider: AiProviderKind,
+  asrMode: AsrPipelineMode,
+  _provider: AiProviderKind,
   envOverride: string | undefined,
 ): WebAsrMode {
   const override = envOverride?.trim().toLowerCase();
   if (override === "browser" || override === "server" || override === "whisper") {
     return override;
   }
-  if (mode === "cloud") {
-    return provider === "openai" ? "server" : "whisper";
-  }
-  return "whisper";
+  return asrMode === "api" ? "server" : "whisper";
+}
+
+/**
+ * Maps the translation pipeline choice onto the coordinator mode.
+ *
+ * `api` always asks for the cloud engine. `local` requests `on_device_only` on
+ * every platform; on web the translator then reports its degraded status
+ * because ML Kit is native-only, which the Settings copy tells the user to fix
+ * by switching Translation to API.
+ */
+export function selectTranslationMode(
+  translationMode: TranslationPipelineMode,
+): TranslationMode {
+  return translationMode === "api" ? "cloud" : "on_device_only";
+}
+
+/**
+ * Reason shown when an API ASR choice meets a native build.
+ *
+ * Cloud transcription is a web-only path (the browser records short segments
+ * and posts them to the proxy). Native builds always keep the on-device ASR
+ * engine and surface this explicit fallback instead of silently dropping to
+ * local.
+ */
+export function nativeAsrFallbackReason(
+  asrMode: AsrPipelineMode,
+): string | undefined {
+  return asrMode === "api"
+    ? "Cloud transcription is web-only; this native build falls back to on-device ASR."
+    : undefined;
 }
 
 function createTranscriptFeed(
@@ -290,12 +318,10 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     }
   }
 
-  // The provider decides whether Cloud AI may use server-side ASR: generic
-  // OpenAI-compatible endpoints (e.g. DeepSeek) only serve chat, so cloud
-  // mode keeps the local Whisper adapter while translation still uses the
-  // API. An unreachable proxy leaves the OpenAI default untouched. The whole
-  // status is hoisted: `configured` also drives the consent gate's default
-  // cloud-translation state.
+  // The proxy status is read once so the consent gate can default the
+  // cloud-translation checkbox only when the API translation pipeline really
+  // has a configured provider. An unreachable proxy leaves the defaults
+  // untouched; the ASR pipeline choice is independent of the provider kind.
   let aiProvider: AiProviderKind = "openai";
   let settingsStatus: { readonly configured: boolean } = { configured: false };
   if (isWeb) {
@@ -406,25 +432,33 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     ? ""
     : (process.env.EXPO_PUBLIC_API_BASE_URL ?? "http://localhost:8787");
 
-  // On web, On-device maps to the in-browser Whisper adapter (no API key; the
-  // model downloads once and audio never leaves the device) and Cloud AI maps
-  // to the proxy Whisper path — but only for the OpenAI provider. With a
-  // generic provider, cloud mode keeps the local Whisper for ASR while
-  // translation goes through the API. `EXPO_PUBLIC_WEB_ASR` can pin any
-  // backend explicitly.
+  // The two pipeline choices are independent. On web, local ASR uses the
+  // in-browser Whisper adapter (no API key; audio never leaves the device)
+  // and API ASR posts short segments to the companion proxy. The API path is
+  // experimental: only OpenAI has been tested. `EXPO_PUBLIC_WEB_ASR` can
+  // still pin any backend explicitly.
   const webAsrMode = selectWebAsrMode(
-    settings.processingMode,
+    settings.asrMode,
     aiProvider,
     process.env.EXPO_PUBLIC_WEB_ASR,
   );
+  const nativeFallbackReason = nativeAsrFallbackReason(settings.asrMode);
 
-  // Cloud mode can still end up on local Whisper (generic provider or an
-  // explicit env override); flag it so users know translation goes through
-  // the API while the audio never leaves the browser.
+  // Local ASR can still pair with API translation: flag that in the label so
+  // users know transcript text goes through the API while the audio does not.
   const localWhisperLabel =
-    isWeb && settings.processingMode === "cloud"
+    isWeb && settings.translationMode === "api"
       ? "Local Whisper (on-device) (translation via API)"
       : "Local Whisper (on-device)";
+
+  // Native builds have no browser MediaRecorder, so API ASR is web-only:
+  // keep the on-device engine and carry an explicit fallback reason.
+  const resolveNativeSelection = (): AsrSelection => {
+    const fallback = asrFeature.selectAsrForDevice(false);
+    return nativeFallbackReason !== undefined
+      ? { ...fallback, reason: `${fallback.reason} ${nativeFallbackReason}` }
+      : fallback;
+  };
 
   const selection: AsrSelection = isWeb
     ? webAsrMode === "whisper"
@@ -451,9 +485,9 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
           source: "cloud",
           adapter: asrFeature.createWebServerAsrAdapter({ baseUrl }),
           reason:
-            "Web records short segments and transcribes them through the companion proxy.",
+            "Web records short segments and transcribes them through the companion proxy (experimental; only OpenAI tested).",
         }
-    : asrFeature.selectAsrForDevice(false);
+    : resolveNativeSelection();
   const transcript = createTranscriptFeed(selection.adapter, selection.reason, source);
 
   let journal: string | null = null;
@@ -487,16 +521,11 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     }
   });
 
-  // A browser never has ML Kit; auto mode lets the policy fall back to the
-  // companion proxy once cloud-translation consent is granted.
-  const mode: TranslationMode =
-    isWeb
-      ? settings.processingMode === "cloud"
-        ? "cloud"
-        : "auto"
-      : settings.processingMode === "cloud"
-        ? "cloud"
-        : "on_device_only";
+  // Translation is independent of ASR: API always asks for the cloud engine;
+  // local requests on-device only on every platform. On web ML Kit is absent,
+  // so the coordinator surfaces its degraded status and Settings tells the user
+  // to switch Translation to API.
+  const mode: TranslationMode = selectTranslationMode(settings.translationMode);
   const modeRef: { current: TranslationMode } = { current: mode };
 
   const translator = translationFeature.createTranslationCoordinator({
@@ -539,9 +568,9 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
         ? localWhisperLabel
         : webAsrMode === "browser"
         ? "Browser speech"
-        : "Web server transcription (Whisper)"
+        : "Web server transcription (API, experimental)"
       : selection.supported
-        ? `${source.toUpperCase()} → ${target.toUpperCase()} on-device ASR (${selection.kind})`
+        ? `${source.toUpperCase()} → ${target.toUpperCase()} on-device ASR (${selection.kind})${nativeFallbackReason !== undefined ? " · cloud ASR is web-only" : ""}`
         : `${source.toUpperCase()} → ${target.toUpperCase()} ASR unavailable`,
     online: () => true,
     setTranslationMode(mode) {
@@ -549,8 +578,9 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     },
     preloadEngine: createPreloadEngine(transcript, isWeb),
     releaseMic: isWeb ? releaseMicStream : undefined,
+    cloudTranscription: settings.asrMode === "api",
     cloudConfigured:
-      settings.processingMode === "cloud" &&
+      settings.translationMode === "api" &&
       (isWeb ? settingsStatus.configured : true),
   };
 }

@@ -42,6 +42,47 @@ describe("ConsentGate", () => {
     expect(onAccept).toHaveBeenCalledWith({
       record: true,
       transcribe: true,
+      cloudTranscription: false,
+      cloudTranslation: false,
+      cloudSummary: false,
+    });
+  });
+
+  it("hides the cloud-transcription checkbox when API ASR is not selected", async () => {
+    const view = await render(<ConsentGate onAccept={jest.fn()} />);
+
+    expect(view.queryByTestId("consent-cloud-transcription")).toBeNull();
+    expect(view.queryByTestId("consent-cloud-transcription-note")).toBeNull();
+  });
+
+  it("requires cloud-transcription consent only when the ASR pipeline is API", async () => {
+    const onAccept = jest.fn();
+    const view = await render(
+      <ConsentGate onAccept={onAccept} cloudTranscription />,
+    );
+
+    expect(view.getByTestId("consent-cloud-transcription")).toBeTruthy();
+    expect(
+      view.getByTestId("consent-cloud-transcription-note"),
+    ).toBeTruthy();
+
+    await fireEvent.press(view.getByTestId("consent-record"));
+    await fireEvent.press(view.getByTestId("consent-transcribe"));
+    // Record + transcribe are not enough: cloud transcription is required.
+    expect(
+      view.getByTestId("consent-accept").props.accessibilityState.disabled,
+    ).toBe(true);
+
+    await fireEvent.press(view.getByTestId("consent-cloud-transcription"));
+    expect(
+      view.getByTestId("consent-accept").props.accessibilityState.disabled,
+    ).toBe(false);
+
+    await fireEvent.press(view.getByTestId("consent-accept"));
+    expect(onAccept).toHaveBeenCalledWith({
+      record: true,
+      transcribe: true,
+      cloudTranscription: true,
       cloudTranslation: false,
       cloudSummary: false,
     });
@@ -59,6 +100,7 @@ describe("ConsentGate", () => {
     expect(onAccept).toHaveBeenCalledWith({
       record: true,
       transcribe: true,
+      cloudTranscription: false,
       cloudTranslation: true,
       cloudSummary: false,
     });
@@ -80,9 +122,85 @@ describe("ConsentGate", () => {
     expect(onAccept).toHaveBeenCalledWith({
       record: true,
       transcribe: true,
+      cloudTranscription: false,
       cloudTranslation: false,
       cloudSummary: false,
     });
+  });
+});
+
+describe("useLiveSession consent scopes", () => {
+  it("grants the transcription_cloud scope when cloud transcription is selected", async () => {
+    const base = createMockLiveDeps("zh-es");
+    const grant = jest.fn(
+      async (_input: { readonly scopes: readonly string[] }) => undefined,
+    );
+    const startRecorder = jest.fn(async () => true);
+    const deps: LiveSessionDeps = {
+      ...base,
+      consent: { grant },
+      recorder: { ...base.recorder, start: startRecorder },
+      transcript: {
+        ...base.transcript,
+        start: async () => undefined,
+      },
+    };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      await result.current.actions.arm({
+        record: true,
+        transcribe: true,
+        cloudTranscription: true,
+        cloudTranslation: true,
+        cloudSummary: true,
+      });
+    });
+
+    expect(grant).toHaveBeenCalledTimes(1);
+    expect(grant).toHaveBeenCalledWith(
+      expect.objectContaining({
+        granted: true,
+        scopes: [
+          "asr",
+          "transcription_cloud",
+          "translation_cloud",
+          "summary_cloud",
+        ],
+      }),
+    );
+    expect(startRecorder).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks the start when the API ASR pipeline has no cloud-transcription consent", async () => {
+    const base = createMockLiveDeps("zh-es");
+    const grant = jest.fn(
+      async (_input: { readonly scopes: readonly string[] }) => undefined,
+    );
+    const startRecorder = jest.fn(async () => true);
+    const deps: LiveSessionDeps = {
+      ...base,
+      cloudTranscription: true,
+      consent: { grant },
+      recorder: { ...base.recorder, start: startRecorder },
+    };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      await result.current.actions.arm({
+        record: true,
+        transcribe: true,
+        cloudTranscription: false,
+        cloudTranslation: false,
+        cloudSummary: false,
+      });
+    });
+
+    expect(grant).not.toHaveBeenCalled();
+    expect(startRecorder).not.toHaveBeenCalled();
+    expect(result.current.error).toBe(
+      "Cloud transcription consent is required for the selected transcription pipeline.",
+    );
   });
 });
 

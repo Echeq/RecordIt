@@ -9,6 +9,7 @@ import {
   clearSettingsToken,
   setSettingsToken,
 } from "@/features/recordit/ai-settings";
+import { setSettings } from "@/features/recordit/settings";
 
 jest.mock("expo-router", () => ({
   router: {
@@ -56,6 +57,8 @@ describe("RecordIt settings screen", () => {
     values = createStorage();
     sessionValues = createStorage();
     clearSettingsToken();
+    // The store is module-level memory: reset both pipelines between cases.
+    setSettings({ asrMode: "local", translationMode: "local" });
     Object.defineProperty(globalThis, "localStorage", {
       configurable: true,
       writable: true,
@@ -112,10 +115,21 @@ describe("RecordIt settings screen", () => {
     }
   });
 
-  it("renders the web local model selector with both sizes", async () => {
+  it("renders both pipeline groups, defaulting to local/local", async () => {
     const view = await render(<SettingsScreen />);
 
-    expect(view.getByTestId("local-section")).toBeTruthy();
+    expect(view.getByTestId("asr-pipeline")).toBeTruthy();
+    expect(view.getByTestId("translation-pipeline")).toBeTruthy();
+
+    // Voice → Transcription starts on Local and shows the web model selector.
+    expect(
+      view.getByTestId("asr-option-local").props.accessibilityState.selected,
+    ).toBe(true);
+    expect(
+      view.getByTestId("asr-option-api").props.accessibilityState.selected,
+    ).toBe(false);
+    expect(view.getByTestId("asr-local-config")).toBeTruthy();
+    expect(view.queryByTestId("asr-api-config")).toBeNull();
     expect(view.getByTestId("local-model")).toBeTruthy();
     expect(view.getByText("Balanced (base, ~50 MB)")).toBeTruthy();
     expect(view.getByText("Accurate (small, ~250 MB)")).toBeTruthy();
@@ -123,16 +137,85 @@ describe("RecordIt settings screen", () => {
       view.getByTestId("local-model-note").props.children,
     ).toBe("Applies to the next recording. Stored on this device.");
 
-    // "base" is the default choice on a fresh device.
+    // Translation + Study Pack starts on Local: only the native-only note,
+    // never the AI API card.
     expect(
-      view.getByTestId("tab-base").props.accessibilityState.selected,
+      view.getByTestId("translation-option-local").props.accessibilityState
+        .selected,
     ).toBe(true);
-    expect(
-      view.getByTestId("tab-small").props.accessibilityState.selected,
-    ).toBe(false);
+    expect(view.getByTestId("translation-local-note")).toBeTruthy();
+    expect(view.queryByTestId("translation-api-config")).toBeNull();
+    expect(view.queryByTestId("ai-provider")).toBeNull();
+    expect(view.queryByTestId("ai-admin-token")).toBeNull();
   });
 
-  it("persists a changed choice as small and moves the selection", async () => {
+  it("selecting ASR API shows the transcription model and hides the local config", async () => {
+    const view = await render(<SettingsScreen />);
+
+    await fireEvent.press(view.getByTestId("asr-option-api"));
+
+    expect(
+      view.getByTestId("asr-option-api").props.accessibilityState.selected,
+    ).toBe(true);
+    expect(view.getByTestId("asr-api-config")).toBeTruthy();
+    expect(view.getByTestId("ai-transcribe-model")).toBeTruthy();
+    expect(view.getByTestId("ai-transcribe-model").props.value).toBe(
+      "whisper-1",
+    );
+    expect(view.queryByTestId("asr-local-config")).toBeNull();
+    expect(view.queryByTestId("local-model")).toBeNull();
+    // The API card for translation is still hidden while translation is local.
+    expect(view.queryByTestId("translation-api-config")).toBeNull();
+    expect(view.getByTestId("translation-local-note")).toBeTruthy();
+  });
+
+  it("selecting Translation API shows the AI card and hides the local note", async () => {
+    const view = await render(<SettingsScreen />);
+
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+
+    expect(view.getByTestId("translation-api-config")).toBeTruthy();
+    expect(view.getByTestId("ai-provider")).toBeTruthy();
+    expect(view.getByTestId("ai-api-key")).toBeTruthy();
+    expect(view.getByTestId("ai-base-url")).toBeTruthy();
+    expect(view.getByTestId("ai-chat-model")).toBeTruthy();
+    expect(view.getByTestId("ai-admin-token")).toBeTruthy();
+    expect(view.getByTestId("ai-save")).toBeTruthy();
+    expect(view.queryByTestId("translation-local-note")).toBeNull();
+    // Transcription is independent and stays local.
+    expect(view.getByTestId("asr-local-config")).toBeTruthy();
+  });
+
+  it("keeps local-model and admin-token drafts across combination switches", async () => {
+    const view = await render(<SettingsScreen />);
+
+    // Change the local model while ASR is local.
+    await fireEvent.press(view.getByTestId("tab-small"));
+    expect(
+      view.getByTestId("tab-small").props.accessibilityState.selected,
+    ).toBe(true);
+    expect(values.get(LOCAL_MODEL_KEY)).toBe(JSON.stringify("small"));
+
+    // Switch to API and back: the local-model choice survives.
+    await fireEvent.press(view.getByTestId("asr-option-api"));
+    expect(view.queryByTestId("local-model")).toBeNull();
+    await fireEvent.press(view.getByTestId("asr-option-local"));
+    expect(
+      view.getByTestId("tab-small").props.accessibilityState.selected,
+    ).toBe(true);
+
+    // Type an admin token in the Translation API card, then hide it.
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+    await fireEvent.changeText(view.getByTestId("ai-admin-token"), "secret");
+    await fireEvent.press(view.getByTestId("translation-option-local"));
+    expect(view.queryByTestId("ai-admin-token")).toBeNull();
+
+    // Back to API: the screen-level draft is intact.
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+    expect(view.getByTestId("ai-admin-token").props.value).toBe("secret");
+  });
+
+  it("persists a changed local-model choice and reloads it", async () => {
     const view = await render(<SettingsScreen />);
 
     await fireEvent.press(view.getByTestId("tab-small"));
@@ -152,8 +235,7 @@ describe("RecordIt settings screen", () => {
     ).toBe(true);
   });
 
-  it("shows only the active mode's section and retains AI status across switches", async () => {
-    // A configured proxy gives the status pill a non-trivial state to retain.
+  it("retains AI status across translation switches without refetching", async () => {
     const fetchMock = jest.fn(async () => ({
       ok: true,
       status: 200,
@@ -163,30 +245,16 @@ describe("RecordIt settings screen", () => {
 
     const view = await render(<SettingsScreen />);
 
-    // Default mode is on-device: the local section shows, the AI one hides.
-    expect(view.getByTestId("local-section")).toBeTruthy();
-    expect(view.queryByTestId("ai-section")).toBeNull();
-    expect(view.queryByTestId("ai-provider")).toBeNull();
-    expect(view.queryByTestId("ai-status")).toBeNull();
-
-    // Selecting Cloud swaps the sections.
-    await fireEvent.press(view.getByTestId("processing-cloud"));
-    expect(view.queryByTestId("local-section")).toBeNull();
-    expect(view.getByTestId("ai-section")).toBeTruthy();
-    expect(view.getByTestId("ai-provider")).toBeTruthy();
-
-    // The mount-time status fetch still resolved while the section was hidden.
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+    expect(view.getByTestId("translation-api-config")).toBeTruthy();
     expect(await view.findByText("Configured")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    // Back to Local: the local section returns, the AI section hides again.
-    await fireEvent.press(view.getByTestId("processing-on_device"));
-    expect(view.getByTestId("local-section")).toBeTruthy();
-    expect(view.queryByTestId("ai-section")).toBeNull();
+    await fireEvent.press(view.getByTestId("translation-option-local"));
+    expect(view.queryByTestId("translation-api-config")).toBeNull();
 
-    // Cloud once more: the status state was retained, not refetched.
-    await fireEvent.press(view.getByTestId("processing-cloud"));
-    expect(view.getByTestId("ai-section")).toBeTruthy();
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+    expect(view.getByTestId("translation-api-config")).toBeTruthy();
     expect(view.getByText("Configured")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -194,7 +262,7 @@ describe("RecordIt settings screen", () => {
   it("renders a secure Admin token field with the podman hint", async () => {
     const view = await render(<SettingsScreen />);
 
-    await fireEvent.press(view.getByTestId("processing-cloud"));
+    await fireEvent.press(view.getByTestId("translation-option-api"));
 
     const field = view.getByTestId("ai-admin-token");
     expect(field.props.placeholder).toBe("From podman logs");
@@ -211,7 +279,7 @@ describe("RecordIt settings screen", () => {
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
 
     const view = await render(<SettingsScreen />);
-    await fireEvent.press(view.getByTestId("processing-cloud"));
+    await fireEvent.press(view.getByTestId("translation-option-api"));
     await fireEvent.changeText(view.getByTestId("ai-api-key"), "sk-test");
 
     await fireEvent.press(view.getByTestId("ai-save"));
@@ -253,7 +321,7 @@ describe("RecordIt settings screen", () => {
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
 
     const view = await render(<SettingsScreen />);
-    await fireEvent.press(view.getByTestId("processing-cloud"));
+    await fireEvent.press(view.getByTestId("translation-option-api"));
     await fireEvent.changeText(view.getByTestId("ai-api-key"), "sk-test");
 
     await fireEvent.press(view.getByTestId("ai-save"));
