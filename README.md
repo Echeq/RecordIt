@@ -79,6 +79,9 @@ provider API and is the recommended path for phone demos.
 
 ## Quick start
 
+New to the project? See [Install](docs/install.md) for the container quick
+start, AI setup, phone testing and troubleshooting.
+
 ```sh
 npm install
 npm run typecheck
