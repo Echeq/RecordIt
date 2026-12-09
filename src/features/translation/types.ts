@@ -30,6 +30,12 @@ export interface TranslationOutput {
   readonly text: string;
   /** Confidence in the range 0..1. */
   readonly confidence: number;
+  /**
+   * Lane this particular result came from. Engines that mix real and stub
+   * output (the proxy can answer in stub mode) set this per response; when it
+   * is omitted the coordinator falls back to the engine's static lane.
+   */
+  readonly lane?: TranslationLane;
 }
 
 /** Common contract for every translation engine. */

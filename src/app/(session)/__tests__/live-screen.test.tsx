@@ -149,4 +149,53 @@ describe("LiveSessionScreen translation error", () => {
     expect(view.getByTestId("translation-error")).toBeTruthy();
     expect(view.getByTestId("cloud-translation-off-hint")).toBeTruthy();
   });
+
+  it("shows the stub hint when rows carry a mock lane", async () => {
+    mockRows = [
+      {
+        id: "one",
+        startMs: 0,
+        zh: "第一句",
+        translation: "[EN] 第一句",
+        translationLane: "mock",
+        status: "final",
+      },
+    ];
+
+    const view = await render(<LiveSessionScreen />);
+    await openSession(view);
+
+    expect(view.getByTestId("stub-translation-hint")).toBeTruthy();
+    expect(
+      view.getByText(
+        "Translations are running in stub mode. Add an API key in Settings → Translation + Study Pack → API.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("hides the stub hint once a cloud row appears", async () => {
+    mockRows = [
+      {
+        id: "one",
+        startMs: 0,
+        zh: "第一句",
+        translation: "[EN] 第一句",
+        translationLane: "mock",
+        status: "final",
+      },
+      {
+        id: "two",
+        startMs: 1_000,
+        zh: "第二句",
+        translation: "Second sentence.",
+        translationLane: "cloud",
+        status: "final",
+      },
+    ];
+
+    const view = await render(<LiveSessionScreen />);
+    await openSession(view);
+
+    expect(view.queryByTestId("stub-translation-hint")).toBeNull();
+  });
 });

@@ -142,7 +142,7 @@ export function stubTranslate(
   return input.segments.map((segment) => ({
     id: segment.id,
     text: prefix + segment.zh,
-    lane: "cloud" as const,
+    lane: "mock" as const,
     confidence: 1,
   }));
 }

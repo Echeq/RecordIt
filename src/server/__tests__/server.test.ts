@@ -179,7 +179,7 @@ describe("POST /v1/translate", () => {
     expect(body.translations[0]).toEqual({
       id: "seg-1",
       text: "[EN] 今天讲线性代数",
-      lane: "cloud",
+      lane: "mock",
       confidence: 1,
     });
     expect(body.translations[1].id).toBe("seg-2");

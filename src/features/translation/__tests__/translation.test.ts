@@ -2,7 +2,7 @@ import { describe, expect, it } from "@jest/globals";
 
 import { MemoryTranslationRepository } from "../../../domain/memory";
 import type { Segment } from "../../../domain/types";
-import { CloudTranslationError } from "../cloud";
+import { CloudTranslationError, createCloudEngine } from "../cloud";
 import { createMockEngine } from "../mock";
 import {
   ConfidenceTracker,
@@ -450,6 +450,47 @@ describe("mock engine", () => {
     await expect(mock.translate("a", "en")).resolves.toEqual({
       text: "[EN] a",
       confidence: 1,
+    });
+  });
+});
+
+describe("cloud engine lane", () => {
+  function fetchReturning(body: unknown): typeof fetch {
+    return (async () =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => body,
+      }) as unknown as Response) as unknown as typeof fetch;
+  }
+
+  it("passes the mock lane from a stub-mode proxy response through", async () => {
+    const engine = createCloudEngine({
+      baseUrl: "http://localhost:8787",
+      fetchImpl: fetchReturning({
+        translations: [{ id: "segment", text: "[EN] 你好", lane: "mock", confidence: 1 }],
+      }),
+    });
+
+    await expect(engine.translate("你好", "en")).resolves.toEqual({
+      text: "[EN] 你好",
+      confidence: 1,
+      lane: "mock",
+    });
+  });
+
+  it("defaults a missing lane to cloud", async () => {
+    const engine = createCloudEngine({
+      baseUrl: "http://localhost:8787",
+      fetchImpl: fetchReturning({
+        translations: [{ id: "segment", text: "Hello", confidence: 0.8 }],
+      }),
+    });
+
+    await expect(engine.translate("你好", "en")).resolves.toEqual({
+      text: "Hello",
+      confidence: 0.8,
+      lane: "cloud",
     });
   });
 });

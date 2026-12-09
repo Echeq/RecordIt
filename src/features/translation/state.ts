@@ -261,7 +261,7 @@ export function createTranslationCoordinator(
       : fallback;
 
   const persist = async (
-    engine: TranslationEngine,
+    lane: TranslationLane,
     segment: Segment,
     lang: TargetLang,
     text: string,
@@ -272,7 +272,7 @@ export function createTranslationCoordinator(
       segmentId: segment.id,
       lang,
       text,
-      lane: engine.lane as TranslationLane,
+      lane,
       confidence,
       createdAt,
     };
@@ -299,7 +299,7 @@ export function createTranslationCoordinator(
     latencyTracker.record(Math.max(0, clock() - started));
     confidenceTracker.record(output.confidence);
     const result = await persist(
-      engine,
+      output.lane ?? (engine.lane as TranslationLane),
       segment,
       lang,
       output.text,

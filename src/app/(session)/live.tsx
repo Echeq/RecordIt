@@ -84,6 +84,15 @@ export default function LiveSessionScreen() {
   // global error card and the "cloud translation off" hint only make sense
   // while no row has a translation at all. Rows keep their own error text.
   const noTranslations = session.rows.every((row) => !row.translation);
+  // The proxy answers stub output with lane "mock". Tell the user it is not a
+  // real translation until a genuine cloud row appears.
+  const hasMockTranslation = session.rows.some(
+    (row) => row.translationLane === "mock",
+  );
+  const hasCloudTranslation = session.rows.some(
+    (row) => row.translationLane === "cloud",
+  );
+  const mockTranslationHint = hasMockTranslation && !hasCloudTranslation;
 
   const accept = (selection: ConsentSelection): void => {
     setConsent(selection);
@@ -301,6 +310,12 @@ export default function LiveSessionScreen() {
             />
           ) : null}
 
+          {mockTranslationHint ? (
+            <Text style={styles.stubHint} testID="stub-translation-hint">
+              {"Translations are running in stub mode. Add an API key in Settings → Translation + Study Pack → API."}
+            </Text>
+          ) : null}
+
           <View style={styles.lane}>
             <DualLane
               rows={session.rows}
@@ -443,6 +458,10 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   cloudHint: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+  stubHint: {
     ...typography.caption,
     color: colors.textSecondary,
   },

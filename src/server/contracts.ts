@@ -67,7 +67,7 @@ export interface TranslateRequestBody {
 export interface TranslationItem {
   readonly id: string;
   readonly text: string;
-  readonly lane: "cloud";
+  readonly lane: "cloud" | "mock";
   readonly confidence: number;
 }
 

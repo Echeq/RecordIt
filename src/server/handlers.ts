@@ -90,7 +90,11 @@ function assertTranslations(
         "A provider translation entry is missing id or text.",
       );
     }
-    if (item.lane !== undefined && item.lane !== "cloud") {
+    if (
+      item.lane !== undefined &&
+      item.lane !== "cloud" &&
+      item.lane !== "mock"
+    ) {
       throw new ApiError(
         502,
         "invalid_provider_response",
@@ -106,7 +110,7 @@ function assertTranslations(
     byId.set(item.id, {
       id: item.id,
       text: item.text,
-      lane: "cloud",
+      lane: item.lane === "mock" ? "mock" : "cloud",
       confidence,
     });
   }

@@ -145,7 +145,11 @@ export function createCloudEngine(
           ? Math.min(1, Math.max(0, translation.confidence))
           : 1;
 
-      return { text: translation.text, confidence };
+      // The proxy answers `lane: "mock"` while it runs in stub mode and
+      // `lane: "cloud"` for a real provider translation.
+      const lane = translation.lane === "mock" ? "mock" : "cloud";
+
+      return { text: translation.text, confidence, lane };
     },
   };
 }
