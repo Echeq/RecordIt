@@ -5,6 +5,7 @@ import SettingsScreen from "@/app/recordit/settings";
 import {
   ADMIN_TOKEN_INCORRECT_MESSAGE,
   DEFAULT_AI_SETTINGS,
+  DEFAULT_TRANSCRIPTION_BASE_URL,
   SETTINGS_TOKEN_REQUIRED_MESSAGE,
   clearSettingsToken,
   saveAiSettings,
@@ -409,43 +410,6 @@ describe("RecordIt settings screen", () => {
     );
   });
 
-  it("warns when PPIO is the configured provider", async () => {
-    saveAiSettings({
-      ...DEFAULT_AI_SETTINGS,
-      apiKey: "sk-ppio",
-      baseUrl: "https://api.ppinfra.com/v3/openai",
-      chatModel: "zai-org/glm-5.3-flash",
-      provider: "generic",
-    });
-    const view = await render(<SettingsScreen />);
-
-    await fireEvent.press(view.getByTestId("asr-option-api"));
-
-    expect(view.getByTestId("asr-provider-warning")).toBeTruthy();
-    expect(view.getByText(/no audio transcription endpoint/)).toBeTruthy();
-    expect(view.getByText(/MiniMax Speech TTS/)).toBeTruthy();
-  });
-
-  it("warns for a generic provider but not for OpenAI", async () => {
-    const openaiView = await render(<SettingsScreen />);
-    await fireEvent.press(openaiView.getByTestId("asr-option-api"));
-    expect(openaiView.queryByTestId("asr-provider-warning")).toBeNull();
-
-    saveAiSettings({
-      ...DEFAULT_AI_SETTINGS,
-      apiKey: "sk-generic",
-      baseUrl: "https://api.example.test/v1",
-      provider: "generic",
-    });
-    const genericView = await render(<SettingsScreen />);
-    await fireEvent.press(genericView.getByTestId("asr-option-api"));
-    expect(genericView.getByTestId("asr-provider-warning")).toBeTruthy();
-    expect(
-      genericView.getByText(/no audio transcription endpoint/),
-    ).toBeTruthy();
-    expect(genericView.queryByText(/MiniMax Speech TTS/)).toBeNull();
-  });
-
   it("shows Saved ✓, re-fetches status and masks the key after a chat save", async () => {
     setSettingsToken("TEST2345");
     let saved = false;
@@ -682,5 +646,113 @@ describe("RecordIt settings screen", () => {
     expect(view.getByTestId("asr-summary-caption").props.children).toBe(
       "Saved to the proxy (memory)",
     );
+  });
+
+  it("clears only the transcription key, preserves the full chat settings and updates the status", async () => {
+    saveAiSettings({
+      apiKey: "sk-chat-1234",
+      baseUrl: "https://api.example.test/v1",
+      chatModel: "chat-model-x",
+      transcribeModel: "whisper-1",
+      transcriptionApiKey: "sk-trans-5678",
+      transcriptionBaseUrl: "https://asr.example.test/v1",
+      provider: "generic",
+      remember: true,
+    });
+    setSettingsToken("TEST2345");
+    let cleared = false;
+    let posted: Record<string, unknown> | null = null;
+    const fetchMock = jest.fn(
+      async (
+        _input: string,
+        init?: { readonly method?: string; readonly body?: string },
+      ) => {
+        if (init?.method === "POST") {
+          cleared = true;
+          posted = JSON.parse(init.body ?? "{}") as Record<string, unknown>;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              configured: true,
+              baseUrl: "https://api.example.test/v1",
+              chatModel: "chat-model-x",
+              transcribeModel: "whisper-1",
+              provider: "generic",
+              transcription: {
+                configured: false,
+                baseUrl: "https://api.openai.com/v1",
+              },
+            }),
+          };
+        }
+        const status = cleared
+          ? {
+              configured: true,
+              baseUrl: "https://api.example.test/v1",
+              chatModel: "chat-model-x",
+              transcribeModel: "whisper-1",
+              provider: "generic",
+              transcription: {
+                configured: false,
+                baseUrl: "https://api.openai.com/v1",
+              },
+            }
+          : {
+              configured: true,
+              baseUrl: "https://api.example.test/v1",
+              chatModel: "chat-model-x",
+              transcribeModel: "whisper-1",
+              provider: "generic",
+              transcription: {
+                configured: true,
+                baseUrl: "https://asr.example.test/v1",
+              },
+            };
+        return { ok: true, status: 200, json: async () => status };
+      },
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("asr-option-api"));
+    expect(view.getByTestId("asr-api-clear")).toBeTruthy();
+    expect(
+      await view.findByText("Transcription API: Configured"),
+    ).toBeTruthy();
+
+    await fireEvent.press(view.getByTestId("asr-api-clear"));
+
+    expect(await view.findByText("Cleared")).toBeTruthy();
+    expect(
+      await view.findByText("Transcription API: Not configured"),
+    ).toBeTruthy();
+    expect(posted).toEqual({
+      apiKey: "sk-chat-1234",
+      baseUrl: "https://api.example.test/v1",
+      chatModel: "chat-model-x",
+      transcribeModel: "whisper-1",
+      transcriptionApiKey: "",
+      transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+      provider: "generic",
+    });
+    // The ASR draft fields reset to the cleared/default values.
+    expect(view.getByTestId("asr-api-key").props.value).toBe("");
+    expect(view.getByTestId("asr-api-base-url").props.value).toBe(
+      DEFAULT_TRANSCRIPTION_BASE_URL,
+    );
+
+    // Chat fields are untouched, locally and in the posted payload.
+    const stored = JSON.parse(
+      values.get("recordit-ai-settings") ?? "{}",
+    ) as Record<string, unknown>;
+    expect(stored).toMatchObject({
+      apiKey: "sk-chat-1234",
+      baseUrl: "https://api.example.test/v1",
+      chatModel: "chat-model-x",
+      provider: "generic",
+      transcriptionApiKey: "",
+      transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+    });
   });
 });

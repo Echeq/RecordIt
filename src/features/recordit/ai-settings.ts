@@ -193,6 +193,13 @@ export type AiSettingsClearResult =
   | { readonly kind: "locked"; readonly error: string }
   | { readonly kind: "failed"; readonly error: string };
 
+/** Result of clearing only the transcription credentials. */
+export type AiTranscriptionClearResult =
+  | { readonly kind: "cleared"; readonly status: AiSettingsStatus }
+  | { readonly kind: "skipped"; readonly reason: "no_token" }
+  | { readonly kind: "locked"; readonly error: string }
+  | { readonly kind: "failed"; readonly error: string };
+
 interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -698,6 +705,66 @@ export async function testAiConnection(
     };
   } catch (error) {
     return { kind: "error", message: errorMessage(error) };
+  }
+}
+
+/**
+ * Clears only the transcription credentials on the proxy.
+ *
+ * `POST /v1/settings` replaces the whole runtime credential set and requires a
+ * chat `apiKey`, so the full current settings are sent with an empty
+ * `transcriptionApiKey` and the default transcription base URL. The chat
+ * provider and key are carried through unchanged. On success the stored copy
+ * also drops the transcription key.
+ */
+export async function clearTranscriptionApi(
+  existing: AiSettings,
+): Promise<AiTranscriptionClearResult> {
+  const token = getSettingsToken();
+  if (token.length === 0) {
+    // Do not fire a POST the proxy will reject; the UI asks for the token.
+    return { kind: "skipped", reason: "no_token" };
+  }
+  const doFetch = resolveFetch();
+  if (doFetch === null) {
+    return { kind: "failed", error: "Network requests are not available." };
+  }
+
+  const body = {
+    apiKey: existing.apiKey,
+    baseUrl: existing.baseUrl,
+    chatModel: existing.chatModel,
+    transcribeModel: existing.transcribeModel,
+    transcriptionApiKey: "",
+    transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+    provider: existing.provider,
+  };
+
+  try {
+    const response = await doFetch(settingsEndpoint(), {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-settings-token": token,
+      },
+      body: JSON.stringify(body),
+    });
+    if (response.status === 401) {
+      return { kind: "locked", error: await httpError(response) };
+    }
+    if (!response.ok) {
+      return { kind: "failed", error: await httpError(response) };
+    }
+    const status = parseStatus(await response.json());
+    const stored = loadAiSettings();
+    saveAiSettings({
+      ...stored,
+      transcriptionApiKey: "",
+      transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+    });
+    return { kind: "cleared", status };
+  } catch (error) {
+    return { kind: "failed", error: errorMessage(error) };
   }
 }
 

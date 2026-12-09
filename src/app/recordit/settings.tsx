@@ -14,9 +14,11 @@ import {
 import {
   ADMIN_TOKEN_INCORRECT_MESSAGE,
   DEFAULT_AI_SETTINGS,
+  DEFAULT_TRANSCRIPTION_BASE_URL,
   SETTINGS_TOKEN_HINT,
   SETTINGS_TOKEN_REQUIRED_MESSAGE,
   clearAiSettings,
+  clearTranscriptionApi,
   fetchSettingsStatus,
   getSettingsToken,
   loadAiSettings,
@@ -282,13 +284,6 @@ const TRANSCRIBE_MODEL_HELP: Record<string, string> = {
 function isKnownTranscribeModel(value: string): value is KnownTranscribeModel {
   return (TRANSCRIBE_MODELS as readonly string[]).includes(value);
 }
-
-/** Warning shown when the chat provider cannot transcribe audio server-side. */
-const PROVIDER_ASR_WARNING =
-  "This provider has no audio transcription endpoint. Set a separate OpenAI key below for API transcription, or keep transcription Local.";
-
-const PPIO_ASR_WARNING =
-  " PPIO's audio category only offers MiniMax Speech TTS.";
 
 /** Two-line hint under the Admin token field. */
 const ADMIN_TOKEN_HINT = `Required to change the key. Find it in the proxy logs:\n${SETTINGS_TOKEN_HINT}`;
@@ -666,6 +661,99 @@ export default function RecordItSettingsScreen() {
     ],
   );
 
+  const onClearTranscription = useCallback(async (): Promise<void> => {
+    if (asrSave.kind === "saving" || aiBusy !== null) {
+      return;
+    }
+    const token = adminToken.trim() || getSettingsToken();
+    if (token.length === 0) {
+      setAsrSave({
+        kind: "failed",
+        message: SETTINGS_TOKEN_REQUIRED_MESSAGE,
+      });
+      return;
+    }
+    setSettingsToken(token);
+
+    setAsrSave({ kind: "saving" });
+    setAiError(null);
+    setAiFeedback(null);
+    setAsrTest({ kind: "idle" });
+
+    // POST /v1/settings requires the chat key and replaces every field, so
+    // send the stored chat credentials untouched and only blank transcription.
+    const current: AiSettings = {
+      apiKey: draft.apiKey.trim() || storedAi.apiKey,
+      baseUrl: storedAi.baseUrl,
+      chatModel: storedAi.chatModel,
+      transcribeModel: storedAi.transcribeModel,
+      transcriptionApiKey: storedAi.transcriptionApiKey,
+      transcriptionBaseUrl: storedAi.transcriptionBaseUrl,
+      provider: storedAi.provider,
+      remember: storedAi.remember,
+    };
+    const result = await clearTranscriptionApi(current);
+
+    if (result.kind === "cleared") {
+      setStoredAi({
+        ...current,
+        transcriptionApiKey: "",
+        transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+      });
+      updateDraft({
+        transcriptionApiKey: "",
+        transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+      });
+      const refreshed = await fetchSettingsStatus();
+      if (refreshed.kind === "ok") {
+        // A successful clear means transcription is unconfigured, even if a
+        // cached status response still said otherwise.
+        setProxyStatus({
+          ...refreshed.status,
+          transcription: {
+            ...refreshed.status.transcription,
+            configured: false,
+            baseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+          },
+        });
+        setStatusError(null);
+      } else {
+        setStatusError(refreshed.error);
+      }
+      setAsrSave({ kind: "idle" });
+      showFeedback("Cleared");
+      return;
+    }
+    if (result.kind === "locked") {
+      setAsrSave({
+        kind: "failed",
+        message: lockedFeedback(result.error),
+      });
+    } else if (result.kind === "skipped") {
+      setAsrSave({
+        kind: "failed",
+        message: SETTINGS_TOKEN_REQUIRED_MESSAGE,
+      });
+    } else {
+      setAsrSave({ kind: "failed", message: `Clear failed: ${result.error}` });
+    }
+  }, [
+    adminToken,
+    aiBusy,
+    asrSave.kind,
+    draft.apiKey,
+    showFeedback,
+    storedAi.apiKey,
+    storedAi.baseUrl,
+    storedAi.chatModel,
+    storedAi.provider,
+    storedAi.remember,
+    storedAi.transcribeModel,
+    storedAi.transcriptionApiKey,
+    storedAi.transcriptionBaseUrl,
+    updateDraft,
+  ]);
+
   const onClearAi = useCallback(async (): Promise<void> => {
     if (aiBusy !== null) {
       return;
@@ -837,12 +925,6 @@ export default function RecordItSettingsScreen() {
                   {transcriptionStatusLabel}
                 </Text>
               </View>
-              {providerChoice !== "openai" ? (
-                <Text style={styles.warning} testID="asr-provider-warning">
-                  {PROVIDER_ASR_WARNING}
-                  {providerChoice === "ppio" ? PPIO_ASR_WARNING : null}
-                </Text>
-              ) : null}
               <AiField
                 hint={
                   transcriptionConfigured
@@ -910,17 +992,29 @@ export default function RecordItSettingsScreen() {
                 testID="asr-admin-token"
                 value={adminToken}
               />
-              <PrimaryButton
-                disabled={asrSave.kind === "saving"}
-                fullWidth
-                label={saveLabel(asrSave)}
-                onPress={() => void onSaveAi("transcription")}
-                testID="asr-api-save"
-                textStyle={
-                  asrSave.kind === "saved" ? styles.savedLabel : undefined
-                }
-                variant={asrSave.kind === "saved" ? "secondary" : "primary"}
-              />
+              <View style={styles.actions}>
+                <PrimaryButton
+                  disabled={asrSave.kind === "saving"}
+                  fullWidth
+                  label={saveLabel(asrSave)}
+                  onPress={() => void onSaveAi("transcription")}
+                  style={styles.action}
+                  testID="asr-api-save"
+                  textStyle={
+                    asrSave.kind === "saved" ? styles.savedLabel : undefined
+                  }
+                  variant={asrSave.kind === "saved" ? "secondary" : "primary"}
+                />
+                <PrimaryButton
+                  disabled={asrSave.kind === "saving"}
+                  fullWidth
+                  label="Clear"
+                  onPress={() => void onClearTranscription()}
+                  style={styles.action}
+                  testID="asr-api-clear"
+                  variant="secondary"
+                />
+              </View>
               <PrimaryButton
                 disabled={
                   asrTest.kind === "testing" || asrSave.kind === "saving"
@@ -1476,10 +1570,6 @@ const styles = StyleSheet.create({
   note: {
     ...typography.caption,
     color: colors.textSecondary,
-  },
-  warning: {
-    ...typography.caption,
-    color: colors.danger,
   },
   caption: {
     ...typography.caption,

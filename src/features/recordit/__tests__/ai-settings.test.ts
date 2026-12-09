@@ -9,6 +9,7 @@ interface StorageLike {
 type AiModule = typeof import("@/features/recordit/ai-settings");
 
 const STORAGE_KEY = "recordit-ai-settings";
+const DEFAULT_TRANSCRIPTION_BASE_URL = "https://api.openai.com/v1";
 
 function createStorage(seed?: string): StorageLike {
   const values = new Map<string, string>();
@@ -661,6 +662,104 @@ describe("recordit AI settings", () => {
       kind: "error",
       message: "The model `whisper-1` does not exist.",
     });
+  });
+
+  it("clears only the transcription credentials while keeping the chat fields", async () => {
+    const storage = createStorage(
+      JSON.stringify({
+        apiKey: "sk-chat",
+        baseUrl: "https://api.example.test/v1",
+        chatModel: "chat-model-x",
+        transcribeModel: "whisper-1",
+        transcriptionApiKey: "sk-transcribe",
+        transcriptionBaseUrl: "https://asr.example.test/v1",
+        provider: "generic",
+        remember: true,
+      }),
+    );
+    installStorage(storage);
+    process.env.EXPO_PUBLIC_API_BASE_URL = "https://proxy.test/";
+    const fetchMock = jest.fn(
+      async (_input: string, _init?: FetchCallInit) =>
+        jsonResponse({
+          configured: true,
+          baseUrl: "https://api.example.test/v1",
+          chatModel: "chat-model-x",
+          transcribeModel: "whisper-1",
+          provider: "generic",
+          transcription: {
+            configured: false,
+            baseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+          },
+          source: "runtime",
+        }),
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+    const ai = freshAi();
+    ai.setSettingsToken("TEST2345");
+
+    const result = await ai.clearTranscriptionApi(ai.loadAiSettings());
+
+    expect(result.kind).toBe("cleared");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://proxy.test/v1/settings");
+    expect(init?.method).toBe("POST");
+    expect(init?.headers).toEqual({
+      "content-type": "application/json",
+      "x-settings-token": "TEST2345",
+    });
+    expect(JSON.parse(init?.body ?? "{}")).toEqual({
+      apiKey: "sk-chat",
+      baseUrl: "https://api.example.test/v1",
+      chatModel: "chat-model-x",
+      transcribeModel: "whisper-1",
+      transcriptionApiKey: "",
+      transcriptionBaseUrl: "https://api.openai.com/v1",
+      provider: "generic",
+    });
+
+    const stored = JSON.parse(storage.getItem(STORAGE_KEY) ?? "{}");
+    expect(stored).toEqual({
+      apiKey: "sk-chat",
+      baseUrl: "https://api.example.test/v1",
+      chatModel: "chat-model-x",
+      transcribeModel: "whisper-1",
+      transcriptionApiKey: "",
+      transcriptionBaseUrl: "https://api.openai.com/v1",
+      provider: "generic",
+      remember: true,
+    });
+  });
+
+  it("maps a 401 from the transcription clear to locked", async () => {
+    installStorage(
+      createStorage(
+        JSON.stringify({
+          apiKey: "sk-chat",
+          baseUrl: "https://api.openai.com/v1",
+          chatModel: "gpt-4o-mini",
+          transcribeModel: "whisper-1",
+          transcriptionApiKey: "sk-transcribe",
+          transcriptionBaseUrl: "https://api.openai.com/v1",
+          provider: "openai",
+          remember: true,
+        }),
+      ),
+    );
+    const fetchMock = jest.fn(
+      async (_input: string, _init?: FetchCallInit) =>
+        jsonResponse({ error: { message: "Settings are locked." } }, 401),
+    );
+    (globalThis as { fetch?: unknown }).fetch = fetchMock;
+    const ai = freshAi();
+    ai.setSettingsToken("TEST2345");
+
+    const result = await ai.clearTranscriptionApi(ai.loadAiSettings());
+
+    expect(result).toEqual({ kind: "locked", error: "Settings are locked." });
+    // A rejected clear leaves the stored transcription key untouched.
+    expect(ai.loadAiSettings().transcriptionApiKey).toBe("sk-transcribe");
   });
 
   it("returns locked without a request when no admin token is set", async () => {
