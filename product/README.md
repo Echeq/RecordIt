@@ -67,14 +67,21 @@ The flow is:
 6. **Saved / study pack** shows the latest pack. Today that pack comes from demo
    replay only; live-session generation is pending.
 
-Two processing modes are selectable in Settings:
+RecordIt → Settings has **two independent pipeline groups**, and any combination
+is allowed:
 
-- **Local (on-device):** in-browser Whisper; the engine and models ship with the
-  app origin. Audio never leaves the device. Compute runs on the user's hardware.
-- **Cloud AI:** translation and study packs go through the companion proxy to an
-  OpenAI-compatible provider. With the OpenAI provider, audio can also be
-  transcribed server-side; for DeepSeek, PPIO and Generic providers audio
-  transcription stays local because those endpoints are chat-only.
+- **Voice → Transcription** — **Local** uses in-browser Whisper (the engine and
+  models ship with the app origin; audio never leaves the device) or the
+  platform engine on native. **API** sends short segments to the proxy's
+  `/v1/transcribe`; it is experimental and **only OpenAI has been tested**.
+- **Translation + Study Pack** — **Local** uses ML Kit on native plus the local
+  extractive pack; on the web translation is native-only, so switch this group
+  to API. **API** calls an OpenAI-compatible chat provider
+  (OpenAI/DeepSeek/PPIO/Generic) through the proxy.
+
+Consent gates each cloud path: API transcription requires **Use cloud
+transcription**, API translation defaults the cloud-translation consent on when
+a provider is configured, and the admin token protects key mutations.
 
 Provider presets are **OpenAI**, **DeepSeek**, **PPIO**
 (`zai-org/glm-5.3-flash`) and **Generic (custom base URL)**. Keys are set at
@@ -131,9 +138,9 @@ browser's `localStorage`).
 | Stage | Where it runs | Behavior | Fallback |
 | --- | --- | --- | --- |
 | Audio capture | User's device | Web: `getUserMedia` + `MediaRecorder`, PCM through an `AudioContext` forced to 16 kHz. Native: `expo-audio` `AudioStream` with WAV parts. | HTTPS-or-localhost requirement on web; typed recorder errors on native. |
-| ASR | User's device, or proxy for OpenAI cloud mode | Web Local mode: in-browser Whisper with vendored engine/models. Native build: Apple Speech / sherpa-onnx adapters. Cloud AI + OpenAI: server Whisper via `/v1/transcribe`. | Local Whisper for non-OpenAI providers; typed `503` errors instead of a fake transcript. |
-| Translation | Proxy, or native on-device | Web: companion proxy calls the OpenAI-compatible chat provider. Native: ML Kit on-device first. | Declared lane remains visible; a failed cloud call surfaces a typed error rather than silently switching. |
-| Study pack | Proxy (pipeline shipped, live wiring pending) | The proxy and the local extractive provider implement `LecturePack JSON v1`; demo replay generates a valid pack today. A real recording does **not** generate one yet. | Demo replay pack; no live-session pack is claimed. |
+| ASR | User's device, or proxy when Voice → Transcription is API | Local: in-browser Whisper with vendored engine/models (native: Apple Speech / sherpa-onnx). API: server Whisper via `/v1/transcribe` (experimental; only OpenAI tested). | Local Whisper for non-OpenAI or unverified providers; typed `503` errors instead of a fake transcript. |
+| Translation | Native on-device, or proxy when Translation + Study Pack is API | Local: ML Kit on native; on the web it is native-only, so the Settings copy directs the user to API. API: companion proxy calls the OpenAI-compatible chat provider. | Declared lane remains visible; a failed cloud call surfaces a typed error rather than silently switching. |
+| Study pack | Local extractive on device, or proxy when Translation + Study Pack is API (pipeline shipped, live wiring pending) | Local: extractive provider. API: proxy and provider chat. Both implement `LecturePack JSON v1`; demo replay generates a valid pack today. A real recording does **not** generate one yet. | Demo replay pack; no live-session pack is claimed. |
 | Export | User's device | A validated pack serializes deterministically and is shared as a JSON file. | Export failure is a typed error; the pack stays on device. |
 
 Additional rules:

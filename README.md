@@ -218,21 +218,36 @@ pushes the key to the companion proxy's `POST /v1/settings`, so no
 - Use `localhost` or HTTPS, and never expose the proxy publicly: anyone who can
   reach it could use the configured key.
 
-The provider kind and the processing mode (`on_device` / `cloud` in
-RecordIt → Settings) decide where ASR and translation run:
+RecordIt → Settings has **two independent pipeline groups**, and any combination
+is allowed:
 
-| Mode | Provider | Where ASR runs | Where translation runs | Transcription requirement |
-| --- | --- | --- | --- | --- |
-| On-device | OpenAI | Local browser Whisper (Transformers.js) | On-device | None — no key |
-| On-device | DeepSeek / PPIO / Generic | Local browser Whisper (Transformers.js) | On-device | None — no key |
-| Cloud AI | OpenAI | Server Whisper (`POST /v1/transcribe` on the proxy) | Proxy + OpenAI chat API | OpenAI key |
-| Cloud AI | DeepSeek / PPIO / Generic | Local browser Whisper (Transformers.js) | Proxy + OpenAI-compatible chat API | Chat key only — no audio support |
+1. **Voice → Transcription**: **Local** runs in-browser Whisper (Balanced
+   `base` or Accurate `small` model) with no key and no audio upload. **API**
+   posts short segments to the companion proxy's server transcription endpoint
+   (`POST /v1/transcribe`). API transcription is **experimental — only OpenAI
+   has been tested**; PPIO, DeepSeek and Generic are unverified.
+2. **Translation + Study Pack**: **Local** uses ML Kit on native and the local
+   extractive study-pack provider; on the web translation is native-only, so
+   switch this group to API. **API** calls the configured provider's chat
+   endpoint (OpenAI/DeepSeek/PPIO/Generic) through the proxy.
+
+| ASR group | Translation + pack group | Where ASR runs | Where translation / pack runs |
+| --- | --- | --- | --- |
+| Local | Local | In-browser Whisper (native: on-device ASR) | Native ML Kit + local extractive pack (web: native-only) |
+| Local | API | In-browser Whisper (native: on-device ASR) | Proxy + provider chat API |
+| API | Local | Server Whisper (`POST /v1/transcribe` on the proxy) | Native ML Kit + local extractive pack (web: native-only) |
+| API | API | Server Whisper (`POST /v1/transcribe` on the proxy) | Proxy + provider chat API |
+
+API transcription requires the **Use cloud transcription** consent, because the
+audio segments leave the device. API translation defaults the cloud-translation
+consent on when a provider is configured, and an admin token protects key
+changes.
 
 The DeepSeek and PPIO presets are **chat-only**: they are OpenAI-compatible
-endpoints without an audio transcription route, so cloud mode with a generic
-provider keeps in-browser Whisper for ASR while translation goes through the
-chat API, and the proxy refuses `POST /v1/transcribe` with
-`503 transcription_unsupported_provider`. PPIO auto-fills the base URL
+endpoints without a verified audio transcription route, so with a generic
+provider (`DeepSeek` / `PPIO` / `Generic`) API transcription is refused by the
+proxy with `503 transcription_unsupported_provider` unless and until that
+provider's audio endpoint is verified. PPIO auto-fills the base URL
 `https://api.ppinfra.com/v3/openai` with model `zai-org/glm-5.3-flash`.
 
 ## Local model options

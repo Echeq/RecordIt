@@ -11,7 +11,7 @@ untested until it passes the promotion checklist.
 
 | Path | Owns |
 | --- | --- |
-| `src/app/` | Expo Router routes. `index.tsx` is the Schedule tab (`/`), `notes.tsx` is the blank Notes feed (`/notes`), `tools.tsx` is the Tools catalog (`/tools`), `me.tsx` is the Me tab (`/me`), `recordit/index.tsx` is the RecordIt hub, `recordit/record.tsx` selects a language pair, `recordit/settings.tsx` chooses the processing mode, `recordit/saved.tsx` lists the latest study pack, `(session)/live.tsx` holds the consent gate and live session, `(session)/study.tsx` is the study pack, and `demo.tsx` is the fixture replay reachable from RecordIt. The two `_layout.tsx` files define the root and session stacks. |
+| `src/app/` | Expo Router routes. `index.tsx` is the Schedule tab (`/`), `notes.tsx` is the blank Notes feed (`/notes`), `tools.tsx` is the Tools catalog (`/tools`), `me.tsx` is the Me tab (`/me`), `recordit/index.tsx` is the RecordIt hub, `recordit/record.tsx` selects a language pair, `recordit/settings.tsx` chooses the independent ASR and translation pipeline modes, `recordit/saved.tsx` lists the latest study pack, `(session)/live.tsx` holds the consent gate and live session, `(session)/study.tsx` is the study pack, and `demo.tsx` is the fixture replay reachable from RecordIt. The two `_layout.tsx` files define the root and session stacks. |
 | `src/ui/` | Hustoday-style design system: light-theme tokens for color, spacing, radii, typography, and shadow, plus presentation-only components such as `Screen`, `Card`, `ListRow`, `PrimaryButton`, `SegmentedTabs`, `BottomTabBar`, and `Badge`. It holds no business logic, navigation, storage, or network calls. |
 | `src/domain/` | Persistence- and transport-agnostic models: session, segment, consent, translation, job, and study-pack types; typed errors; the `LecturePack JSON v1` schema and validator; repository interfaces; SQLite and in-memory implementations; and append-only migrations. |
 | `src/features/recorder/` | Recorder state machine, recorder service, crash journal and launch reconciliation, the `expo-audio` adapter built on `AudioStream` for native, and the browser adapter built on `navigator.mediaDevices.getUserMedia` + `MediaRecorder`: real int16 PCM plus a WAV file per part on native, a `blob:` object URL on web. Background recording, pause/resume part rotation, and `onRecordingFileChanged` keep `Session.audioPath` current. |
@@ -21,7 +21,7 @@ untested until it passes the promotion checklist.
 | `src/features/session-ui/` | Live-session view model and components: consent gate, recording indicator, dual lane, language toggle, and degraded banner. |
 | `src/features/study-pack-ui/` | Study-pack screen and cards, citation links, job state, pack registry, and the JSON export port. |
 | `src/features/demo/` | Fixture lecture, preflight checks, failure-state previews, and the deterministic replay pipeline. |
-| `src/features/recordit/` | RecordIt classroom sections: language pair options (Chinese → Spanish, Chinese → English, English → Chinese) with audience grouping, lookup and narrowing helpers, plus the persisted settings store that records the processing mode. |
+| `src/features/recordit/` | RecordIt classroom sections: language pair options (Chinese → Spanish, Chinese → English, English → Chinese) with audience grouping, lookup and narrowing helpers, plus the persisted settings store that records the independent ASR (`asrMode`) and translation (`translationMode`) pipeline modes. |
 | `src/server/` | Local Node proxy that holds provider keys, serves `/health`, `/v1/translate`, and `/v1/study-pack`, and validates every pack. |
 | `src/bingyan/` | Untouched scaffold for a future Bingyan Open Platform integration. The MVP does not import it. |
 | `src/constants/`, `src/env.ts`, `src/config.ts`, `src/index.ts` | Product constants, client environment parsing, configuration for the untouched Bingyan client, and the scaffold entry point. |
@@ -48,7 +48,7 @@ above the bar and keep their own back controls.
 | `/me` | Me profile and settings | Tab bar |
 | `/recordit` | RecordIt hub | Tools > RecordIt |
 | `/recordit/record` | Pair selection in two sections, Chinese students (`en-zh`, default) and foreign students (`zh-en`, `zh-es`) | RecordIt > Record now |
-| `/recordit/settings` | Processing mode (on-device vs cloud proxy) | RecordIt > Settings |
+| `/recordit/settings` | Two pipeline groups: Voice → Transcription and Translation + Study Pack | RecordIt > Settings |
 | `/recordit/saved` | Latest study pack or empty state | RecordIt > Saved |
 | `/live` | Consent gate and live session | Schedule > Record a lecture, or Start recording |
 | `/study` | Study pack | Saved > Open study pack |
@@ -57,26 +57,37 @@ above the bar and keep their own back controls.
 Only RecordIt is interactive in the Tools catalog; every other app row is
 visually muted and exposes a disabled accessibility state.
 
-### Processing mode
+### Pipeline settings
 
-RecordIt > Settings stores one preference, `processingMode`:
+RecordIt > Settings stores two independent choices in
+`src/features/recordit/settings.ts`, plus a derived legacy `processingMode`:
 
-- `on_device` (default) keeps translation on ML Kit on the phone. Speech
-  recognition already runs on-device in this MVP.
-- `cloud` routes translation and study packs through the companion proxy at
-  `EXPO_PUBLIC_API_BASE_URL`, which needs consent and network.
+- `asrMode`: `local` (default) transcribes on-device — in-browser Whisper on
+  the web, the platform ASR engine on native. `api` posts short segments to the
+  companion proxy's `/v1/transcribe` (web only; experimental, only OpenAI has
+  been tested).
+- `translationMode`: `local` (default) requests on-device ML Kit plus the local
+  extractive pack; `api` routes translation and study packs through the proxy's
+  provider chat endpoint.
 
-The settings store lives in `src/features/recordit/settings.ts` and writes
-`recordit-settings.json` to the document directory. When `expo-file-system` is
-unavailable it falls back to an in-memory value, so the screens stay usable in
-Jest and on a read-only device. The live-session factory reads the mode when it
-builds the translator.
+`processingMode` stays for older readers: it is `cloud` only when **both** modes
+are `api`, otherwise `on_device`. Any combination (local+API, API+local,
+local+local, API+API) is valid.
 
-On the web the mode also picks the ASR backend (`selectWebAsrMode` in
-`src/features/session-ui/default-deps.ts`): `on_device` uses the in-browser
-`webWhisper` adapter (Transformers.js, no API key), `cloud` uses the server
-transcription path through the proxy, and an explicit `EXPO_PUBLIC_WEB_ASR`
-value (`whisper`, `server` or `browser`) overrides the mapping.
+The settings store writes `recordit-settings.json` to the document directory and
+falls back to an in-memory value when `expo-file-system` is unavailable, so the
+screens stay usable in Jest and on a read-only device.
+
+On the web, `selectWebAsrMode(asrMode, provider, env)` in
+`src/features/session-ui/default-deps.ts` maps `local` to the in-browser
+`webWhisper` adapter and `api` to the server transcription path; an explicit
+`EXPO_PUBLIC_WEB_ASR` value (`whisper`, `server` or `browser`) still overrides
+the mapping, and the `provider` argument is kept for older callers. The live
+deps set `cloudTranscription` from `asrMode === "api"`, so the consent gate
+requires the `transcription_cloud` scope before recording. `selectTranslationMode`
+maps `api` to `cloud` and `local` to `on_device_only`; on the web ML Kit is
+absent, so local translation reports its degraded status and Settings tells the
+user to switch the translation group to API.
 
 ## Data flow
 
@@ -174,7 +185,7 @@ and iOS toolchains; this repository does not run them from its scripts.
 | --- | --- | --- | --- |
 | `EXPO_PUBLIC_API_BASE_URL` | `http://localhost:8787` | App | Base URL of the companion proxy. Embedded in the client bundle, so it must never hold a secret. |
 | `EXPO_PUBLIC_MOCK_MODE` | `false` | App | Replay recorded fixtures instead of calling the API when `true`. |
-| `EXPO_PUBLIC_WEB_ASR` | empty | App | Pin the web ASR backend: `whisper` (in-browser Transformers.js), `server` (proxy `/v1/transcribe`) or `browser` (Web Speech). An unknown value falls back to the processing mode. |
+| `EXPO_PUBLIC_WEB_ASR` | empty | App | Pin the web ASR backend: `whisper` (in-browser Transformers.js), `server` (proxy `/v1/transcribe`) or `browser` (Web Speech). An unknown value falls back to `asrMode`. |
 | `EXPO_PUBLIC_WEB_WHISPER_MODEL` | `Xenova/whisper-base` | App | Whisper model id for the in-browser `webWhisper` adapter. |
 | `EXPO_PUBLIC_TRANSFORMERS_CDN` | empty | App | Optional engine-source override for the in-browser Whisper adapter. The loader tries, in order: an explicit `cdnUrl` option, this env override (when set), the same-origin vendored engine `/vendor/transformers.min.js`, then the pinned jsDelivr and unpkg CDNs. Empty keeps the vendored engine first among the defaults. After the engine loads, the adapter pins `transformers.env` to the vendored model and WASM paths (`/vendor/models/`, `/vendor/dist/`). |
 | `PORT` | `8787` | Server | HTTP listen port for the proxy. |
@@ -190,7 +201,7 @@ and iOS toolchains; this repository does not run them from its scripts.
 | --- | --- | --- |
 | "Microphone requires HTTPS or localhost" on web | The page is served from a plain HTTP origin that is not `localhost`/`127.0.0.1`, so `window.isSecureContext` is false and the browser blocks `getUserMedia` | Open the app on `http://localhost:8080`, or put an HTTPS tunnel in front (`omarchy pkg add cloudflared` then `cloudflared tunnel --url http://localhost:8080`, or `ngrok http 8080`) and use the printed `https://…` URL. LAN HTTP keeps `/health` and SPA routes working but cannot record. |
 | Transcript empty in a quiet room | The RMS silence gate treats buffers below `0.002` as silence and skips them, so quiet or distant speech produces no segments | Speak clearly and closer to the microphone; this is the intended behavior, not a failed load. Check the session is in Local mode and the engine loaded. |
-| Phone slower than PC | Local Whisper runs on the device; phones, especially iPhone/Safari, have much less WASM/WebGPU headroom than a PC | This is expected. For phone demos switch to Cloud AI (`processingMode: cloud` or `EXPO_PUBLIC_WEB_ASR=server`), which runs on the proxy and provider API; on-device stays available for offline or private runs. |
+| Phone slower than PC | Local Whisper runs on the device; phones, especially iPhone/Safari, have much less WASM/WebGPU headroom than a PC | This is expected. For phone demos set **Voice → Transcription** to API (`asrMode: api` or `EXPO_PUBLIC_WEB_ASR=server`) and **Translation + Study Pack** to API; the API paths run on the proxy and provider. On-device stays available for offline or private runs. |
 | Microphone is busy | Another app or call holds the audio input; `AudioStream` can open only one microphone session | Stop the other recorder or call, return to the app, and start the session again. If the stream still fails, force-quit and relaunch; the recorder surfaces a typed error instead of pretending to record. |
 | "Expo Go is not supported" on start | The client is Expo Go, which has no `expo-audio` `AudioStream` or other native modules | Use `EXPO_PUBLIC_MOCK_MODE=true npx expo start` for a UI-only demo, or install a development build with `npx expo run:android`, or `npx eas-cli build --profile development --platform ios` from Linux. A Metro reload cannot add native modules. |
 | "Invalid project root: .../run:ios/android" | `npx expo run:ios/android` is not a command: the slash joins two different commands. iOS also needs macOS or EAS; Linux has no local iOS toolchain. | Run one command at a time: `npx expo run:android` on Linux, and `npx eas-cli build --profile development --platform ios` for iOS from Linux (or `npx expo run:ios` on macOS). |

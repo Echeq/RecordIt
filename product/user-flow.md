@@ -1,11 +1,12 @@
 # Two-Lane Live — User Flow
 
-This is the shipped user flow. The node count is 13, within the 15-node limit.
+This is the shipped user flow. The node count is 15, within the 15-node limit.
 The flow covers the placeholder shell, the RecordIt entry, the loading screen,
-the Local versus Cloud branch, and the current study-pack gap.
+the two independent pipeline choices (ASR and translation), and the current
+study-pack gap.
 
 ```mermaid
-%% Node count: 13 nodes (A-M), limit 15.
+%% Node count: 15 nodes (within the 15-node limit).
 flowchart TD
   A([App open]) --> B[Schedule / Notes<br/>empty placeholder]
   B -->|Tools tab| C[Tools catalog]
@@ -14,24 +15,31 @@ flowchart TD
   E --> F[Loading<br/>engine / model / mic / warm-up]
   F -->|Error-<description>| E
   F --> G[Consent gate]
-  G --> H{Processing mode}
-  H -->|Local| I[Live<br/>in-browser Whisper + lane]
-  H -->|Cloud AI| J[Live<br/>proxy translation + lane]
-  I --> K[Pause / resume / stop]
-  J --> K
-  K --> L[Saved / study pack]
+  G --> H{ASR pipeline}
+  H -->|Local| I[Live<br/>local ASR]
+  H -->|API| J[Live<br/>API ASR]
+  I --> Q{Translation pipeline}
+  J --> Q
+  Q -->|Local| R[Live<br/>on-device lane / pack]
+  Q -->|API| S[Live<br/>API lane / pack]
+  R --> K[Pause / resume / stop]
+  S --> K
+  K --> L[Saved / study pack<br/>demo replay only · live pack pending]
   D -->|Saved| L
-  L --> M[Demo replay pack only<br/>live pack pending]
 ```
 
 Schedule and Notes are the same empty placeholder ("You haven't followed
 github.com/ECHEQ/"). The working app is under **Tools → RecordIt**. The loading
 screen prepares the engine, model, microphone and pipeline, shows progress and a
 dismissible device warning, and bounces back to pair selection with an
-`Error-<description>` banner on failure. Local mode transcribes in the browser;
-Cloud AI sends translation through the companion proxy. After a real recording
-the live session stops cleanly, but a study pack is **not generated yet**:
-"Saved" and "View study pack" only show a pack produced by demo replay.
+`Error-<description>` banner on failure. **Settings** exposes two independent
+groups — **Voice → Transcription** and **Translation + Study Pack** — and any
+combination is allowed. Local ASR transcribes in the browser; API ASR posts
+segments to the proxy (experimental, OpenAI tested). Local translation uses
+ML Kit on native (native only, so the web must use API); API translation calls
+the provider through the companion proxy. After a real recording the live
+session stops cleanly, but a study pack is **not generated yet**: "Saved" and
+"View study pack" only show a pack produced by demo replay.
 
 ## Screen map
 
@@ -61,10 +69,12 @@ Pushed screens:
   progress, a dismissible device warning about local compute, and a hard
   preparation timeout. It replaces into the live session on success or bounces
   back on failure.
-- **Settings** (`/recordit/settings`) — choose **On-device** or **Cloud AI**.
-  On the web, On-device shows the Local model selector; Cloud AI shows the AI API
-  section with provider pills, key, base URL, models, admin token and the
-  remember switch.
+- **Settings** (`/recordit/settings`) — two independent groups. **Voice →
+  Transcription** picks Local (browser Whisper / native engine, with the Local
+  model selector on web) or API (server transcription; experimental, OpenAI
+  tested). **Translation + Study Pack** picks Local (native ML Kit + local
+  extractive pack; web must use API) or API (provider pills, key, base URL, chat
+  and transcription models, admin token and the remember switch).
 - **Saved** (`/recordit/saved`) — the latest demo-replay pack with its session
   id, date and provenance, or an empty state that returns to pair selection.
 - **Consent + Live** — consent gate followed by recorder controls, the
