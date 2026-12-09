@@ -111,14 +111,37 @@ function extractContent(payload: unknown): string {
   return content;
 }
 
-function parseJsonContent(content: string): unknown {
+function stripJsonWrapping(content: string): string {
+  const trimmed = content.trim();
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
+  const body = fenced !== null ? fenced[1].trim() : trimmed;
+  const firstObject = body.indexOf("{");
+  const firstArray = body.indexOf("[");
+  const starts = [firstObject, firstArray].filter((index) => index >= 0);
+  if (starts.length === 0) {
+    return body;
+  }
+  const start = Math.min(...starts);
+  const closing = body[start] === "{" ? "}" : "]";
+  const end = body.lastIndexOf(closing);
+  return end > start ? body.slice(start, end + 1) : body.slice(start);
+}
+
+function parseJsonContent(
+  content: string,
+  secrets: readonly string[],
+): unknown {
   try {
-    return JSON.parse(content);
+    return JSON.parse(stripJsonWrapping(content));
   } catch {
+    const snippet = redact(
+      content.trim().slice(0, MAX_PROVIDER_MESSAGE_LENGTH),
+      secrets,
+    );
     throw new ApiError(
       502,
       "invalid_provider_response",
-      "The provider returned content that is not valid JSON.",
+      `The provider returned content that is not valid JSON. Snippet: ${snippet}`,
     );
   }
 }
@@ -279,9 +302,9 @@ export class OpenAiProvider implements Provider {
       );
     }
 
-    let response: Response;
-    try {
-      response = await fetch(`${credentials.baseUrl}/chat/completions`, {
+    const secrets = [credentials.apiKey, credentials.transcriptionApiKey];
+    const send = (jsonMode: boolean): Promise<Response> =>
+      fetch(`${credentials.baseUrl}/chat/completions`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -291,27 +314,63 @@ export class OpenAiProvider implements Provider {
           model: credentials.chatModel,
           temperature: 0,
           max_tokens: maxTokens,
-          response_format: { type: "json_object" },
+          ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
           messages: [
             { role: "system", content: system },
             { role: "user", content: user },
           ],
         }),
       });
-    } catch {
-      throw new ApiError(
+
+    const unavailable = (): ApiError =>
+      new ApiError(
         502,
         "provider_unavailable",
         "The translation provider could not be reached.",
       );
+
+    let response: Response;
+    try {
+      response = await send(true);
+    } catch {
+      throw unavailable();
     }
 
     if (!response.ok) {
-      throw new ApiError(
-        502,
-        "provider_error",
-        `The translation provider returned HTTP ${response.status}.`,
-      );
+      const firstMessage = await providerFailureMessage(response);
+      const rejectsJsonMode =
+        (response.status === 400 || response.status === 422) &&
+        /response_format|json/i.test(firstMessage);
+      if (rejectsJsonMode) {
+        // Some OpenAI-compatible providers reject `response_format`; retry
+        // exactly once without it and let the JSON parser below cope with
+        // fenced or prose-wrapped output.
+        try {
+          response = await send(false);
+        } catch {
+          throw unavailable();
+        }
+        if (!response.ok) {
+          const message = await providerFailureMessage(response);
+          throw new ApiError(
+            502,
+            "provider_error",
+            redact(
+              `The translation provider returned HTTP ${response.status}: ${message}`,
+              secrets,
+            ),
+          );
+        }
+      } else {
+        throw new ApiError(
+          502,
+          "provider_error",
+          redact(
+            `The translation provider returned HTTP ${response.status}: ${firstMessage}`,
+            secrets,
+          ),
+        );
+      }
     }
 
     let payload: unknown;
@@ -325,7 +384,7 @@ export class OpenAiProvider implements Provider {
       );
     }
 
-    return parseJsonContent(extractContent(payload));
+    return parseJsonContent(extractContent(payload), secrets);
   }
 
   async translate(input: TranslateRequestBody): Promise<TranslationItem[]> {

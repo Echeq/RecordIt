@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -112,6 +113,12 @@ export default function LiveSessionScreen() {
   const handleDegradedAction = (reason: DegradedReason): void => {
     switch (reason) {
       case "translation_model_missing":
+        if (Platform.OS === "web") {
+          router.push("/recordit/settings");
+        } else {
+          session.actions.setMode("cloud");
+        }
+        break;
       case "cloud_consent_denied":
         session.actions.setMode("cloud");
         break;

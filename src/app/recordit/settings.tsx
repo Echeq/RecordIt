@@ -90,21 +90,24 @@ const ASR_OPTIONS: readonly PipelineOption[] = [
 /**
  * Translation + Study Pack choices.
  *
- * On the web, ML Kit translation is native-only, so Local translation shows a
- * note telling the user to switch to API there.
+ * On the web, ML Kit translation is native-only, so Local translation is
+ * labelled unavailable and shows a note telling the user to switch to API.
  */
-const TRANSLATION_OPTIONS: readonly PipelineOption[] = [
-  {
-    id: "local",
-    title: "Local",
-    body: "On-device ML Kit translation and a local extractive study pack.",
-  },
-  {
-    id: "api",
-    title: "API",
-    body: "The provider's chat model translates and builds the study pack.",
-  },
-];
+function translationOptions(isWeb: boolean): readonly PipelineOption[] {
+  return [
+    {
+      id: "local",
+      title: "Local",
+      body: "On-device ML Kit translation and a local extractive study pack.",
+      ...(isWeb ? { sublabel: "Unavailable in browsers" } : {}),
+    },
+    {
+      id: "api",
+      title: "API",
+      body: "The provider's chat model translates and builds the study pack.",
+    },
+  ];
+}
 
 interface PipelineCardsProps {
   readonly testIDPrefix: string;
@@ -243,6 +246,42 @@ const PROVIDER_TABS = PROVIDER_PRESETS.map((preset) => ({
   label: preset.label,
 }));
 
+/**
+ * Chat-model presets shown per provider.
+ *
+ * Generic endpoints accept arbitrary ids, so they only offer the Custom input.
+ */
+const CHAT_MODEL_PRESETS: Record<ProviderChoice, readonly string[]> = {
+  openai: ["gpt-4o-mini", "gpt-4o"],
+  deepseek: ["deepseek-chat", "deepseek-reasoner"],
+  ppio: ["zai-org/glm-5.3-flash", "deepseek-ai/DeepSeek-V3.2"],
+  generic: [],
+};
+
+/** Segmented-tab items for one provider's chat-model selector. */
+function chatModelTabs(
+  choice: ProviderChoice,
+): readonly { readonly key: string; readonly label: string }[] {
+  return [
+    ...CHAT_MODEL_PRESETS[choice].map((model) => ({ key: model, label: model })),
+    { key: "custom", label: "Custom" },
+  ];
+}
+
+/** True when the model matches one of the provider's preset ids. */
+function isPresetChatModel(choice: ProviderChoice, model: string): boolean {
+  return CHAT_MODEL_PRESETS[choice].includes(model);
+}
+
+/** Embedding and rerank models cannot serve chat completions. */
+function looksLikeEmbeddingModel(model: string): boolean {
+  return /bge|embed|rerank|reranker/i.test(model);
+}
+
+/** Warning shown when the typed model looks like an embedding/rerank model. */
+const EMBEDDING_MODEL_WARNING =
+  "This looks like an embedding/rerank model, not a chat model. Use a chat model such as zai-org/glm-5.3-flash.";
+
 const PROVIDER_NOTE =
   "Chat models: translation and study pack. Transcription uses its own key in the ASR API card above.";
 
@@ -364,6 +403,13 @@ export default function RecordItSettingsScreen() {
         ? ""
         : draft.transcribeModel,
   );
+  // The chat model likewise follows the provider's preset list until Custom.
+  const [customChat, setCustomChat] = useState<boolean>(
+    () => !isPresetChatModel(providerChoice, draft.chatModel),
+  );
+  const [customChatModel, setCustomChatModel] = useState<string>(() =>
+    isPresetChatModel(providerChoice, draft.chatModel) ? "" : draft.chatModel,
+  );
   const [adminToken, setAdminToken] = useState<string>(() =>
     getSettingsToken(),
   );
@@ -383,7 +429,7 @@ export default function RecordItSettingsScreen() {
 
   useEffect(() => {
     const unsubscribe = subscribe(setLocalSettings);
-    void loadSettings();
+    void loadSettings({ isWeb: Platform.OS === "web" });
     return () => {
       unsubscribe();
       if (savedTimer.current !== null) {
@@ -493,16 +539,53 @@ export default function RecordItSettingsScreen() {
         return;
       }
       setProviderChoice(preset.id);
+      if (preset.id === "generic") {
+        // Generic has no preset list: keep the current id editable as Custom.
+        setCustomChat(true);
+        setCustomChatModel(draft.chatModel);
+        updateDraft({
+          provider: "generic",
+          baseUrl: preset.baseUrl,
+        });
+        return;
+      }
+      const presetModel = preset.chatModel;
+      setCustomChat(false);
+      setCustomChatModel("");
       updateDraft({
         provider: preset.id === "openai" ? "openai" : "generic",
-        // OpenAI, DeepSeek and PPIO auto-fill their endpoint; Generic clears
-        // the URL so the user types their own. Chat models follow the preset
-        // when it has one, and stay editable either way.
+        // OpenAI, DeepSeek and PPIO auto-fill their endpoint and default chat
+        // model; Generic clears the URL so the user types their own.
         baseUrl: preset.baseUrl,
-        ...(preset.chatModel.length > 0
-          ? { chatModel: preset.chatModel }
-          : {}),
+        chatModel: presetModel,
       });
+    },
+    [draft.chatModel, updateDraft],
+  );
+
+  const onSelectChatModel = useCallback(
+    (choice: string): void => {
+      if (choice === "custom") {
+        setCustomChat(true);
+        // Restore the last custom id instead of clobbering it with a preset.
+        if (customChatModel.trim().length > 0) {
+          updateDraft({ chatModel: customChatModel });
+        }
+        return;
+      }
+      if (!isPresetChatModel(providerChoice, choice)) {
+        return;
+      }
+      setCustomChat(false);
+      updateDraft({ chatModel: choice });
+    },
+    [customChatModel, providerChoice, updateDraft],
+  );
+
+  const onChangeCustomChatModel = useCallback(
+    (value: string): void => {
+      setCustomChatModel(value);
+      updateDraft({ chatModel: value });
     },
     [updateDraft],
   );
@@ -551,6 +634,10 @@ export default function RecordItSettingsScreen() {
         return;
       }
       const setSave = source === "transcription" ? setAsrSave : setChatSave;
+      if (source === "translation" && looksLikeEmbeddingModel(draft.chatModel)) {
+        setSave({ kind: "failed", message: EMBEDDING_MODEL_WARNING });
+        return;
+      }
       const typedKey = draft.apiKey.trim();
       const apiKey = typedKey.length > 0 ? typedKey : storedAi.apiKey;
       const typedTranscriptionKey = draft.transcriptionApiKey.trim();
@@ -779,6 +866,8 @@ export default function RecordItSettingsScreen() {
     setProviderChoice(providerChoiceOf(DEFAULT_AI_SETTINGS));
     setCustomTranscribe(false);
     setCustomTranscribeModel("");
+    setCustomChat(false);
+    setCustomChatModel("");
 
     const refreshed = await fetchSettingsStatus();
     setProxyStatus(refreshed.kind === "ok" ? refreshed.status : null);
@@ -821,6 +910,8 @@ export default function RecordItSettingsScreen() {
   const asrMaskedKey = maskSecret(
     storedAi.transcriptionApiKey || draft.transcriptionApiKey,
   );
+  const chatModelWarning = looksLikeEmbeddingModel(draft.chatModel);
+  const isWeb = Platform.OS === "web";
   const chatProviderLabel =
     proxyStatus?.provider === "generic" ? "Generic" : "OpenAI";
   const chatError =
@@ -1120,9 +1211,21 @@ export default function RecordItSettingsScreen() {
             How the transcript is translated and turned into a study pack.
           </Text>
 
+          {isWeb && settings.translationMode === "local" ? (
+            <View
+              style={styles.webBanner}
+              testID="translation-web-banner"
+            >
+              <Text style={styles.note}>
+                On-device translation is native-only. Switch this group to API
+                to translate on the web.
+              </Text>
+            </View>
+          ) : null}
+
           <PipelineCards
             onSelect={onSelectTranslation}
-            options={TRANSLATION_OPTIONS}
+            options={translationOptions(isWeb)}
             testIDPrefix="translation-option"
             value={settings.translationMode}
           />
@@ -1130,7 +1233,7 @@ export default function RecordItSettingsScreen() {
           {settings.translationMode === "local" ? (
             <View style={styles.localNote} testID="translation-local-note">
               <Text style={styles.note}>
-                {Platform.OS === "web"
+                {isWeb
                   ? "On the web, on-device translation is native-only: ML Kit is unavailable in a browser. Switch this group to API to translate on the web."
                   : "On-device ML Kit translation and a local extractive study pack run on this device. Nothing leaves it."}
               </Text>
@@ -1177,12 +1280,40 @@ export default function RecordItSettingsScreen() {
                 testID="ai-base-url"
                 value={draft.baseUrl}
               />
-              <AiField
-                label="Chat model"
-                onChangeText={(value) => updateDraft({ chatModel: value })}
-                testID="ai-chat-model"
-                value={draft.chatModel}
-              />
+              <View style={styles.field}>
+                <Text style={styles.fieldLabel}>Chat model</Text>
+                <SegmentedTabs
+                  accessibilityLabel="Chat model"
+                  items={chatModelTabs(providerChoice)}
+                  onChange={onSelectChatModel}
+                  style={styles.providerTabs}
+                  testID="ai-chat-model-tabs"
+                  value={customChat ? "custom" : draft.chatModel}
+                />
+                <Text style={styles.fieldHint}>
+                  Presets match the selected provider; Custom accepts any chat
+                  model id.
+                </Text>
+                {customChat ? (
+                  <AiField
+                    hint="Model id the endpoint accepts for /chat/completions."
+                    label="Custom chat model"
+                    onChangeText={onChangeCustomChatModel}
+                    placeholder="e.g. zai-org/glm-5.3-flash"
+                    testID="ai-chat-model"
+                    value={customChatModel}
+                  />
+                ) : null}
+                {chatModelWarning ? (
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={styles.warning}
+                    testID="ai-chat-model-warning"
+                  >
+                    {EMBEDDING_MODEL_WARNING}
+                  </Text>
+                ) : null}
+              </View>
               <AiField
                 hint={ADMIN_TOKEN_HINT}
                 label="Admin token"
@@ -1213,7 +1344,7 @@ export default function RecordItSettingsScreen() {
 
               <View style={styles.actions}>
                 <PrimaryButton
-                  disabled={chatSave.kind === "saving"}
+                  disabled={chatSave.kind === "saving" || chatModelWarning}
                   fullWidth
                   label={saveLabel(chatSave)}
                   onPress={() => void onSaveAi()}
@@ -1466,6 +1597,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     borderRadius: radii.md,
     padding: spacing.md,
+  },
+  webBanner: {
+    backgroundColor: colors.peachSurface,
+    borderRadius: radii.md,
+    padding: spacing.md,
+  },
+  warning: {
+    ...typography.caption,
+    color: colors.danger,
+    fontWeight: "600",
   },
   field: {
     gap: spacing.xs,

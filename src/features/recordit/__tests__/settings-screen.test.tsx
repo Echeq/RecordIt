@@ -142,11 +142,22 @@ describe("RecordIt settings screen", () => {
     ).toBe("Applies to the next recording. Stored on this device.");
 
     // Translation + Study Pack starts on Local: only the native-only note,
-    // never the AI API card.
+    // never the AI API card. On web the Local card is marked unavailable and
+    // the group shows the switch-to-API banner.
     expect(
       view.getByTestId("translation-option-local").props.accessibilityState
         .selected,
     ).toBe(true);
+    expect(view.getByTestId("translation-option-local-sublabel")).toBeTruthy();
+    expect(
+      view.getByTestId("translation-option-local-sublabel").props.children,
+    ).toBe("Unavailable in browsers");
+    expect(view.getByTestId("translation-web-banner")).toBeTruthy();
+    expect(
+      view.getByText(
+        "On-device translation is native-only. Switch this group to API to translate on the web.",
+      ),
+    ).toBeTruthy();
     expect(view.getByTestId("translation-local-note")).toBeTruthy();
     expect(view.queryByTestId("translation-api-config")).toBeNull();
     expect(view.queryByTestId("ai-provider")).toBeNull();
@@ -188,12 +199,78 @@ describe("RecordIt settings screen", () => {
     expect(view.getByTestId("ai-provider")).toBeTruthy();
     expect(view.getByTestId("ai-api-key")).toBeTruthy();
     expect(view.getByTestId("ai-base-url")).toBeTruthy();
-    expect(view.getByTestId("ai-chat-model")).toBeTruthy();
+    expect(view.getByTestId("ai-chat-model-tabs")).toBeTruthy();
     expect(view.getByTestId("ai-admin-token")).toBeTruthy();
     expect(view.getByTestId("ai-save")).toBeTruthy();
     expect(view.queryByTestId("translation-local-note")).toBeNull();
     // Transcription is independent and stays local.
     expect(view.getByTestId("asr-local-config")).toBeTruthy();
+  });
+
+  it("shows per-provider chat model presets and reveals a Custom input", async () => {
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+
+    // OpenAI starts on its first preset; the text input stays hidden.
+    expect(
+      view.getByTestId("tab-gpt-4o-mini").props.accessibilityState.selected,
+    ).toBe(true);
+    expect(view.getByTestId("tab-gpt-4o")).toBeTruthy();
+    expect(view.queryByTestId("ai-chat-model")).toBeNull();
+
+    // Switching provider swaps in that provider's presets and default model.
+    await fireEvent.press(view.getByTestId("tab-deepseek"));
+    expect(
+      view.getByTestId("tab-deepseek-chat").props.accessibilityState.selected,
+    ).toBe(true);
+    expect(view.getByTestId("tab-deepseek-reasoner")).toBeTruthy();
+    expect(view.queryByTestId("tab-gpt-4o-mini")).toBeNull();
+
+    // PPIO offers its own two chat models.
+    await fireEvent.press(view.getByTestId("tab-ppio"));
+    expect(
+      view.getByTestId("tab-zai-org/glm-5.3-flash").props.accessibilityState
+        .selected,
+    ).toBe(true);
+    expect(
+      view.getByTestId("tab-deepseek-ai/DeepSeek-V3.2"),
+    ).toBeTruthy();
+
+    // Custom reveals the editable id and keeps what is typed.
+    await fireEvent.press(view.getByTestId("tab-custom"));
+    expect(view.getByTestId("ai-chat-model")).toBeTruthy();
+    await fireEvent.changeText(
+      view.getByTestId("ai-chat-model"),
+      "zai-org/glm-5.3-flash-preview",
+    );
+    expect(view.getByTestId("ai-chat-model").props.value).toBe(
+      "zai-org/glm-5.3-flash-preview",
+    );
+  });
+
+  it("warns about an embedding model and disables Save until it changes", async () => {
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("translation-option-api"));
+    await fireEvent.press(view.getByTestId("tab-custom"));
+    await fireEvent.changeText(
+      view.getByTestId("ai-chat-model"),
+      "baai/bge-m3",
+    );
+
+    expect(
+      view.getByText(
+        "This looks like an embedding/rerank model, not a chat model. Use a chat model such as zai-org/glm-5.3-flash.",
+      ),
+    ).toBeTruthy();
+    expect(
+      view.getByTestId("ai-save").props.accessibilityState.disabled,
+    ).toBe(true);
+
+    await fireEvent.press(view.getByTestId("tab-gpt-4o-mini"));
+    expect(view.queryByTestId("ai-chat-model-warning")).toBeNull();
+    expect(
+      view.getByTestId("ai-save").props.accessibilityState.disabled,
+    ).toBe(false);
   });
 
   it("keeps local-model and admin-token drafts across combination switches", async () => {

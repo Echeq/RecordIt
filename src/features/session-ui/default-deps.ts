@@ -304,7 +304,7 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
 
   const source = sourceCode(pair);
   const target = targetCode(pair);
-  const settings = await loadSettings();
+  const settings = await loadSettings({ isWeb });
 
   // The proxy keeps the AI key in memory, so a restart (or a page reload
   // against a restarted proxy) clears it. Re-push a remembered key before the

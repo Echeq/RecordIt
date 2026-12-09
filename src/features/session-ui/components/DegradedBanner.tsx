@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
   IconTile,
@@ -70,6 +70,13 @@ const COPY: Record<DegradedReason, Copy> = {
  * and a generic transcription failure each get a matching fix.
  */
 function copyFor(reason: DegradedReason, detail?: string): Copy {
+  if (reason === "translation_model_missing" && Platform.OS === "web") {
+    return {
+      title: "On-device translation is not ready",
+      body: "On-device translation is native-only in browsers. Open Settings → Translation + Study Pack and choose API.",
+      action: "Open settings",
+    };
+  }
   if (reason !== "asr_unavailable") {
     return COPY[reason];
   }

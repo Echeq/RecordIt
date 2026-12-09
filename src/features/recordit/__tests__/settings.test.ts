@@ -34,6 +34,43 @@ describe("recordit settings", () => {
     });
   });
 
+  it("starts the web on API translation and native on local", async () => {
+    const web = freshSettings();
+    await expect(web.loadSettings({ isWeb: true })).resolves.toEqual({
+      processingMode: "on_device",
+      asrMode: "local",
+      translationMode: "api",
+    });
+
+    const native = freshSettings();
+    await expect(native.loadSettings({ isWeb: false })).resolves.toEqual({
+      processingMode: "on_device",
+      asrMode: "local",
+      translationMode: "local",
+    });
+  });
+
+  it("respects an explicit stored translation choice on every platform", async () => {
+    const settings = freshSettings();
+    expect(
+      settings.parseSettings(
+        '{"asrMode":"local","translationMode":"local"}',
+      ),
+    ).toEqual({
+      processingMode: "on_device",
+      asrMode: "local",
+      translationMode: "local",
+    });
+
+    // An explicit in-process choice is not replaced by platform defaults.
+    settings.setSettings({ translationMode: "local" });
+    await expect(settings.loadSettings({ isWeb: true })).resolves.toEqual({
+      processingMode: "on_device",
+      asrMode: "local",
+      translationMode: "local",
+    });
+  });
+
   it("updates one pipeline at a time and derives the legacy mode", () => {
     const settings = freshSettings();
 

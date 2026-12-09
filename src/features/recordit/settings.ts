@@ -7,6 +7,8 @@
  * unavailable the store keeps working in memory for the current process.
  */
 
+import { Platform } from "react-native";
+
 /** How speech is turned into text. */
 export type AsrPipelineMode = "local" | "api";
 
@@ -36,11 +38,29 @@ export const DEFAULT_SETTINGS: RecordItSettings = {
   translationMode: "local",
 };
 
+/**
+ * Fresh-install defaults for one runtime.
+ *
+ * ML Kit translation is native-only, so a browser starts on the API
+ * translation lane. ASR keeps its local default on every platform because the
+ * browser has a local Whisper lane of its own.
+ */
+export function defaultSettingsForPlatform(isWeb: boolean): RecordItSettings {
+  const translationMode: TranslationPipelineMode = isWeb ? "api" : "local";
+  return {
+    processingMode: aggregateMode("local", translationMode),
+    asrMode: "local",
+    translationMode,
+  };
+}
+
 const SETTINGS_FILE = "recordit-settings.json";
 
 type SettingsListener = (settings: RecordItSettings) => void;
 
 let current: RecordItSettings = { ...DEFAULT_SETTINGS };
+/** True once this process chose values, so a later load does not replace them. */
+let hasExplicitSelection = false;
 const listeners = new Set<SettingsListener>();
 
 function aggregateMode(
@@ -157,6 +177,7 @@ export function subscribe(listener: SettingsListener): () => void {
 export function setSettings(
   patch: Partial<RecordItSettings>,
 ): RecordItSettings {
+  hasExplicitSelection = true;
   let asrMode = current.asrMode;
   let translationMode = current.translationMode;
 
@@ -190,22 +211,33 @@ async function resolveSettingsFile() {
 /**
  * Loads settings from disk into the in-memory store.
  *
- * Missing files, corrupt JSON and an unavailable `expo-file-system` all leave
- * the current in-memory settings untouched. A stored object with only the
- * legacy `processingMode` is migrated onto both pipeline modes.
+ * Missing files, corrupt JSON and an unavailable `expo-file-system` all fall
+ * back to the platform defaults: Translation starts on API in a browser and on
+ * Local on native. A stored object with only the legacy `processingMode` is
+ * migrated onto both pipeline modes, and an explicit in-memory selection made
+ * earlier in this process is never replaced.
  */
-export async function loadSettings(): Promise<RecordItSettings> {
+export async function loadSettings(options: {
+  readonly isWeb?: boolean;
+} = {}): Promise<RecordItSettings> {
+  const isWeb = options.isWeb ?? Platform.OS === "web";
+  let stored = false;
   try {
     const file = await resolveSettingsFile();
     if (file.exists) {
       const parsed = parseSettings(await file.text());
       if (parsed !== null) {
         current = parsed;
+        stored = true;
         notify();
       }
     }
   } catch {
-    // No native file system: keep the in-memory value.
+    // No native file system: fall back to the platform defaults below.
+  }
+  if (!stored && !hasExplicitSelection) {
+    current = defaultSettingsForPlatform(isWeb);
+    notify();
   }
   return snapshot();
 }
