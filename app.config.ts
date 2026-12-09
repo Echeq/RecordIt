@@ -2,18 +2,18 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
-  name: "Two-Lane Live",
-  slug: "two-lane-live",
+  name: "RecordIt",
+  slug: "recordit",
   version: "0.1.0",
   orientation: "portrait",
-  scheme: "twolanelive",
+  scheme: "recordit",
   userInterfaceStyle: "automatic",
   ios: {
     supportsTablet: false,
-    bundleIdentifier: "net.bingyan.twolanelive",
+    bundleIdentifier: "net.bingyan.recordit",
   },
   android: {
-    package: "net.bingyan.twolanelive",
+    package: "net.bingyan.recordit",
   },
   web: {
     bundler: "metro",
@@ -24,7 +24,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "expo-audio",
       {
         microphonePermission:
-          "Allow Two-Lane Live to use the microphone to record lectures.",
+          "Allow RecordIt to use the microphone to record lectures.",
         enableBackgroundRecording: true,
         recordAudioAndroid: true,
       },
@@ -35,9 +35,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "expo-speech-recognition",
       {
         microphonePermission:
-          "Allow Two-Lane Live to use the microphone to capture lectures.",
+          "Allow RecordIt to use the microphone to capture lectures.",
         speechRecognitionPermission:
-          "Allow Two-Lane Live to use speech recognition to transcribe lectures.",
+          "Allow RecordIt to use speech recognition to transcribe lectures.",
       },
     ],
     "@react-native-ai/apple",

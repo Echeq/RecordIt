@@ -1,5 +1,5 @@
 /**
- * Core domain models for the Two-Lane Live MVP.
+ * Core domain models for the RecordIt MVP.
  *
  * These types are persistence- and transport-agnostic. Every timestamp is an
  * epoch millisecond number; identifiers are opaque strings. Optional fields are

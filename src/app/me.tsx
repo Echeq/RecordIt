@@ -71,10 +71,10 @@ export default function MeScreen() {
       >
         <View style={styles.profile}>
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>TL</Text>
+            <Text style={styles.avatarText}>RI</Text>
           </View>
           <Text accessibilityRole="header" style={styles.name}>
-            Two-Lane Live
+            RecordIt
           </Text>
           <Text style={styles.subtitle}>Lecture companion for HUST</Text>
         </View>

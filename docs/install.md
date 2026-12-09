@@ -1,6 +1,6 @@
 # Installation and start guide
 
-This guide takes a fresh machine to a running Two-Lane Live demo: the web app
+This guide takes a fresh machine to a running RecordIt demo: the web app
 and its local companion proxy. It covers the container path (best for a demo)
 and the development path (for editing the code), then the first-run AI setup,
 phone testing, verification and troubleshooting.
@@ -266,7 +266,7 @@ URL, the token and the next steps. It asks no questions and prints no secret
 other than the chosen demo admin token.
 
 ```text
-You are setting up the Two-Lane Live demo on this machine. Work autonomously and
+You are setting up the RecordIt demo on this machine. Work autonomously and
 do not ask any questions. Use Podman; do not install or require Node.js for the
 container path.
 

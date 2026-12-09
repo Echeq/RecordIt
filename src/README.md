@@ -1,4 +1,4 @@
-# Two-Lane Live — Implementation Notes
+# RecordIt — Implementation Notes
 
 This document maps the implemented codebase: where each concern lives, how data
 moves through it, how to run it, and how to verify the live path on hardware.

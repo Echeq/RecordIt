@@ -1,6 +1,6 @@
 # Browser support
 
-Two-Lane Live is a web-first demo. This page records which browsers have actually
+RecordIt is a web-first demo. This page records which browsers have actually
 been exercised and which have not. Only the browsers in the **Tested** table may
 be described as supported. Everything else is untested.
 

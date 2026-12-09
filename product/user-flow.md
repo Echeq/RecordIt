@@ -1,4 +1,4 @@
-# Two-Lane Live — User Flow
+# RecordIt — User Flow
 
 This is the shipped user flow. The node count is 15, within the 15-node limit.
 The flow covers the placeholder shell, the RecordIt entry, the loading screen,

@@ -537,7 +537,7 @@ $ cat /tmp/tr.json
 ```
 
 `GET /` returns the exported `index.html` (`<!doctype html>`, title
-"Two-Lane Live"), and the server logs `[server] listening on
+"RecordIt"), and the server logs `[server] listening on
 http://localhost:8080 (mode: stub)`.
 
 The built bundle contains the real browser adapters. Copy the static export out

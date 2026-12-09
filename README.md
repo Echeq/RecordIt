@@ -1,4 +1,4 @@
-# Two-Lane Live
+# RecordIt
 
 A consented lecture recorder that shows a Chinese transcript with one live
 English or Spanish lane, then turns the lecture into a study pack.

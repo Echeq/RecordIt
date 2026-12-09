@@ -1,4 +1,4 @@
-# Two-Lane Live — Product Requirements
+# RecordIt — Product Requirements
 
 This document describes the product as it ships today. Anything not listed under
 "Shipped" or "In scope" is either explicitly out of scope or still pending. The
@@ -49,7 +49,7 @@ No other user segments, personas, or usage numbers are claimed.
 
 ## Product
 
-Two-Lane Live is a consented, one-tap lecture recorder inside a Hustoday-style
+RecordIt is a consented, one-tap lecture recorder inside a Hustoday-style
 web shell. The working app lives under **Tools → RecordIt**; Schedule and Notes
 are placeholders ("You haven't followed github.com/ECHEQ/"), and Me holds
 profile and privacy copy.

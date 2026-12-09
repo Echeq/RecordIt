@@ -1,5 +1,5 @@
 /**
- * Versioned SQLite schema for the Two-Lane Live MVP.
+ * Versioned SQLite schema for the RecordIt MVP.
  *
  * Migrations are append-only. Each migration is a list of SQL statements that
  * are executed inside one transaction by {@link migrate}; the runner records
