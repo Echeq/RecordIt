@@ -18,6 +18,7 @@
     "dev:restart": "bash scripts/dev.sh restart",
     "dev:status": "bash scripts/dev.sh status",
     "dev:check": "npm run typecheck && npm run lint && npm test",
+    "pack:extract": "tsx scripts/pack-extract.ts",
     "dev:reset": "rm -rf dist build server-build .run .expo",
     "dev:logs": "bash scripts/dev.sh logs",
     "typecheck": "tsc --noEmit",

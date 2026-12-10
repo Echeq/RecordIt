@@ -3,15 +3,10 @@ import { ScrollView, StyleSheet } from "react-native";
 import { colors, layout, spacing } from "@/ui";
 
 import type { CitationTarget, JobStateView, StudyPackView } from "../types";
-import { DatesCard } from "./DatesCard";
 import { ExportButton } from "./ExportButton";
-import { Flashcards } from "./Flashcards";
-import { GlossaryList } from "./GlossaryList";
 import { JobState } from "./JobState";
-import { OffTopicList } from "./OffTopicList";
 import { ProvenanceBanner } from "./ProvenanceBanner";
-import { Quiz } from "./Quiz";
-import { SummaryCard } from "./SummaryCard";
+import { ClassContentCard, ExtraCard, ImportantCard } from "./Sections";
 
 export interface StudyPackScreenProps {
   readonly pack: StudyPackView;
@@ -21,7 +16,7 @@ export interface StudyPackScreenProps {
   readonly onRetry?: () => void;
 }
 
-/** Full post-class content: status, provenance and the six pack sections. */
+/** Full post-class content: status, provenance and the three pack sections. */
 export function StudyPackScreen({
   pack,
   jobState,
@@ -42,18 +37,15 @@ export function StudyPackScreen({
       <ProvenanceBanner provenance={pack.provenance} />
       <ExportButton onExport={onExport} disabled={generating} />
 
-      <SummaryCard summary={pack.summary} />
-      <DatesCard dates={pack.dates} onCitationPress={onCitationPress} />
-      <GlossaryList
-        glossary={pack.glossary}
+      <ImportantCard
+        important={pack.important}
         onCitationPress={onCitationPress}
       />
-      <Flashcards flashcards={pack.flashcards} />
-      <Quiz quiz={pack.quiz} />
-      <OffTopicList
-        offTopic={pack.offTopic}
+      <ClassContentCard
+        classContent={pack.classContent}
         onCitationPress={onCitationPress}
       />
+      <ExtraCard extra={pack.extra} onCitationPress={onCitationPress} />
     </ScrollView>
   );
 }

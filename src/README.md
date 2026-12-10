@@ -11,15 +11,16 @@ untested until it passes the promotion checklist.
 
 | Path | Owns |
 | --- | --- |
-| `src/app/` | Expo Router routes. `index.tsx` is the Schedule tab (`/`), `notes.tsx` is the blank Notes feed (`/notes`), `tools.tsx` is the Tools catalog (`/tools`), `me.tsx` is the Me tab (`/me`), `recordit/index.tsx` is the RecordIt hub, `recordit/record.tsx` selects a language pair, `recordit/settings.tsx` chooses the independent ASR and translation pipeline modes, `recordit/saved.tsx` lists the latest study pack, `(session)/live.tsx` holds the consent gate and live session, `(session)/study.tsx` is the study pack, and `demo.tsx` is the fixture replay reachable from RecordIt. The two `_layout.tsx` files define the root and session stacks. |
+| `src/app/` | Expo Router routes. `index.tsx` is the Schedule tab (`/`), `notes.tsx` is the blank Notes feed (`/notes`), `tools.tsx` is the Tools catalog (`/tools`), `me.tsx` is the Me tab (`/me`), `recordit/index.tsx` is the RecordIt hub, `recordit/record.tsx` selects a language pair, `recordit/settings.tsx` chooses the independent ASR and translation pipeline modes, `recordit/saved.tsx` lists the sessions saved on the device, `recordit/session.tsx` shows one saved session with its Transcript and Study pack tabs, `(session)/live.tsx` holds the consent gate and live session, `(session)/study.tsx` is the study pack, and `demo.tsx` is the fixture replay reachable from RecordIt. The two `_layout.tsx` files define the root and session stacks. |
 | `src/ui/` | Hustoday-style design system: light-theme tokens for color, spacing, radii, typography, and shadow, plus presentation-only components such as `Screen`, `Card`, `ListRow`, `PrimaryButton`, `SegmentedTabs`, `BottomTabBar`, and `Badge`. It holds no business logic, navigation, storage, or network calls. |
-| `src/domain/` | Persistence- and transport-agnostic models: session, segment, consent, translation, job, and study-pack types; typed errors; the `LecturePack JSON v1` schema and validator; repository interfaces; SQLite and in-memory implementations; and append-only migrations. |
+| `src/domain/` | Persistence- and transport-agnostic models: session, segment, consent, translation, job, and study-pack types; typed errors; the `LecturePack JSON v2` module `lecturepack-v2.ts` (schema, `validateLecturePackV2`, which rejects any entry that cites a segment id outside the input, and `serializeLecturePackV2`, which writes the export in a fixed key order); repository interfaces; SQLite and in-memory implementations; and append-only migrations. |
+| `src/domain/browser/` | Persistent repositories for the web build: the in-memory repositories mirrored into a key/value store over IndexedDB (`persistent-store.ts`, which falls back to an in-memory store when the browser does not provide IndexedDB). `persistent-repositories.ts` writes a snapshot through after every mutation and re-inserts it on the next page load, so the transcript, translations, consent record and study pack of a session survive a reload. Jobs are not persisted. |
 | `src/features/recorder/` | Recorder state machine, recorder service, crash journal and launch reconciliation, the `expo-audio` adapter built on `AudioStream` for native, and the browser adapter built on `navigator.mediaDevices.getUserMedia` + `MediaRecorder`: real int16 PCM plus a WAV file per part on native, a `blob:` object URL on web. Background recording, pause/resume part rotation, and `onRecordingFileChanged` keep `Session.audioPath` current. |
 | `src/features/asr/` | Runtime ASR adapters and selection: Apple on-device for iOS 26, `expo-speech-recognition` for iOS 18-25 with 45-55 s restarts, sherpa-onnx for Android, the in-browser `webWhisper` adapter (Transformers.js: AudioWorklet PCM → 16 kHz `AudioContext` with a decimation fallback → serial q8 inference over 5 s segments, RMS silence gate, `collapseRepeats`, `no_repeat_ngram_size: 3`, Simplified-Chinese `initial_prompt`, ORT `proxy: true` with `numThreads` 1 unless cross-origin isolated, and an async WebGPU adapter probe that retries on a fresh-module WASM import), the browser `SpeechRecognition` / `webkitSpeechRecognition` adapter, the web server-ASR adapter that posts 5 s segments to `/v1/transcribe`, a mock adapter, the pure selector, and finalization plus text stitching. |
 | `src/features/translation/` | ML Kit on-device engine, cloud engine through the proxy, mock engine, the pure engine-selection policy, and the coordinator that persists lane-tagged translations. |
-| `src/features/study-pack/` | Transcript chunker, reducer, local extractive provider, cloud provider, the shared in-memory chunk store, and the resumable idempotent job runner. |
-| `src/features/session-ui/` | Live-session view model and components: consent gate, recording indicator, dual lane, language toggle, and degraded banner. Its hook persists finalized segments and generates the study pack on stop through a port (`study-pack-port.ts`). |
-| `src/features/study-pack-ui/` | Study-pack screen and cards, citation links, job state, pack registry, and the JSON export port. |
+| `src/features/study-pack/` | Transcript chunker (one chunk up to 14,000 characters, longer transcripts split on segment boundaries), the on-device `local-extractive.ts` provider (`LocalExtractiveProvider`), the cloud provider (one `POST /v1/study-pack` call per chunk, merged through `POST /v1/study-pack/merge`), the deterministic merge in `merge.ts` (`mergePacks`), the shared in-memory chunk store, the resumable idempotent job runner, and the debug command in `cli.ts` (`npm run pack:extract`). The cloud extraction instructions are the Skill file `.opencode/skills/study-pack/SKILL.md`, which the proxy sends to the model. |
+| `src/features/session-ui/` | Live-session view model and components: consent gate, recording indicator, dual lane, language toggle, and degraded banner. Its hook persists finalized segments and generates the study pack on stop through a port (`study-pack-port.ts`). `browser-repositories.ts` hands out the one repository set a browser page shares. |
+| `src/features/study-pack-ui/` | Study-pack screen and cards, citation links, job state, pack registry, and the JSON export port. `saved-sessions.ts` reads the saved sessions from the repositories for the **Saved** list, `saved-repositories.ts` opens the repository set that holds them (the shared browser set on the web, SQLite on native, or `null` for an empty state), and the `SavedTranscript` component renders the transcript with its time and translation. |
 | `src/features/demo/` | Fixture lecture, preflight checks, failure-state previews, and the deterministic replay pipeline. |
 | `src/features/recordit/` | RecordIt classroom sections: language pair options (Chinese → Spanish, Chinese → English, English → Chinese) with audience grouping, lookup and narrowing helpers, plus the persisted settings store that records the independent ASR (`asrMode`) and translation (`translationMode`) pipeline modes. |
 | `src/server/` | Local Node proxy that holds provider keys, serves `/health`, `/v1/translate`, and `/v1/study-pack`, and validates every pack. |
@@ -37,8 +38,8 @@ The choice applies to the next recording and is never sent to the proxy; see
 
 ## Navigation shell
 
-The bottom bar has four tabs. RecordIt, live, study pack and demo are pushed
-above the bar and keep their own back controls.
+The bottom bar has four tabs. RecordIt, saved-session, live, study pack and
+demo are pushed above the bar and keep their own back controls.
 
 | Route | Screen | Opened from |
 | --- | --- | --- |
@@ -49,9 +50,10 @@ above the bar and keep their own back controls.
 | `/recordit` | RecordIt hub | Tools > RecordIt |
 | `/recordit/record` | Pair selection in two sections, Chinese students (`en-zh`, default) and foreign students (`zh-en`, `zh-es`) | RecordIt > Record now |
 | `/recordit/settings` | Two pipeline groups: Voice → Transcription and Translation + Study Pack | RecordIt > Settings |
-| `/recordit/saved` | Latest study pack or empty state | RecordIt > Saved |
+| `/recordit/saved` | Saved sessions, most recent first: date, duration, transcript-line count and cloud or on-device pack; or an empty state | RecordIt > Saved |
+| `/recordit/session` | One saved session with two tabs: **Transcript** (the whole transcript with its time and translation) and **Study pack** (the three sections); a citation opens and highlights the matching transcript line; the session can be deleted | Saved > a saved session |
 | `/live` | Consent gate and live session | Schedule > Record a lecture, or Start recording |
-| `/study` | Study pack | Saved > Open study pack, or View study pack on the live screen after stop |
+| `/study` | Study pack | Saved > a saved session > Study pack tab, or View study pack on the live screen after stop |
 | `/demo` | Demo replay and diagnostics | RecordIt > Demo & diagnostics |
 
 Only RecordIt is interactive in the Tools catalog; every other app row is
@@ -101,20 +103,28 @@ user to switch the translation group to API.
 4. Finalized segments are persisted to SQLite through the segment repository.
 5. The translation policy chooses on-device ML Kit or the cloud proxy for each
    finalized segment, and the coordinator persists a lane-tagged translation.
-6. On stop, the study-pack job chunks the transcript, calls the cloud provider
-   or the local extractive provider, reduces the chunks, validates the result,
-   and saves the pack. The cloud provider is chosen only when
-   `translationMode` is `api` and the learner granted the `summary_cloud`
-   scope (the **cloud summary** checkbox in the consent gate), and only when
-   the proxy has a provider key (in stub mode the on-device pack is used
-   instead); every other case runs the local extractive provider, which also
-   takes over when a cloud run fails with a provider or payload error.
-7. The validated `LecturePack JSON v1` is rendered with citations and exported
+6. On stop, the study-pack job chunks the transcript (one chunk when it has
+   at most 14,000 characters; a longer transcript is split on segment
+   boundaries), extracts a `LecturePack JSON v2` pack from every chunk with
+   the cloud provider or the local extractive provider, merges the chunk
+   packs (`mergePacks` in `src/features/study-pack/merge.ts`, or the proxy's
+   `POST /v1/study-pack/merge` when the cloud provider is in charge),
+   validates the result, and saves the pack. The cloud provider is chosen
+   only when `translationMode` is `api` and the learner granted the
+   `summary_cloud` scope (the **cloud summary** checkbox in the consent gate,
+   which starts checked when the API translation pipeline is selected; the
+   learner can untick it to build the pack on the device),
+   and only when the proxy has a provider key (in stub mode the on-device
+   pack is used instead); every other case runs the local extractive
+   provider, which also takes over when a cloud run fails with a provider or
+   payload error.
+7. The validated `LecturePack JSON v2` is rendered with citations and exported
    as a JSON file through the share sheet.
 
-Repositories have two implementations: SQLite for the app and in-memory for
-tests and the demo replay. Both satisfy the same interfaces, so the pipeline
-above is identical in both modes.
+Repositories have three implementations: SQLite for the native app,
+in-memory for tests and the demo replay, and the persistent browser set in
+`src/domain/browser/` for the web build. All satisfy the same interfaces, so
+the pipeline above is identical in every mode.
 
 On the web build the pipeline swaps only its edges: the recorder port uses
 `navigator.mediaDevices.getUserMedia` + `MediaRecorder`, ASR defaults to the
@@ -126,9 +136,12 @@ buffer with the q8 Whisper model, collapsing repeated phrases and prompting
 Chinese sessions toward Simplified characters — with the server Whisper path
 (`POST /v1/transcribe`, 5 s segments) in cloud mode and the browser
 `SpeechRecognition` adapter kept as an override alternative, translation calls
-the same-origin proxy because a browser has no ML Kit, and the repositories are
-the in-memory implementations (no SQLite in the tab, so a session ends on
-reload).
+the same-origin proxy because a browser has no ML Kit, and the repositories
+are the persistent browser set, shared by the whole page through
+`src/features/session-ui/browser-repositories.ts`: there is no SQLite in the
+tab, so the in-memory repositories are mirrored into IndexedDB and a session
+survives a reload. Without IndexedDB the set stays in memory for the current
+page. Jobs are not stored, and a pack from demo replay stays in memory only.
 
 ## Conventions
 
@@ -198,6 +211,7 @@ and iOS toolchains; this repository does not run them from its scripts.
 | `OPENAI_API_KEY` | empty | Server only | Provider key for live translation, study packs and `/v1/transcribe`. Never commit it and never send it to the app. |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Server | Chat completion model used by the live provider. |
 | `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Server | Speech-to-text model used by `POST /v1/transcribe`. |
+| `STUDY_PACK_SKILL_DIR` | empty | Server | Optional directory that contains the `study-pack` Skill folder, whose `SKILL.md` is the system instruction for a cloud study pack. When unset, the proxy loads `.opencode/skills/study-pack` from the repository or `/app/server/skills/study-pack` inside the container. |
 | `BINGYAN_API_KEY` | empty | Server only, future | Reserved for a future Bingyan/Hustoday integration. The MVP does not read it. |
 
 ## Runbook
@@ -228,9 +242,12 @@ and iOS toolchains; this repository does not run them from its scripts.
 | Offline | No network while the cloud lane is selected | Keep on-device lanes running; the cloud lane resumes when connectivity returns. |
 | Proxy unreachable | Server not running or wrong `EXPO_PUBLIC_API_BASE_URL` | Start `npm run server`, confirm `GET /health`, check the base URL, or continue with the local fallback. |
 | Crash recovery | App killed during a session or pack job | On launch, the recorder journal reconciles the open session; a retried pack job reuses persisted chunks and never re-calls the provider for completed chunks. |
-| Schema-invalid pack | Provider returned malformed JSON or the reducer produced an invalid document | The job retries the chunk, then falls back to the local extractive provider. If the fallback is also invalid, surface a typed error and no pack is saved. |
+| Schema-invalid pack | The provider returned malformed JSON or an entry that cites a segment id outside the request (the proxy answers `502 invalid_provider_response`), or the merged pack is not a valid `LecturePack JSON v2` document | The job retries the chunk, then falls back to the local extractive provider. If the fallback is also invalid, surface a typed error and no pack is saved. |
+| Study pack content is wrong or incomplete | The Skill instructions or the transcript quality | Run `npm run pack:extract` on a saved transcript, compare the output with `.opencode/skills/study-pack/references/testing.md`, adjust `SKILL.md` and re-run; no rebuild is needed. The proxy keeps the Skill files it loaded, so restart it after the edit. |
 | "View study pack" stays on "Generating study pack…" | The cloud provider is slow or unreachable | Wait for the run to finish, or press **Retry study pack** after the error, which falls back to the local provider. |
 | "No transcript was captured, so there is nothing to turn into a study pack." | The session produced no finalized text (silence gate, engine not loaded, microphone problem) | Record again and check the transcript rows. |
+| Saved is empty after a page reload | Browser storage is unavailable or was cleared: private browsing, or the site data for the app was cleared. A page that falls back to the in-memory store keeps working but does not persist. | Nothing can be restored: there are no accounts and no cloud sync. Record again; the session is saved while browser storage is available. A pack from demo replay is kept in memory only and is not expected to survive a reload. |
+| A citation does not open the transcript line | The pack belongs to a session that is no longer saved, or it was opened without a session id | Open the session from **Saved** and tap the citation in its **Study pack** tab, which switches to **Transcript** and highlights the cited line. |
 | `Unexpected token '<', "<!doctype"... is not valid JSON` when saving Settings or during a cloud call on the development server | The web app is calling the web server's own origin instead of the proxy (stale bundle started before this behavior existed, or `EXPO_PUBLIC_API_BASE_URL` pointing at the web server) | Restart with `npm run dev:restart`, hard-reload, and confirm `GET http://localhost:8787/health` answers JSON. |
 
 ## Hardware gate checklist
@@ -306,9 +323,10 @@ lane for the demo or lower the claim to on-device best effort.
 ### G4 — 30-minute transcript to pack
 
 1. Finish a 30-minute session and run the study-pack job.
-2. Validate the result with `validateLecturePack`.
-3. Confirm the counts: 3-5 key points, 10-20 flashcards, exactly 5 quiz
-   questions, and citations that reference real segment ids.
+2. Validate the result with `validateLecturePackV2`.
+3. Confirm that the three sections exist (`important`, `classContent` and
+   `extra`), that every entry cites a real segment id, and that homework and
+   exam notes carry the date when one was stated.
 
 Evidence: exported pack JSON plus validator output. Pass: a schema-valid pack
 with valid citations. Fail: use the local extractive provider, mark provenance

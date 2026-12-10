@@ -34,7 +34,7 @@ import {
 import { stubStudyPack } from "@/server/stub";
 import type { StudyPackRequestBody } from "@/server/contracts";
 import { createMemoryRepositories } from "@/domain/memory";
-import type { LecturePackV1 } from "@/domain/lecturepack";
+import type { LecturePackV2 } from "@/domain/lecturepack-v2";
 import type { Repositories } from "@/domain/repositories";
 import type { Segment, Session } from "@/domain/types";
 
@@ -58,7 +58,7 @@ export interface DemoReplayProgress {
 
 /** Everything a finished replay hands back to the screen. */
 export interface DemoReplayResult {
-  readonly pack: LecturePackV1;
+  readonly pack: LecturePackV2;
   readonly session: Session;
   readonly segments: readonly Segment[];
   readonly translations: readonly TranslationResult[];

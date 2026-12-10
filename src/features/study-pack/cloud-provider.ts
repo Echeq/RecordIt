@@ -2,14 +2,13 @@
  * Companion-proxy study pack provider.
  *
  * Each chunk is sent to `POST {baseUrl}/v1/study-pack` with only that chunk's
- * segments. Reduction is the pure local `reducePacks`: it is deterministic,
- * needs no second round trip and still uses the server-validated chunk packs.
+ * segments. A lecture that fits in one chunk needs no reduction; the chunk
+ * packs of a longer lecture are merged by `POST {baseUrl}/v1/study-pack/merge`,
+ * so the model combines them with the whole lecture in view. Every answer is
+ * validated as a LecturePack JSON v2 document before it is used.
  */
 
-import {
-  validateLecturePack,
-  type LecturePackV1,
-} from "../../domain/lecturepack";
+import { validateLecturePackV2, type LecturePackV2 } from "../../domain/lecturepack-v2";
 import type { Segment, Session } from "../../domain/types";
 import { apiBaseUrl } from "../recordit/ai-settings";
 import type {
@@ -19,7 +18,6 @@ import type {
   TranscriptChunk,
 } from "./types";
 import { StudyPackPipelineError } from "./types";
-import { reducePacks } from "./reduce";
 
 /** Options for the proxy-backed provider. */
 export interface CloudStudyPackOptions {
@@ -56,6 +54,13 @@ interface ProxySession {
 interface ProxyRequestBody {
   readonly session: ProxySession;
   readonly segments: readonly ProxySegment[];
+  readonly consent: { readonly cloudSummary: true };
+}
+
+/** Body of `POST /v1/study-pack/merge`: the chunk packs in lecture order. */
+interface ProxyMergeRequestBody {
+  readonly session: ProxySession;
+  readonly packs: readonly LecturePackV2[];
   readonly consent: { readonly cloudSummary: true };
 }
 
@@ -133,6 +138,32 @@ function toProxySegments(
   }));
 }
 
+/** Every segment id the packs cite in a note or a glossary entry. */
+function citedSegmentIds(packs: readonly LecturePackV2[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const cite = (segmentIds: readonly string[]): void => {
+    for (const id of segmentIds) {
+      ids.add(id);
+    }
+  };
+  for (const pack of packs) {
+    const notes = [
+      ...pack.important.homework,
+      ...pack.important.exams,
+      ...pack.important.highlighted,
+      ...pack.classContent.keyPoints,
+      ...pack.extra,
+    ];
+    for (const note of notes) {
+      cite(note.segmentIds);
+    }
+    for (const entry of pack.classContent.glossary) {
+      cite(entry.segmentIds);
+    }
+  }
+  return ids;
+}
+
 function errorDetails(body: unknown): readonly string[] {
   if (
     typeof body === "object" &&
@@ -166,18 +197,69 @@ export class CloudStudyPackProvider implements StudyPackProvider {
   readonly name = "cloud-proxy";
   readonly generator = "cloud" as const;
 
+  private readonly baseUrl: string;
   private readonly endpoint: string;
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: CloudStudyPackOptions = {}) {
-    this.endpoint = `${resolveBaseUrl(options.baseUrl)}/v1/study-pack`;
+    this.baseUrl = resolveBaseUrl(options.baseUrl);
+    this.endpoint = `${this.baseUrl}/v1/study-pack`;
     this.fetchImpl = options.fetchImpl ?? fetch;
+  }
+
+  /**
+   * Posts `body` to one proxy endpoint and returns the parsed payload of a
+   * successful answer.
+   *
+   * A request that cannot be made raises `provider_network_error`, a non-2xx
+   * answer `provider_http_error` with the error details the server sent, and
+   * an answer that is not JSON `provider_invalid_payload`. `subject` names the
+   * request in the messages, for example "Study pack" or "Study pack merge".
+   */
+  private async post(
+    endpoint: string,
+    body: ProxyRequestBody | ProxyMergeRequestBody,
+    subject: string,
+  ): Promise<unknown> {
+    let response: Response;
+    try {
+      response = await this.fetchImpl(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new StudyPackPipelineError(
+        "provider_network_error",
+        `${subject} request failed: ${message}`,
+      );
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new StudyPackPipelineError(
+        "provider_invalid_payload",
+        `${subject} response was not JSON (HTTP ${response.status})`,
+      );
+    }
+
+    if (!response.ok) {
+      throw new StudyPackPipelineError(
+        "provider_http_error",
+        `${subject} request failed with HTTP ${response.status}`,
+        errorDetails(payload),
+      );
+    }
+    return payload;
   }
 
   async mapChunk(
     chunk: TranscriptChunk,
     ctx: ProviderContext,
-  ): Promise<LecturePackV1> {
+  ): Promise<LecturePackV2> {
     const segments = chunkSegments(chunk, ctx);
     if (segments.length === 0) {
       throw new StudyPackPipelineError(
@@ -191,41 +273,13 @@ export class CloudStudyPackProvider implements StudyPackProvider {
       segments: toProxySegments(segments),
       consent: { cloudSummary: true },
     };
+    const payload = await this.post(this.endpoint, body, "Study pack");
 
-    let response: Response;
-    try {
-      response = await this.fetchImpl(this.endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new StudyPackPipelineError(
-        "provider_network_error",
-        `Study pack request failed: ${message}`,
-      );
-    }
-
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch {
-      throw new StudyPackPipelineError(
-        "provider_invalid_payload",
-        `Study pack response was not JSON (HTTP ${response.status})`,
-      );
-    }
-
-    if (!response.ok) {
-      throw new StudyPackPipelineError(
-        "provider_http_error",
-        `Study pack request failed with HTTP ${response.status}`,
-        errorDetails(payload),
-      );
-    }
-
-    const validation = validateLecturePack(payload);
+    // The proxy may only cite the segments it was given for this chunk.
+    const validation = validateLecturePackV2(
+      payload,
+      new Set(segments.map((segment) => segment.id)),
+    );
     if (!validation.ok) {
       throw new StudyPackPipelineError(
         "provider_invalid_payload",
@@ -237,10 +291,43 @@ export class CloudStudyPackProvider implements StudyPackProvider {
   }
 
   async reduce(
-    packs: readonly LecturePackV1[],
+    packs: readonly LecturePackV2[],
     ctx: ReduceContext,
-  ): Promise<LecturePackV1> {
-    // Documented choice: reduce locally, never with a second network call.
-    return reducePacks(packs, ctx);
+  ): Promise<LecturePackV2> {
+    // Nothing can come out of merging no pack, so the proxy is not asked.
+    if (packs.length === 0) {
+      throw new StudyPackPipelineError(
+        "no_segments",
+        "Cannot merge an empty list of packs",
+      );
+    }
+
+    // One chunk is already the pack of the whole lecture: nothing to merge.
+    const only = packs[0];
+    if (packs.length === 1 && only !== undefined) {
+      return only;
+    }
+
+    const body: ProxyMergeRequestBody = {
+      session: buildSession(ctx.session, ctx),
+      packs,
+      consent: { cloudSummary: true },
+    };
+    const payload = await this.post(
+      `${this.baseUrl}/v1/study-pack/merge`,
+      body,
+      "Study pack merge",
+    );
+
+    // The merged pack may only cite segments the chunk packs cited.
+    const validation = validateLecturePackV2(payload, citedSegmentIds(packs));
+    if (!validation.ok) {
+      throw new StudyPackPipelineError(
+        "provider_invalid_payload",
+        "Study pack merge response failed schema validation",
+        validation.errors,
+      );
+    }
+    return validation.value;
   }
 }

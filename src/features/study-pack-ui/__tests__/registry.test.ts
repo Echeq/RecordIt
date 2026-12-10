@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
 
-import type { LecturePackV1 } from "@/domain/lecturepack";
-import { makeValidLecturePack } from "@/domain/__tests__/fixtures/lecture-pack";
+import type { LecturePackV2 } from "@/domain/lecturepack-v2";
+import { LECTURE_PACK_V2_FIXTURE } from "@/domain/__tests__/fixtures/lecture-pack-v2";
 
 import {
   clearStudyPackRegistry,
@@ -12,8 +12,8 @@ import {
 } from "../registry";
 
 /** Builds a pack for `sessionId` from the shared fixture. */
-function makePack(sessionId: string): LecturePackV1 {
-  const fixture = makeValidLecturePack();
+function makePack(sessionId: string): LecturePackV2 {
+  const fixture = LECTURE_PACK_V2_FIXTURE;
   return { ...fixture, session: { ...fixture.session, id: sessionId } };
 }
 

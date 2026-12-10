@@ -65,13 +65,15 @@ no:
 - ML Kit on-device translation;
 - native SQLite, sharing, or other Expo native modules.
 
-The browser path uses in-memory repositories, so a session lives only for the
-tab and is gone on reload. Transcription quality and latency depend on the
-configured Whisper model and the provider round trip, not on the browser's
-speech service; Chrome-family browsers are still the reliable choice for
-`MediaRecorder`. Only Brave (Chromium) desktop on Linux has been tested — see
-[browsers.md](browsers.md) for the tested surface, the untested list and the
-checklist to promote a browser.
+The browser path keeps its repositories in memory and writes a snapshot of
+them through to IndexedDB, so a saved session survives a reload; without
+IndexedDB a session lives only for the tab. Jobs are not stored, and a pack
+from demo replay stays in memory only. Transcription quality and latency
+depend on the configured Whisper model and the provider round trip, not on
+the browser's speech service; Chrome-family browsers are still the reliable
+choice for `MediaRecorder`. Only Brave (Chromium) desktop on Linux has been
+tested — see [browsers.md](browsers.md) for the tested surface, the untested
+list and the checklist to promote a browser.
 
 Those native paths require an Expo development build on a supported device.
 Build the Android app with `npm run build:android` or the iOS app with

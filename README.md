@@ -12,7 +12,8 @@ Shipped: the Expo web demo served by the distroless container (web + proxy on
 port 8080), with a supported native Android/iOS development build; the
 Hustoday-style shell; in-browser Local Whisper; Cloud AI providers; admin-token
 settings; pause/resume/stop; the loading screen; a study pack generated when
-a real recording stops; and demo replay.
+a real recording stops; sessions saved on the device and listed under
+**Saved**; and demo replay.
 
 **Not yet shipped:** Hustoday code integration, cross-session memory and
 accounts. Cloud study packs, like real-provider translation, have only been
@@ -36,20 +37,46 @@ other mobile browsers — is **untested**; do not claim support. See
 - Generates a post-class study pack when a real recording stops: the live
   screen shows "Generating study pack…" and then enables **View study pack**;
   if generation fails, it shows the reason and a **Retry study pack** button.
-  A pack holds a summary with key points, Chinese/English/Spanish glossary,
-  exam dates and key information, 10-20 flashcards, a 5-question quiz, and an
-  off-topic bucket with segment citations. The on-device extractive provider
+  A pack (`LecturePack JSON v2`) has three sections, shown in this order:
+  **Important** (homework, exams with the date as it was stated, and
+  highlighted topics), **Class content** (topic, summary, key points and a
+  glossary with the Chinese, English and Spanish form of each term) and
+  **Extra** (remarks that are not important for study). Every entry cites the
+  transcript segments it comes from. The on-device extractive provider
   runs unless **Translation + Study Pack** is set to **API** and the learner
-  ticked **cloud summary** in the consent gate, in which case the companion
+  leaves **cloud summary** ticked in the consent gate (the box starts checked
+  when the API translation pipeline is selected; untick it to build the pack
+  on the device), in which case the companion
   proxy's cloud provider runs and, if it fails with a provider or payload
   error, the local provider takes over. When the proxy is in stub mode (no
-  provider key), the on-device pack is used instead.
-- Exports the finished pack as `LecturePack JSON v1`.
+  provider key), the on-device pack is used instead. The on-device provider
+  classifies segments with keyword rules for Chinese and English, ignoring
+  transcript noise (repeated fragments from speech recognition) and
+  normalising Traditional Chinese for those rules, and it detects a date given
+  as a month alone (for example 11月). Its glossary lists terms without
+  translations; the screen then says that translations are available with a
+  cloud pack.
+- Saves each session on the device. On the web the transcript, its
+  translations, the consent record and the study pack are stored in the
+  browser (IndexedDB, or in memory for the current page when the browser does
+  not provide it) and survive a page reload; native builds keep SQLite.
+  Saving never uploads anything. **RecordIt → Saved** lists every session
+  saved on the device, most recent first: date, duration, number of transcript
+  lines and whether it has a cloud or an on-device study pack. Tapping a
+  session opens a screen with two tabs: **Transcript** (the whole transcript,
+  line by line, with its time and its translation, kept as it was
+  transcribed) and **Study pack** (the three sections). Tapping a citation in
+  the study pack opens the matching transcript line and highlights it. The
+  session screen can delete the session, which removes its transcript and
+  study pack from the device. Clearing the browser's site data for the app
+  also removes the saved sessions.
+- Exports the finished pack as `LecturePack JSON v2`.
 - Recovers from iOS 18-25 recognizer restarts, app kills, and cloud failures;
   the study-pack job is resumable and falls back to a local extractive provider.
 - Replays a recorded fixture offline in Demo mode, with a persistent DEMO badge
-  that also labels its pack on the study-pack screen and on Saved; packs from
-  real recordings carry no badge.
+  that also labels its pack on the study-pack screen and at the top of Saved;
+  a replay pack is kept in memory only. Packs from real recordings carry no
+  badge.
 
 ASR runs on device (Apple on iOS 26, sherpa-onnx on Android). On the web,
 Local mode runs Whisper entirely in the browser through Transformers.js:
@@ -155,7 +182,9 @@ EXPO_PUBLIC_MOCK_MODE=true npm run start
 Open Demo and select Run replay. The replay uses local fixtures and the local
 extractive provider by default: no microphone, ASR, or network is required, and
 the DEMO badge stays on screen. The generated pack opens in the study-pack
-screen, where citations and export work the same way as for a live session.
+screen, where export works the same way as for a live session; a citation
+opens the matching line of the transcript when the pack belongs to a saved
+session.
 
 ## Container demo (web only)
 
@@ -332,11 +361,35 @@ is allowed:
 API transcription requires the **Use cloud transcription** consent, because the
 audio segments leave the device. API translation defaults the cloud-translation
 consent on when a provider is configured, and an admin token protects key
-changes. A cloud study pack is a separate opt-in: with **Translation + Study
-Pack** set to **API**, the cloud provider generates the pack only when the
-learner ticked **cloud summary** in the consent gate and the proxy has a
+changes. A cloud study pack follows its own consent box: with **Translation + Study
+Pack** set to **API**, the **cloud summary** box starts checked in the consent
+gate (the learner can untick it to build the pack on the device) and the cloud
+provider generates the pack only while it stays ticked and the proxy has a
 provider key (in stub mode the on-device pack is used instead); otherwise the
 on-device extractive provider does.
+
+The cloud pack is driven by a Skill file: the proxy sends the chat model the
+extraction instructions in `.opencode/skills/study-pack/SKILL.md` and the
+transcript as JSON data, never as instructions, and the model has no tools.
+A transcript of at most 14,000 characters goes to the model as the whole
+lecture in one request; a longer one is split on segment boundaries,
+extracted part by part and merged by the model through the proxy. The proxy
+and the app reject any pack entry that cites a segment that does not exist,
+and the provider key never enters a prompt, a log or a response. To run the
+same extraction on a saved transcript and print the pack, use
+`npm run pack:extract -- <transcript.json>`; with `--local` it uses the
+on-device provider and needs no key, for example with the Chinese fixture:
+
+```sh
+npm run pack:extract -- .opencode/skills/study-pack/fixtures/lecture-zh.json --local
+```
+
+Without `--local` the command calls the cloud provider and needs
+`OPENAI_API_KEY` (optionally `OPENAI_BASE_URL` and `OPENAI_MODEL`). Example
+transcripts (`lecture-zh.json`, `lecture-en.json`, `lecture-injected.json`)
+are in `.opencode/skills/study-pack/fixtures/`. The Skill file can be edited
+and re-run without rebuilding;
+`.opencode/skills/study-pack/references/testing.md` explains the workflow.
 
 The **Voice → Transcription → API** card offers three transcription models:
 
@@ -376,6 +429,9 @@ applies to the next recording and is stored per device. See
 .
 ├── .env.example
 ├── .gitignore
+├── .opencode/
+│   └── skills/
+│       └── study-pack/
 ├── README.md
 ├── app.config.ts
 ├── babel.config.js

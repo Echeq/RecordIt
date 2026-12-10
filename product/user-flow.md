@@ -2,8 +2,8 @@
 
 This is the shipped user flow. The node count is 15, within the 15-node limit.
 The flow covers the placeholder shell, the RecordIt entry, the loading screen,
-the two independent pipeline choices (ASR and translation), and the study pack
-generated when the session stops.
+the two independent pipeline choices (ASR and translation), the study pack
+generated when the session stops, and the saved session screens.
 
 ```mermaid
 %% Node count: 15 nodes (within the 15-node limit).
@@ -24,7 +24,7 @@ flowchart TD
   Q -->|API| S[Live<br/>API lane / pack]
   R --> K[Pause / resume / stop]
   S --> K
-  K --> L[Saved / study pack<br/>generated on stop · DEMO badge on replay packs]
+  K --> L[Saved list · session screen<br/>Transcript / Study pack · DEMO badge on replay packs]
   D -->|Saved| L
 ```
 
@@ -39,19 +39,29 @@ segments to the proxy (experimental, OpenAI tested). Local translation uses
 ML Kit on native (native only, so the web must use API); API translation calls
 the provider through the companion proxy. When a real recording stops, the app
 generates a study pack for that session: the live screen shows "Generating
-study pack…" and then enables **View study pack**. The local extractive
-provider runs unless **Translation + Study Pack** is **API** and the learner
-ticked **cloud summary** in the consent gate, which routes the pack through
-the proxy, with a local retry when the cloud run fails. If generation fails,
+study pack…" and then enables **View study pack**. The pack
+(`LecturePack JSON v2`) has three sections — **Important**, **Class content**
+and **Extra** — and every entry cites the transcript segments it comes from.
+The local extractive provider runs unless **Translation + Study Pack** is
+**API** and the learner ticked **cloud summary** in the consent gate, which
+routes the pack through the proxy, with a local retry when the cloud run
+fails. If generation fails,
 the screen shows the reason and **Retry study pack**; a recording with no
 transcript says so instead of showing a pack. A pack from demo replay carries
-a DEMO badge; a pack from a real recording carries none.
+a DEMO badge; a pack from a real recording carries none. The session is saved
+on the device: **Saved** lists every saved session, most recent first, and
+tapping one opens a session screen with a **Transcript** tab (the whole
+transcript, line by line, with its time and its translation) and a **Study
+pack** tab. Tapping a citation opens and highlights the matching transcript
+line, and the session screen can delete the session from the device. On the
+web the saved sessions live in the browser, so clearing its site data removes
+them.
 
 ## Screen map
 
 The prototype is the running app. A four-tab bottom bar holds the main
-destinations, and the RecordIt, loading, live and study-pack screens are pushed
-above it:
+destinations, and the RecordIt, loading, live, saved-session and study-pack
+screens are pushed above it:
 
 - **Schedule** (`/`) — today's date and week strip plus the empty placeholder.
   It is not a working feed.
@@ -81,16 +91,28 @@ Pushed screens:
   tested). **Translation + Study Pack** picks Local (native ML Kit + local
   extractive pack; web must use API) or API (provider pills, key, base URL, chat
   and transcription models, admin token and the remember switch).
-- **Saved** (`/recordit/saved`) — the latest pack with its session id, date
-  and provenance, from a real recording or from demo replay (with a DEMO
-  badge), or an empty state that returns to pair selection.
+- **Saved** (`/recordit/saved`) — every session saved on the device, most
+  recent first: date, duration, number of transcript lines and whether it has
+  a cloud or an on-device study pack. A pack from demo replay stays at the top
+  of the list with a DEMO badge. When nothing is saved, an empty state returns
+  to pair selection.
+- **Session** (`/recordit/session`) — one saved session with two tabs:
+  **Transcript** (the whole transcript, line by line, with its time and its
+  translation, kept exactly as it was transcribed) and **Study pack** (the
+  three sections). Tapping a citation in the study pack opens the matching
+  line of the transcript and highlights it. The screen can delete the session,
+  which removes its transcript and study pack from the device.
 - **Consent + Live** — consent gate followed by recorder controls, the
   transcript, one translated lane, pause/resume, stop, and degraded banners.
-- **Study pack** (`/study`) — summary, glossary, dates, flashcards, quiz,
-  off-topic items, citations and export, for the pack of a real recording or
-  a demo replay; a replay pack carries a DEMO badge.
+- **Study pack** (`/study`) — three sections in this order: **Important**
+  (homework, exams with the date as it was stated, highlighted topics),
+  **Class content** (topic, summary, key points, glossary) and **Extra**
+  (remarks that are not important for study); every entry cites the
+  transcript segments it comes from. The screen shows the pack of a real
+  recording or a demo replay, with export; a replay pack carries a DEMO
+  badge.
 - **Demo** (`/demo`) — fixture replay and preflight checks, reachable only from
   the RecordIt hub.
 
-The RecordIt, loading, live and study-pack routes sit above the tab bar, so the
-bar keeps its place while the user prepares or records.
+The RecordIt, loading, live, session and study-pack routes sit above the tab
+bar, so the bar keeps its place while the user prepares or records.

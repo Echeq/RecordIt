@@ -6,14 +6,20 @@
  * body limits, status mapping) live in main.ts.
  */
 
-import { validateLecturePack, type LecturePackV1 } from "../domain/lecturepack";
+import {
+  validateLecturePackV2,
+  type LecturePackV2,
+} from "../domain/lecturepack-v2";
 import {
   ApiError,
+  citedSegmentIds,
   errorBody,
   isAllowedAudioMimeType,
   MAX_TRANSCRIBE_AUDIO_BYTES,
   validateStudyPackBody,
+  validateStudyPackMergeBody,
   validateTranslateBody,
+  type StudyPackMergeRequestBody,
   type StudyPackRequestBody,
   type TranscribeRequestBody,
   type TranscribeResponseBody,
@@ -21,7 +27,7 @@ import {
   type TranslationItem,
 } from "./contracts";
 import type { CredentialStore } from "./credentials";
-import { stubStudyPack, stubTranslate } from "./stub";
+import { stubMergePacks, stubStudyPack, stubTranslate } from "./stub";
 import type { Provider } from "./provider";
 
 /** Which provider implementation the handlers must use. */
@@ -254,7 +260,12 @@ export async function handleStudyPack(
         ? stubStudyPack(input)
         : await deps.provider.studyPack(input);
 
-    const validation = validateLecturePack(candidate);
+    // The known segment ids also turn every citation of a segment that was
+    // not part of the request into a validation error.
+    const validation = validateLecturePackV2(
+      candidate,
+      new Set(input.segments.map((segment) => segment.id)),
+    );
     if (!validation.ok) {
       throw new ApiError(
         502,
@@ -263,34 +274,55 @@ export async function handleStudyPack(
         validation.errors,
       );
     }
-    const pack: LecturePackV1 = validation.value;
+    const pack: LecturePackV2 = validation.value;
 
-    const segmentIds = new Set(input.segments.map((segment) => segment.id));
-    const citedEntries = [
-      ...pack.glossary,
-      ...pack.dates,
-      ...pack.flashcards,
-      ...pack.quiz,
-      ...pack.offTopic,
-    ];
-    for (const entry of citedEntries) {
-      if (entry.segmentIds.length === 0) {
-        throw new ApiError(
-          502,
-          "invalid_provider_response",
-          "The study pack contains a citation without segment ids.",
-        );
-      }
-      for (const id of entry.segmentIds) {
-        if (!segmentIds.has(id)) {
-          throw new ApiError(
-            502,
-            "invalid_provider_response",
-            `The study pack cites unknown segment ${id}.`,
-          );
-        }
-      }
+    return { status: 200, body: pack };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Handles POST /v1/study-pack/merge. */
+export async function handleStudyPackMerge(
+  body: unknown,
+  deps: HandlerDeps,
+): Promise<HandlerResult> {
+  const parsed = validateStudyPackMergeBody(body);
+  if (!parsed.ok) {
+    return {
+      status: parsed.status,
+      body: errorBody(
+        parsed.code,
+        parsed.status === 403
+          ? "Cloud summary consent is required."
+          : "Invalid study-pack merge request body.",
+        parsed.errors,
+      ),
+    };
+  }
+
+  try {
+    const input: StudyPackMergeRequestBody = parsed.value;
+    const candidate: unknown =
+      deps.getMode() === "stub"
+        ? stubMergePacks(input)
+        : await deps.provider.mergeStudyPacks(input);
+
+    // A merge recombines the notes of the partial packs and never reads the
+    // transcript, so a citation of any other segment is a validation error.
+    const validation = validateLecturePackV2(
+      candidate,
+      citedSegmentIds(input.packs),
+    );
+    if (!validation.ok) {
+      throw new ApiError(
+        502,
+        "invalid_provider_response",
+        "The merged study pack failed schema validation.",
+        validation.errors,
+      );
     }
+    const pack: LecturePackV2 = validation.value;
 
     return { status: 200, body: pack };
   } catch (error) {

@@ -13,10 +13,7 @@
     "skipLibCheck": true,
     "noEmitOnError": true
   },
-  "include": [
-    "src/server/**/*.ts",
-    "src/domain/lecturepack.ts"
-  ],
+  "include": ["src/server/**/*.ts"],
   "exclude": [
     "node_modules",
     "dist",

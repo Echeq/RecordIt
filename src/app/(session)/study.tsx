@@ -3,7 +3,7 @@ import { Link, router, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { parseLecturePack } from "@/domain/lecturepack";
+import { parseLecturePackV2 } from "@/domain/lecturepack-v2";
 import {
   StudyPackScreen,
   createExpoExportPort,
@@ -37,11 +37,12 @@ function countSegments(view: StudyPackView): number {
     segmentIds.forEach((segmentId) => ids.add(segmentId));
   };
 
-  view.dates.forEach((entry) => collect(entry.segmentIds));
-  view.glossary.forEach((entry) => collect(entry.segmentIds));
-  view.flashcards.forEach((entry) => collect(entry.segmentIds));
-  view.quiz.forEach((entry) => collect(entry.segmentIds));
-  view.offTopic.forEach((entry) => collect(entry.segmentIds));
+  view.important.homework.forEach((entry) => collect(entry.segmentIds));
+  view.important.exams.forEach((entry) => collect(entry.segmentIds));
+  view.important.highlighted.forEach((entry) => collect(entry.segmentIds));
+  view.classContent.keyPoints.forEach((entry) => collect(entry.segmentIds));
+  view.classContent.glossary.forEach((entry) => collect(entry.segmentIds));
+  view.extra.forEach((entry) => collect(entry.segmentIds));
 
   return ids.size;
 }
@@ -63,7 +64,7 @@ export default function StudyPackRoute() {
 
   const resolved = useMemo(() => {
     if (packParam !== undefined) {
-      const parsed = parseLecturePack(packParam);
+      const parsed = parseLecturePackV2(packParam);
       if (parsed.ok) {
         return { pack: parsed.value, origin: undefined, error: undefined };
       }
@@ -92,15 +93,30 @@ export default function StudyPackRoute() {
     [view],
   );
 
-  const onCitationPress = useCallback((target: CitationTarget): void => {
-    router.push({
-      pathname: "/live",
-      params: {
-        segmentId: target.segmentId,
-        startMs: String(target.startMs),
-      },
-    });
-  }, []);
+  const onCitationPress = useCallback(
+    (target: CitationTarget): void => {
+      if (sessionId !== undefined) {
+        // A saved session keeps its transcript on its own screen.
+        router.push({
+          pathname: "/recordit/session",
+          params: {
+            sessionId,
+            tab: "transcript",
+            segmentId: target.segmentId,
+          },
+        });
+        return;
+      }
+      router.push({
+        pathname: "/live",
+        params: {
+          segmentId: target.segmentId,
+          startMs: String(target.startMs),
+        },
+      });
+    },
+    [sessionId],
+  );
 
   const onExport = useCallback(async (): Promise<void> => {
     if (pack === null) {
@@ -174,7 +190,7 @@ export default function StudyPackRoute() {
             <EmptyState
               body={
                 resolved.error ??
-                "Finish a live session to generate a summary, glossary, dates, flashcards, a quiz and off-topic notes."
+                "Finish a live session to get the important information, the class content with its glossary, and the extra remarks."
               }
               icon="document-text-outline"
               title="No study pack yet"

@@ -35,6 +35,7 @@ import {
 import { MemoryChunkStore } from "@/features/study-pack";
 import type { TargetLang, TranslationMode } from "@/features/translation";
 
+import { getBrowserRepositories } from "./browser-repositories";
 import { createMockLiveDeps } from "./mock-deps";
 import type { LiveSessionDeps, TranscriptFeed } from "./ports";
 import { createStudyPackPort } from "./study-pack-port";
@@ -349,10 +350,9 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
   let platform: Platform;
 
   if (isWeb) {
-    // The browser has no SQLite/wa-sqlite story that survives COOP, and the
-    // session only lives as long as the tab, so keep it in memory.
-    const memory = await import("@/domain/memory");
-    repos = memory.createMemoryRepositories();
+    // The browser shares one repository set for the whole page. It is
+    // persisted in IndexedDB, so saved sessions survive a page reload.
+    repos = await getBrowserRepositories();
     port = recorderFeature.createWebRecorderPort();
     recordingsDir = "web";
     platform = "web";

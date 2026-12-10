@@ -29,6 +29,7 @@ export {
 } from "./credentials";
 export {
   handleStudyPack,
+  handleStudyPackMerge,
   handleTranslate,
   type HandlerDeps,
   type HandlerResult,
@@ -36,12 +37,15 @@ export {
 } from "./handlers";
 export {
   ApiError,
+  citedSegmentIds,
   containsForbiddenAudioField,
   errorBody,
   validateStudyPackBody,
+  validateStudyPackMergeBody,
   validateTranslateBody,
   type ApiErrorBody,
   type SourceLang,
+  type StudyPackMergeRequestBody,
   type StudyPackRequestBody,
   type StudyPackSessionInput,
   type StudyPackSegmentInput,

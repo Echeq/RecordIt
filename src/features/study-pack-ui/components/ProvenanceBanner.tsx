@@ -1,12 +1,12 @@
 import { StyleSheet, Text, View } from "react-native";
 
 import { colors, radii, spacing, typography } from "@/ui";
-import type { LecturePackProvenance } from "@/domain/lecturepack";
+import type { LecturePackV2Provenance } from "@/domain/lecturepack-v2";
 
 import { formatGeneratedAt } from "../format";
 
 export interface ProvenanceBannerProps {
-  readonly provenance: LecturePackProvenance;
+  readonly provenance: LecturePackV2Provenance;
 }
 
 /**

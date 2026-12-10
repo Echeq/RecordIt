@@ -6,7 +6,7 @@
  * truly optional rather than represented by `null`.
  */
 
-import type { LecturePackGenerator, LecturePackV1 } from "./lecturepack";
+import type { LecturePackGenerator, LecturePackV2 } from "./lecturepack-v2";
 
 /** Lifecycle of a lecture session. */
 export type SessionStatus =
@@ -130,11 +130,19 @@ export interface Job {
 /** Lifecycle of a stored study pack. */
 export type StudyPackStatus = "queued" | "running" | "complete" | "failed";
 
-/** Persisted post-class study pack for one session. */
+/**
+ * Persisted post-class study pack for one session.
+ *
+ * Migration note: `content` is typed as a LecturePack JSON v2 document since
+ * the pack pipeline moved to v2. Only this TypeScript type changed; the
+ * SQLite `content` column still stores the document as JSON text and no
+ * stored row is rewritten, so a row written by an older build may still hold
+ * a v1 document.
+ */
 export interface StudyPackRecord {
   readonly sessionId: string;
   readonly schemaVersion: string;
-  readonly content: LecturePackV1;
+  readonly content: LecturePackV2;
   readonly generator: LecturePackGenerator;
   readonly status: StudyPackStatus;
   readonly updatedAt: number;

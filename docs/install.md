@@ -171,6 +171,28 @@ sends a one-token chat completion and reports **OK** with the provider's reply,
 or the provider's own error. Keys stay in the proxy process and are never
 returned to the browser.
 
+### Adjusting the study pack Skill
+
+A Skill file holds the study pack extraction instructions:
+`.opencode/skills/study-pack/SKILL.md`. It tells the chat model how to extract
+a study pack from a transcript. The merge instructions are in
+`.opencode/skills/study-pack/references/merge.md`.
+
+To try the Skill on a saved transcript, run this from the repository root:
+
+```bash
+npm run pack:extract -- .opencode/skills/study-pack/fixtures/lecture-zh.json --local
+```
+
+The command prints the study pack for that transcript. `--local` uses the
+on-device provider and needs no key. Cloud mode needs `OPENAI_API_KEY` and
+optionally `OPENAI_BASE_URL` and `OPENAI_MODEL`.
+
+The proxy loads the Skill files at start and caches them, so restart the proxy
+after editing them. The container image includes the Skill files at build
+time, so rebuild the image after editing them too. The testing guide is
+`.opencode/skills/study-pack/references/testing.md`.
+
 ## Admin token
 
 Credential changes are locked behind an admin token. There are two ways to get

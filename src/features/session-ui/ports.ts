@@ -21,8 +21,8 @@ import type {
 } from "@/features/translation";
 import type {
   LecturePackGenerator,
-  LecturePackV1,
-} from "@/domain/lecturepack";
+  LecturePackV2,
+} from "@/domain/lecturepack-v2";
 import type { ConsentScope, Segment } from "@/domain/types";
 
 /** Read-only snapshot the hook needs from the recorder service. */
@@ -129,7 +129,7 @@ export interface SegmentStoreLike {
 
 /** Result of one study-pack generation run. */
 export interface StudyPackGenerateResult {
-  readonly pack: LecturePackV1;
+  readonly pack: LecturePackV2;
   readonly generator: LecturePackGenerator;
 }
 

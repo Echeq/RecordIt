@@ -5,7 +5,7 @@
  * needs and never own recorder, ASR or translation business rules.
  */
 
-import type { LecturePackGenerator } from "@/domain/lecturepack";
+import type { LecturePackGenerator } from "@/domain/lecturepack-v2";
 import type { RecorderStatus } from "@/features/recorder";
 import type {
   TargetLang,

@@ -41,6 +41,8 @@ export interface ConsentGateProps {
    * Whether the API translation pipeline is selected. Known before the proxy
    * status resolves, so it takes precedence over `cloudConfigured`: the
    * checkbox starts checked even while the proxy has not reported a provider.
+   * It also sets the initial state of the cloud study-pack checkbox and
+   * decides whether its description says the box is on.
    */
   cloudTranslationDefault?: boolean;
 }
@@ -90,7 +92,9 @@ function CheckboxRow(props: CheckboxRowProps): JSX.Element {
  * Consent gate shown before the recorder can be armed.
  *
  * Recording and transcription are mandatory. Cloud translation and cloud
- * summary are explicit, separate opt-ins.
+ * summary are not separate opt-ins: both follow the API pipeline selection,
+ * start checked only when it is selected and can be unticked before the
+ * session starts.
  */
 export function ConsentGate({
   onAccept,
@@ -111,7 +115,7 @@ export function ConsentGate({
       (cloudTranslationDefault ?? cloudConfigured ?? false),
   );
   const [cloudSummary, setCloudSummary] = useState(
-    initial?.cloudSummary ?? false,
+    initial?.cloudSummary ?? cloudTranslationDefault ?? false,
   );
   const [showPrivacy, setShowPrivacy] = useState(false);
 
@@ -124,6 +128,12 @@ export function ConsentGate({
     !usesWebServerAsr &&
     !requiresCloudTranscription &&
     webAsrOverride !== "browser";
+
+  // The study-pack box starts checked only when the API pipeline is selected,
+  // so its description may say it is on only in that case.
+  const cloudSummaryDescription = cloudTranslationDefault
+    ? "Transcript text is sent to the AI provider after the lecture to write the study pack. It is on because the API pipeline is selected; untick it to build the pack on this device."
+    : "Transcript text may be sent to the AI provider after the lecture to write the study pack.";
 
   const canAccept =
     record &&
@@ -239,7 +249,7 @@ export function ConsentGate({
         <CheckboxRow
           testID="consent-cloud-summary"
           label="Use cloud study-pack summary"
-          description="Transcript text may be sent to the summary service after the lecture ends."
+          description={cloudSummaryDescription}
           required={false}
           checked={cloudSummary}
           last
@@ -263,8 +273,8 @@ export function ConsentGate({
         <Text style={styles.privacy} testID="privacy-note">
           Audio stays on this device and is deleted with the session. On-device
           transcription never uploads audio. Cloud translation and cloud summary
-          send only transcript text, only when you opt in, and never include the
-          audio file or provider keys.
+          send only transcript text, only for the options you leave checked on
+          this screen, and never include the audio file or provider keys.
         </Text>
       ) : null}
 

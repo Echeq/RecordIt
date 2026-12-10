@@ -117,6 +117,12 @@ export default function DemoScreen() {
 
   const blockedByFailure = failure !== "none";
   const runLabel = running ? "Running" : blockedByFailure ? "Blocked" : "Start";
+  const importantNoteCount =
+    result === null
+      ? 0
+      : result.pack.important.homework.length +
+        result.pack.important.exams.length +
+        result.pack.important.highlighted.length;
 
   return (
     <View style={styles.root}>
@@ -320,10 +326,13 @@ export default function DemoScreen() {
                 Translations: {result.translations.length}
               </Text>
               <Text style={styles.resultLine}>
-                Flashcards: {result.pack.flashcards.length}
+                Important notes: {importantNoteCount}
               </Text>
               <Text style={styles.resultLine}>
-                Quiz questions: {result.pack.quiz.length}
+                Key points: {result.pack.classContent.keyPoints.length}
+              </Text>
+              <Text style={styles.resultLine}>
+                Glossary terms: {result.pack.classContent.glossary.length}
               </Text>
             </View>
             <Link href="/study" asChild>

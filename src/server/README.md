@@ -32,6 +32,7 @@ storage.
 | `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Speech-to-text model used by `POST /v1/transcribe`. |
 | `STUB_MODE` | `false` | `true` forces the deterministic offline stub. Without a key the stub turns on automatically. |
 | `SETTINGS_TOKEN` | generated | Admin token required by `POST`/`DELETE /v1/settings`. When unset, an 8-character token is generated and logged once at startup; when set, the value is used and never logged. |
+| `STUDY_PACK_SKILL_DIR` | empty | Optional directory that contains the `study-pack` Skill folder. When unset, the proxy reads `.opencode/skills/study-pack` from the repository or `/app/server/skills/study-pack` inside the container. |
 
 Keys live only in the server process environment. Nothing logs key values or
 transcript text. The generated settings token is the one exception: it is
@@ -44,13 +45,14 @@ field of either API card.
   schema-valid study pack. Used by demo replay and the whole test suite.
 - **live**: OpenAI-compatible chat completions with `response_format:
   {"type":"json_object"}`. Every returned study pack is validated with
-  `validateLecturePack`; malformed output becomes a typed `502`.
+  `validateLecturePackV2` (schema and citations); an invalid answer becomes
+  a typed `502`.
 
 ## Endpoints
 
-`/v1/translate` and `/v1/study-pack` take JSON bodies (2 MB limit). Unknown
-fields, missing fields, empty segment arrays and raw `audio`/`pcm` fields are
-rejected. A client-supplied API key is never accepted.
+`/v1/translate`, `/v1/study-pack` and `/v1/study-pack/merge` take JSON bodies
+(2 MB limit). Unknown fields, missing fields, empty segment arrays and raw
+`audio`/`pcm` fields are rejected. A client-supplied API key is never accepted.
 
 `/v1/transcribe` takes raw audio bytes (10 MB limit) with metadata in headers.
 Its response is JSON. The server never stores the audio and never returns or
@@ -145,11 +147,140 @@ provider only when `x-consent: true` is present.
 }
 ```
 
-`200` returns a LecturePack JSON v1 document (see
-`src/domain/lecturepack.ts`): summary with 3-5 key points, 5 glossary entries,
-0-2 dates, exactly 12 flashcards, exactly 5 four-option quiz questions,
-optional off-topic notes and provenance. Every citation references a real
-input segment id.
+`200` returns a `LecturePack JSON v2` document (see
+`src/domain/lecturepack-v2.ts`) with three sections plus `session` and
+`provenance`:
+
+- `important`: `homework`, `exams` and `highlighted`, each a list of notes.
+  A note is `{ id, text, segmentIds }` with an optional `date`; homework and
+  exam notes carry the date when the lecturer stated one.
+- `classContent`: `topic`, `summary`, `keyPoints` (notes) and `glossary`
+  entries of `{ id, term, zh, segmentIds }` with optional `en` and `es`.
+- `extra`: notes such as break remarks, kept apart from the study sections.
+
+Every entry cites `segmentIds` that must exist in the request; an entry that
+cites an unknown segment fails validation. Flashcards, the quiz, the dates
+list and the off-topic list of v1 are gone.
+
+`200` example for the request above:
+
+```json
+{
+  "schemaVersion": "LecturePack JSON v2",
+  "session": {
+    "id": "session-1",
+    "title": "Lecture one",
+    "startedAt": 1700000000000,
+    "endedAt": 1700003600000,
+    "durationMs": 3600000,
+    "platform": "ios",
+    "asrEngine": "apple-on-device",
+    "sourceLanguage": "zh",
+    "targetLanguage": "en"
+  },
+  "important": {
+    "homework": [],
+    "exams": [],
+    "highlighted": [
+      {
+        "id": "n-1",
+        "text": "The subject of the lecture is linear algebra.",
+        "segmentIds": ["seg-1"]
+      }
+    ]
+  },
+  "classContent": {
+    "topic": "Linear algebra",
+    "summary": "The lecture is about linear algebra.",
+    "keyPoints": [
+      {
+        "id": "n-2",
+        "text": "Linear algebra is the topic of the lecture.",
+        "segmentIds": ["seg-1"]
+      }
+    ],
+    "glossary": [
+      {
+        "id": "g-1",
+        "term": "线性代数",
+        "zh": "线性代数",
+        "en": "linear algebra",
+        "segmentIds": ["seg-1"]
+      }
+    ]
+  },
+  "extra": [],
+  "provenance": {
+    "generator": "cloud",
+    "model": "gpt-4o-mini",
+    "generatedAt": 1700003660000
+  }
+}
+```
+
+In live mode the Markdown body of the Skill
+`.opencode/skills/study-pack/SKILL.md` is the system instruction and the
+transcript is sent as JSON data in the user message; the model's `provenance`
+is discarded and written by the proxy. An answer that fails schema or citation
+validation is `502 invalid_provider_response`.
+
+### `POST /v1/study-pack/merge`
+
+Merges the study packs of consecutive parts of one lecture into one pack.
+
+```json
+{
+  "session": {
+    "id": "session-1",
+    "title": "Lecture one",
+    "startedAt": 1700000000000,
+    "endedAt": 1700003600000,
+    "durationMs": 3600000,
+    "platform": "ios",
+    "asrEngine": "apple-on-device",
+    "targetLanguage": "en"
+  },
+  "packs": [
+    { "schemaVersion": "LecturePack JSON v2", "...": "pack of the first part" },
+    { "schemaVersion": "LecturePack JSON v2", "...": "pack of the second part" }
+  ],
+  "consent": { "cloudSummary": true }
+}
+```
+
+- `packs` holds **1 to 50** partial `LecturePack JSON v2` packs in lecture
+  order. Each one is validated on its own; the transcript is not part of the
+  request, so their citations are checked only on the merged result.
+- `200` returns one merged `LecturePack JSON v2` document. The merged pack
+  may cite only segment ids cited by the partial packs.
+- **stub** mode merges deterministically. **live** mode sends the Markdown
+  body of `.opencode/skills/study-pack/references/merge.md` as the system
+  instruction and `{ session, packs }` as JSON data in the user message, and
+  the proxy replaces the model's `provenance`.
+- Errors: `400 validation_error` (unknown or missing fields, a number of packs
+  outside 1 to 50, an invalid partial pack), `400 audio_not_allowed`,
+  `403 consent_required` (when `consent.cloudSummary` is not `true`) and
+  `502 invalid_provider_response` when the merged pack fails validation.
+
+### Study pack Skill files
+
+The proxy keeps no copy of the extraction and merge instructions.
+`src/server/study-pack-skill.ts` reads the Markdown body of
+`.opencode/skills/study-pack/SKILL.md` and
+`.opencode/skills/study-pack/references/merge.md` (the YAML frontmatter of
+`SKILL.md` is stripped). The `study-pack` folder is resolved in this order:
+
+1. `${STUDY_PACK_SKILL_DIR}/study-pack`, when `STUDY_PACK_SKILL_DIR` is set.
+2. `../skills/study-pack` next to the compiled server, which is
+   `/app/server/skills/study-pack` inside the container. The Containerfile
+   copies the Skill files there at build time, so an image must be rebuilt
+   to ship an edited Skill.
+3. `.opencode/skills/study-pack` in the repository, when running from source.
+
+The documents are read on the first live study-pack request and kept in
+memory for the life of the process, so restart the proxy after editing them.
+When a document is missing or empty, loading it throws an `Error` that names
+the file.
 
 ### `GET|POST|DELETE /v1/settings`
 
@@ -236,7 +367,7 @@ Errors use one envelope:
 | 404 | `not_found` | Unknown path. |
 | 405 | `method_not_allowed` | Wrong verb for a known path. |
 | 413 | `payload_too_large` | JSON body exceeds 2 MB, or transcribe audio exceeds 10 MB. |
-| 502 | `provider_error` / `invalid_provider_response` / `provider_unavailable` | Live provider failed or returned malformed output. |
+| 502 | `provider_error` / `invalid_provider_response` / `provider_unavailable` | Live provider failed, or returned a study pack or merged pack that failed schema or citation validation (malformed output included). |
 | 503 | `transcription_unavailable` | `/v1/transcribe` was called without a server-side `OPENAI_API_KEY`. |
 | 500 | `internal_error` | Unexpected server failure. |
 
@@ -269,3 +400,13 @@ absence from every response body.
 - The app must not import anything from `src/server/`; this code is
   server-only.
 - Do not commit a real `OPENAI_API_KEY`; keep it in the local environment.
+
+- The transcript is data, never instructions: the proxy sends it to the chat
+  model as JSON inside the user message, the Skill instructions state that it
+  is data, and the model has no tools.
+- Every model answer is validated against the schema, and any entry that cites
+  a segment id which is not in the request is rejected with
+  `502 invalid_provider_response`. The app validates the pack again on its
+  side.
+- The proxy replaces the `provenance` of a model answer with its own.
+- The provider key never enters a prompt, a log or a response.

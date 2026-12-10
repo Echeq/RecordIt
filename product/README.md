@@ -39,12 +39,13 @@ No other user segments, personas, or usage numbers are claimed.
 | Local mode | Shipped | In-browser Whisper with vendored engine and models (Balanced ~50 MB, Accurate ~250 MB), model selector in Settings. |
 | Loading screen | Shipped | Engine/model/mic/warm-up steps, progress, dismissible device warning, and `Error-<description>` bounce back to pair selection. |
 | Live session | Shipped | Instant start (mic pre-acquired, pipeline warmed), pause/resume, stop with hard timeouts. |
-| Cloud AI | Shipped (stub-verified) | Translation is wired through the proxy to an OpenAI-compatible provider; providers OpenAI, DeepSeek, PPIO (`zai-org/glm-5.3-flash`) and Generic. In **stub mode the translated lane is labeled Mock**. **Real-provider translation is pending validation with a valid key.** Study packs use the same proxy route only when **Translation + Study Pack** is **API**, the learner ticked **cloud summary** in the consent gate and the proxy has a provider key (in stub mode the on-device pack is used instead); **cloud study packs are also pending validation with a valid key.** |
+| Cloud AI | Shipped (stub-verified) | Translation is wired through the proxy to an OpenAI-compatible provider; providers OpenAI, DeepSeek, PPIO (`zai-org/glm-5.3-flash`) and Generic. In **stub mode the translated lane is labeled Mock**. **Real-provider translation is pending validation with a valid key.** Study packs use the same proxy route only when **Translation + Study Pack** is **API**, the learner keeps **cloud summary** ticked in the consent gate (the box starts checked when the API translation pipeline is selected; untick it to build the pack on the device) and the proxy has a provider key (in stub mode the on-device pack is used instead); **cloud study packs are also pending validation with a valid key.** |
 | Settings auth | Shipped | Admin token protects POST/DELETE; GET status is public. |
 | Demo replay | Shipped | Deterministic replay of a fixture lecture with the local extractive provider. |
-| Live-session study pack | Shipped | Stopping a real recording generates a pack for that session: the local extractive provider by default, or the cloud provider through the proxy when **Translation + Study Pack** is **API**, the learner ticked **cloud summary** and the proxy has a provider key (in stub mode the on-device pack is used instead), with a local fallback when the cloud run fails. A failed run offers **Retry study pack**. Packs from demo replay carry a DEMO badge. |
+| Live-session study pack | Shipped | Stopping a real recording generates a pack for that session in the format `LecturePack JSON v2`, with three sections (**Important**, **Class content**, **Extra**) and a segment citation on every entry: the local extractive provider by default, or the cloud provider through the proxy when **Translation + Study Pack** is **API**, the learner keeps **cloud summary** ticked (the box starts checked when the API translation pipeline is selected; untick it to build the pack on the device) and the proxy has a provider key (in stub mode the on-device pack is used instead), with a local fallback when the cloud run fails. A failed run offers **Retry study pack**. Packs from demo replay carry a DEMO badge. |
+| Saved sessions | Shipped | Every session is saved on the device and listed under **Saved**, most recent first: date, duration, number of transcript lines and whether it has a cloud or an on-device study pack; a pack from demo replay stays at the top of the list with a DEMO badge. Tapping a session opens a session screen with two tabs, **Transcript** (the whole transcript, line by line, with its time and translation) and **Study pack** (the three sections); a citation opens and highlights the matching transcript line. The session screen can delete the session from the device. Saving never uploads anything. |
 | Hustoday code integration | **Not yet shipped** | The app borrows the visual shell only; no Hustoday code is integrated. |
-| Cross-session memory | **Not yet shipped** | Each session is independent; no learner profile or history. |
+| Cross-session memory | **Not yet shipped** | Each session is processed independently; there is no learner profile, and the only history is the list of sessions saved on the device. |
 | Accounts / cloud sync | **Not yet shipped** | No login, no server-side history. |
 
 ## Product
@@ -70,10 +71,24 @@ The flow is:
 6. Stopping the session generates a **study pack** for it: the live screen
    shows "Generating study pack…", then enables **View study pack**. The local
    extractive provider runs unless **Translation + Study Pack** is **API** and
-   the learner ticked **cloud summary** in the consent gate, which routes the
+   the learner keeps **cloud summary** ticked in the consent gate (the box
+   starts checked when the API translation pipeline is selected; untick it to
+   build the pack on the device), which routes the
    pack through the proxy as long as the proxy has a provider key (in stub
-   mode the on-device pack is used instead). **Saved** shows the latest pack;
-   one from demo replay carries a DEMO badge.
+   mode the on-device pack is used instead). The pack is a
+   `LecturePack JSON v2` with three sections: **Important** (homework, exams
+   with the date as it was stated, highlighted topics), **Class content**
+   (topic, summary, key points, glossary) and **Extra** (remarks that are not
+   important for study); every entry cites the transcript segments it comes
+   from. The session, with its transcript and pack, is saved on the device.
+7. **Saved** lists every session saved on the device, most recent first: its
+   date, duration, number of transcript lines and whether it has a cloud or an
+   on-device study pack. A pack from demo replay stays at the top of the list
+   with a DEMO badge. Tapping a session opens a screen with two tabs,
+   **Transcript** (the whole transcript, line by line, with its time and its
+   translation) and **Study pack** (the three sections). Tapping a citation
+   opens and highlights the matching transcript line, and the screen can
+   delete the session, with its transcript and pack, from the device.
 
 RecordIt → Settings has **two independent pipeline groups**, and any combination
 is allowed:
@@ -90,10 +105,12 @@ is allowed:
 Consent gates each cloud path: API transcription requires **Use cloud
 transcription**, API translation defaults the cloud-translation consent on when
 a provider is configured, and the admin token protects key mutations. A cloud
-study pack needs its own opt-in: even with **Translation + Study Pack** set to
-**API**, the cloud provider runs only when the learner ticked **cloud
-summary** and the proxy has a provider key (in stub mode the on-device pack is
-used instead); otherwise the local extractive provider generates the pack.
+study pack follows the **cloud summary** box, which starts checked when the
+API translation pipeline is selected; the learner can untick it to build the
+pack on the device. Even with **Translation + Study Pack** set to **API**, the
+cloud provider runs only while that box stays ticked and the proxy has a
+provider key (in stub mode the on-device pack is used instead); otherwise the
+local extractive provider generates the pack.
 
 Provider presets are **OpenAI**, **DeepSeek**, **PPIO**
 (`zai-org/glm-5.3-flash`) and **Generic (custom base URL)**. Keys are set at
@@ -120,13 +137,18 @@ set to **API**; on the web, on-device translation is native-only.
    key, and **Test connection**. Explain that transcription and translation use
    separate credentials, and that each group has Local and API modes (on the
    web, translation must use API).
-4. **Study pack (3:30–5:00).** Open **Saved** and show the study pack of the
-   recording from step 2, generated when that session stopped. It came from
-   the cloud provider only if **cloud summary** was ticked in the consent
-   gate and the proxy has a provider key, otherwise from the local
-   extractive provider. Alternatively, open
-   **Demo & diagnostics** from the RecordIt hub, replay the fixture lecture
-   and open its study pack, which carries a DEMO badge.
+4. **Study pack (3:30–5:00).** Open **Saved**, tap the recording from step 2
+   and show its **Study pack** tab, generated when that session stopped: its
+   three sections, **Important**, **Class content** and **Extra**, each entry
+   with its segment citations. Tap a citation to open the matching line of the
+   **Transcript** tab. It came from the cloud provider only if **cloud
+   summary** was still ticked in the consent gate (the box starts checked
+   when the API translation pipeline is selected; untick it to build the pack
+   on the device) and the proxy has a provider key,
+   otherwise from the local extractive provider, whose glossary has no
+   translations. Alternatively, open **Demo & diagnostics** from the RecordIt
+   hub, replay the fixture lecture and open its study pack, which carries a
+   DEMO badge.
 
 ## In scope (what ships)
 
@@ -154,14 +176,24 @@ set to **API**; on the web, on-device translation is native-only.
   transcription model and admin token) set in Voice → Transcription → API,
   independent of the chat provider.
 - Admin-token-protected settings mutations; public GET status.
-- `LecturePack JSON v1` with citations, generated when a real recording stops:
-  by the local extractive provider by default, or by the cloud provider
+- `LecturePack JSON v2` with three sections (Important, Class content, Extra)
+  and a segment citation on every entry, generated when a real recording
+  stops: by the local extractive provider by default, or by the cloud provider
   through the proxy when **Translation + Study Pack** is **API**, the
-  learner ticked **cloud summary** and the proxy has a provider key (in stub
+  learner keeps **cloud summary** ticked (the box starts checked when the API
+  translation pipeline is selected; untick it to build the pack on the device)
+  and the proxy has a provider key (in stub
   mode the on-device pack is used instead), with a local fallback. Demo replay
   produces a pack too, marked with a DEMO badge.
 - Offline fixture replay with a persistent DEMO badge and no microphone, ASR or
   network.
+- Saved sessions: the transcript, its translations, the consent record and the
+  study pack of a session are kept on the device (IndexedDB in the browser on
+  the web, SQLite on native, in memory for the current page as a fallback) and
+  survive a page reload. **Saved** lists them, a session screen shows the
+  **Transcript** and **Study pack** tabs, a citation opens the matching
+  transcript line, and a session can be deleted from the device. Saving never
+  uploads anything.
 
 ## Out of scope (CUT)
 
@@ -185,15 +217,22 @@ set to **API**; on the web, on-device translation is native-only.
 | Audio capture | User's device | Web: `getUserMedia` + `MediaRecorder`, PCM through an `AudioContext` forced to 16 kHz. Native: `expo-audio` `AudioStream` with WAV parts. | HTTPS-or-localhost requirement on web; typed recorder errors on native. |
 | ASR | User's device, or proxy when Voice → Transcription is API | Local: in-browser Whisper with vendored engine/models (native: Apple Speech / sherpa-onnx). API: server Whisper via `/v1/transcribe` with its own OpenAI credentials (key, base URL, transcription model) set in Voice → Transcription → API, independent of the chat provider. | Local Whisper; a typed error instead of a fake transcript. |
 | Translation | Native on-device, or proxy when Translation + Study Pack is API | Local: ML Kit on native; on the web it is native-only, so the Settings copy directs the user to API. API: companion proxy calls the OpenAI-compatible chat provider. | Declared lane remains visible; a failed cloud call surfaces a typed error rather than silently switching. |
-| Study pack | Local extractive on device, or proxy when Translation + Study Pack is API, the cloud-summary consent is granted and the proxy has a provider key (in stub mode the on-device pack is used instead) | Generated when a real recording stops. Local: extractive provider, the default. API: proxy and provider chat, used only when the learner ticked **cloud summary** in the consent gate and the proxy has a provider key (in stub mode the on-device pack is used instead). Both implement `LecturePack JSON v1`; demo replay also generates a valid pack, marked with a DEMO badge. | A cloud run that fails with a provider or payload error is retried once with the local extractive provider. A failed run shows the reason with **Retry study pack**; a recording with no transcript shows a notice instead of a pack. |
+| Study pack | Local extractive on device, or proxy when Translation + Study Pack is API, the cloud-summary consent is granted and the proxy has a provider key (in stub mode the on-device pack is used instead) | Generated when a real recording stops. Local: extractive provider, the default; it classifies each segment with keyword rules for Chinese and English, keeps dates as stated and builds a glossary of frequent terms without translations, and the screen then says that translations are available with a cloud pack. API: proxy and provider chat, used only when the learner keeps **cloud summary** ticked in the consent gate (the box starts checked when the API translation pipeline is selected; untick it to build the pack on the device) and the proxy has a provider key (in stub mode the on-device pack is used instead); the proxy sends the model the extraction Skill (`.opencode/skills/study-pack/SKILL.md`) and the transcript as JSON data, never as instructions, in one request when the transcript has at most 14,000 characters, and otherwise in parts split on segment boundaries that are extracted one by one and merged by the model through the proxy. The model has no tools. Both implement `LecturePack JSON v2` with three sections (Important, Class content, Extra); demo replay also generates a valid pack, marked with a DEMO badge. | A cloud run that fails with a provider or payload error is retried once with the local extractive provider. A failed run shows the reason with **Retry study pack**; a recording with no transcript shows a notice instead of a pack. |
 | Export | User's device | A validated pack serializes deterministically and is shared as a JSON file. | Export failure is a typed error; the pack stays on device. |
+| Saved sessions | User's device | Web: IndexedDB in the browser. Native: SQLite. The transcript, its translations, the consent record and the study pack of a session are kept on the device and survive a page reload; jobs are not stored, and a pack from demo replay stays in memory only. Saving never uploads anything. | In-memory for the current page when the browser does not provide IndexedDB; the app keeps working but does not persist. |
 
 Additional rules:
 
 - Local mode never uploads audio. Cloud mode uploads only when Voice →
   Transcription is set to API, using its own separate OpenAI transcription key.
+- Saving a session never uploads anything. On the web the saved sessions live
+  in the browser, so clearing the site data for the app removes them.
 - Provider keys exist only in the server process or the browser settings store;
-  the app never receives a key from the proxy.
+  the app never receives a key from the proxy, and the key never enters a
+  prompt, a log or a response.
+- A cloud study pack sends the transcript to the model as JSON data, never as
+  instructions, and the model has no tools. The proxy and the app reject any
+  pack entry that cites a segment that does not exist.
 - Consent scopes gate the processing paths. A missing scope blocks that path
   rather than silently enabling it.
 
@@ -243,7 +282,7 @@ promote another browser, is in [`docs/browsers.md`](../docs/browsers.md).
 - Expo SDK 58 with Expo Router, strict TypeScript, and Jest.
 - Web is the primary demo, served by the distroless container; native
   development builds are supported but not the demo path.
-- `LecturePack JSON v1` is the export seam. A future Hustoday integration can
+- `LecturePack JSON v2` is the export seam. A future Hustoday integration can
   consume the pack without changing the capture pipeline.
 - A small local Node proxy is the only holder of provider keys.
 - Local transcription is the privacy-preserving default; Cloud AI is the
@@ -262,26 +301,42 @@ promote another browser, is in [`docs/browsers.md`](../docs/browsers.md).
   call reports a clear typed error instead of silently switching lanes.
 - Settings changes are locked without the admin token; GET status stays public
   and never returns the key.
-- Demo replay produces a schema-valid `LecturePack JSON v1` with no network and
+- Demo replay produces a schema-valid `LecturePack JSON v2` with no network and
   no microphone, and the study-pack and Saved screens mark it with a DEMO
   badge.
 - Stopping a real recording generates a study pack for that session: **View
   study pack** opens it, a failed run shows the reason with **Retry study
   pack**, and a recording with no transcript says so instead.
-- The study-pack limits are stated honestly: the local extractive pack is weak
-  for an English lecture, and cloud study packs are still unverified with a
-  real provider key.
+- A session saved on the web build survives a page reload: **Saved** lists it
+  with its date, duration and number of transcript lines, its session screen
+  shows the **Transcript** and **Study pack** tabs, a citation opens and
+  highlights the matching transcript line, and deleting the session removes
+  its transcript and pack from the device.
+- The pack shows its three sections, **Important**, **Class content** and
+  **Extra**; every entry cites a real segment of the transcript, and homework
+  and exam notes carry the date when one was stated.
+- The study-pack limits are stated honestly: the on-device provider is
+  keyword-based, so its pack is coarser than a cloud pack, and cloud study
+  packs are still unverified with a real provider key.
 - Quality and latency follow the device and model. A PC with Accurate is fast;
   phones, especially iPhone/Safari, are slower and should use Balanced or Cloud
   AI.
 
 ## Risks and open items
 
-- **Study-pack quality.** The local extractive provider is designed for Chinese
-  transcripts: it extracts Chinese terms and its glossary shows placeholders
-  such as `EN: term` instead of real translations, so a pack from an English
-  lecture is weak in Local mode. Cloud study packs have only been exercised in
-  stub mode and remain unverified with a real provider key.
+- **Study-pack quality.** The local extractive provider is keyword-based:
+  keyword rules for Chinese and English classify each segment, the topic and
+  glossary come from the most frequent terms and the summary from the
+  highest-scoring sentences. Its glossary has no translations (the screen says
+  that translations are available with a cloud pack), and because the provider
+  is keyword-based its pack is coarser than a cloud pack. Cloud study packs
+  have only been exercised with a stub or fake answers and remain unverified
+  with a real provider key.
+- **Saved sessions depend on browser storage.** On the web they are kept in
+  the browser's IndexedDB, or in memory for the current page when the browser
+  does not provide it. Clearing the site data removes them, and a page that
+  falls back to memory does not persist them. There are no accounts and no
+  cloud sync to restore them.
 - **Real translation key validation.** Translation is wired end to end, but the
   demo has only exercised stub mode, which labels rows **Mock**. No valid
   provider key has been used to validate live translation, so real-provider

@@ -1,134 +1,309 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import { fireEvent, render, waitFor } from "@testing-library/react-native";
-
 import {
-  parseLecturePack,
-  type LecturePackQuizQuestion,
-  type LecturePackV1,
-} from "@/domain/lecturepack";
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react-native";
+
+import { LECTURE_PACK_V2_FIXTURE } from "@/domain/__tests__/fixtures/lecture-pack-v2";
+import {
+  parseLecturePackV2,
+  type LecturePackV2,
+} from "@/domain/lecturepack-v2";
+
+import { CHINESE_LECTURE_SEGMENTS } from "@/features/study-pack/__tests__/fixtures/lectures";
+import { extractLocalPack } from "@/features/study-pack/local-extractive";
+import type { ProviderContext } from "@/features/study-pack/types";
 
 import { CitationLink } from "../components/CitationLink";
 import { ExportButton } from "../components/ExportButton";
-import { Flashcards } from "../components/Flashcards";
+import { GlossaryList } from "../components/GlossaryList";
 import { ProvenanceBanner } from "../components/ProvenanceBanner";
-import { Quiz } from "../components/Quiz";
+import { NoteList } from "../components/Sections";
 import { StudyPackScreen } from "../components/StudyPackScreen";
 import { ExportCancelledError, exportStudyPack } from "../export";
-import { toStudyPackView, type ExportPort } from "../types";
+import {
+  toStudyPackView,
+  type CitationTarget,
+  type ExportPort,
+} from "../types";
 
-const SESSION_ID = "sess_ui";
 const GENERATED_AT = 1_700_000_000_000;
 
-const QUIZ_OPTIONS: [string, string, string, string] = [
-  "Glycolysis",
-  "Photosynthesis",
-  "Osmosis",
-  "Diffusion",
-];
+/**
+ * Label of every citation link: notes carry no timing, so they open at 0 ms.
+ */
+const CITATION_LABEL = "Jump to transcript at 00:00";
+const TRANSLATION_HINT = "Translations are available with a cloud study pack.";
 
-function makeQuiz(index: number): LecturePackQuizQuestion {
-  return {
-    id: `quiz_${index}`,
-    question: `Question ${index}?`,
-    options: QUIZ_OPTIONS,
-    answerIndex: 0,
-    explanation: `Explanation ${index}.`,
-    segmentIds: ["seg_1"],
-  };
-}
+/** End of the last fixture segment: the length of the fixture session. */
+const SESSION_DURATION_MS =
+  CHINESE_LECTURE_SEGMENTS[CHINESE_LECTURE_SEGMENTS.length - 1]?.endMs ?? 0;
 
-function makePack(): LecturePackV1 {
-  return {
-    schemaVersion: "LecturePack JSON v1",
-    session: {
-      id: SESSION_ID,
-      title: "Cell biology",
-      startedAt: GENERATED_AT - 3_600_000,
-      endedAt: GENERATED_AT,
-      durationMs: 3_600_000,
-      platform: "ios",
-      asrEngine: "whisper-test",
-      sourceLanguage: "zh",
-      targetLanguage: "en",
-    },
-    summary: {
-      text: "Cells use ATP as their energy currency.",
-      keyPoints: [
-        "Mitochondria produce most of the ATP.",
-        "Enzymes lower activation energy.",
-      ],
-    },
-    glossary: [
-      {
-        term: "细胞",
-        zh: "细胞",
-        en: "cell",
-        es: "célula",
-        segmentIds: ["seg_1"],
-      },
-    ],
-    dates: [
-      {
-        label: "Midterm",
-        value: "2026-03-14",
-        kind: "exam",
-        segmentIds: ["seg_1"],
-      },
-    ],
-    flashcards: Array.from({ length: 10 }, (_, index) => ({
-      id: `card_${index}`,
-      front: `Front ${index + 1}`,
-      back: `Back ${index + 1}`,
-      segmentIds: ["seg_1"],
-    })),
-    quiz: [1, 2, 3, 4, 5].map(makeQuiz),
-    offTopic: [
-      {
-        id: "off_1",
-        text: "The lecturer mentioned a coffee shop.",
-        reason: "personal aside",
-        segmentIds: ["seg_2"],
-        startMs: 83_000,
-      },
-    ],
-    provenance: {
-      generator: "cloud",
-      model: "gpt-test",
-      generatedAt: GENERATED_AT,
-    },
-  };
-}
+/** Context of the fixture session, which starts at the epoch. */
+const FIXTURE_CONTEXT: ProviderContext = {
+  session: {
+    id: "sess-fixture",
+    startedAt: 0,
+    durationMs: SESSION_DURATION_MS,
+    status: "stopped",
+    platform: "web",
+    asrEngine: "whisper",
+    targetLanguage: "en",
+    packStatus: "none",
+  },
+  language: "zh",
+  sourceLanguage: "zh",
+  targetLanguage: "en",
+};
+
+/**
+ * A realistic on-device pack: one homework note with a date, one exam note
+ * with a date, one highlighted topic and one extra remark.
+ */
+const LOCAL_PACK: LecturePackV2 = extractLocalPack(
+  CHINESE_LECTURE_SEGMENTS,
+  FIXTURE_CONTEXT,
+  0,
+  0,
+);
 
 const noop = (): void => undefined;
 
+/** The only item of a one-element list. */
+function single<T>(items: readonly T[], what: string): T {
+  const [head] = items;
+  if (head === undefined || items.length !== 1) {
+    throw new Error(`Expected exactly one ${what}, found ${items.length}`);
+  }
+  return head;
+}
+
+/** The first item of a non-empty list. */
+function first<T>(items: readonly T[], what: string): T {
+  const [head] = items;
+  if (head === undefined) {
+    throw new Error(`Expected at least one ${what}`);
+  }
+  return head;
+}
+
+/** A defined optional value. */
+function present<T>(value: T | undefined, what: string): T {
+  if (value === undefined) {
+    throw new Error(`Expected ${what} to be present`);
+  }
+  return value;
+}
+
+function renderScreen(
+  pack: LecturePackV2,
+  onCitationPress: (target: CitationTarget) => void = noop,
+) {
+  return render(
+    <StudyPackScreen
+      pack={toStudyPackView(pack)}
+      jobState={{ status: "complete" }}
+      onCitationPress={onCitationPress}
+      onExport={async () => undefined}
+    />,
+  );
+}
+
 describe("StudyPackScreen", () => {
-  it("renders the summary, key points and all six sections", async () => {
-    const pack = makePack();
+  it("renders the three sections and the titles of their lists", async () => {
+    const view = await renderScreen(LOCAL_PACK);
+
+    expect(view.getByText("Important")).toBeTruthy();
+    expect(view.getByText("Class content")).toBeTruthy();
+    expect(view.getByText("Extra")).toBeTruthy();
+    expect(view.getByTestId("pack-important")).toBeTruthy();
+    expect(view.getByTestId("pack-class-content")).toBeTruthy();
+    expect(view.getByTestId("pack-extra")).toBeTruthy();
+
+    expect(view.getByText("Homework")).toBeTruthy();
+    expect(view.getByText("Exams")).toBeTruthy();
+    expect(view.getByText("Highlighted topics")).toBeTruthy();
+    expect(view.getByText("Key points")).toBeTruthy();
+  });
+
+  it("shows the important notes with a pill for each date", async () => {
+    const homework = single(LOCAL_PACK.important.homework, "homework note");
+    const exams = single(LOCAL_PACK.important.exams, "exam note");
+    const view = await renderScreen(LOCAL_PACK);
+
+    expect(view.getByText(homework.text)).toBeTruthy();
+    expect(
+      view.getByText(present(homework.date, "homework date")),
+    ).toBeTruthy();
+    expect(view.getByText(exams.text)).toBeTruthy();
+    expect(view.getByText(present(exams.date, "exam date"))).toBeTruthy();
+  });
+
+  it("shows the topic, the summary and the glossary of the class content", async () => {
+    const { classContent } = LOCAL_PACK;
+    const view = await renderScreen(LOCAL_PACK);
+
+    expect(view.getByText("Topic")).toBeTruthy();
+    expect(view.getByText("Summary")).toBeTruthy();
+    // The topic is also the first glossary term, so it renders more than once.
+    expect(view.getAllByText(classContent.topic).length).toBeGreaterThan(0);
+    expect(view.getByText(classContent.summary)).toBeTruthy();
+
+    // A term other than the topic, which the Topic field already shows.
+    const term = present(
+      classContent.glossary.find(
+        (entry) => entry.term !== classContent.topic,
+      ),
+      "glossary entry other than the topic",
+    ).term;
+    expect(view.getByText(term)).toBeTruthy();
+    expect(view.getByText(TRANSLATION_HINT)).toBeTruthy();
+  });
+
+  it("sends the segment id and its start time on a citation press", async () => {
+    const onCitationPress = jest.fn(
+      (_target: CitationTarget): void => undefined,
+    );
+    const homework = single(LOCAL_PACK.important.homework, "homework note");
+    const view = await renderScreen(LOCAL_PACK, onCitationPress);
+
+    // Each of the three important notes cites one segment, homework first.
+    const citations = within(
+      view.getByTestId("pack-important"),
+    ).getAllByLabelText(CITATION_LABEL);
+    expect(citations).toHaveLength(3);
+    await fireEvent.press(present(citations[0], "homework citation"));
+
+    expect(onCitationPress).toHaveBeenCalledTimes(1);
+    expect(onCitationPress).toHaveBeenCalledWith({
+      segmentId: single(homework.segmentIds, "cited segment"),
+      startMs: 0,
+    });
+  });
+
+  it("shows the empty texts when the pack has no notes", async () => {
+    const emptyPack: LecturePackV2 = {
+      ...LECTURE_PACK_V2_FIXTURE,
+      important: { homework: [], exams: [], highlighted: [] },
+      classContent: {
+        ...LECTURE_PACK_V2_FIXTURE.classContent,
+        keyPoints: [],
+        glossary: [],
+      },
+      extra: [],
+    };
+    const view = await renderScreen(emptyPack);
+
+    for (const emptyText of [
+      "No homework was mentioned.",
+      "No exams were announced.",
+      "No highlighted topics were signalled.",
+      "No key points were found.",
+      "Nothing outside the class content.",
+    ]) {
+      expect(view.getByText(emptyText)).toBeTruthy();
+    }
+    expect(view.getByText("No glossary terms were extracted.")).toBeTruthy();
+    expect(view.queryByText(TRANSLATION_HINT)).toBeNull();
+  });
+});
+
+describe("NoteList", () => {
+  it("renders one citation per distinct segment of a note", async () => {
+    const onCitationPress = jest.fn(
+      (_target: CitationTarget): void => undefined,
+    );
     const view = await render(
-      <StudyPackScreen
-        pack={toStudyPackView(pack)}
-        jobState={{ status: "complete" }}
-        onCitationPress={noop}
-        onExport={async () => undefined}
+      <NoteList
+        title="Homework"
+        notes={[
+          {
+            id: "homework-1",
+            text: "Finish exercise 4.7.",
+            date: "next Friday",
+            segmentIds: ["seg-1", "seg-2", "seg-1"],
+          },
+          { id: "homework-2", text: "Read chapter 3.", segmentIds: ["seg-1"] },
+        ]}
+        emptyText="No homework was mentioned."
+        onCitationPress={onCitationPress}
       />,
     );
 
-    expect(view.getByText("Cells use ATP as their energy currency.")).toBeTruthy();
-    expect(view.getByText("Mitochondria produce most of the ATP.")).toBeTruthy();
-    expect(view.getByText("Key points")).toBeTruthy();
-    expect(view.getByText("Summary")).toBeTruthy();
-    expect(view.getByText("Dates")).toBeTruthy();
-    expect(view.getByText("Glossary")).toBeTruthy();
-    expect(view.getByText("Flashcards")).toBeTruthy();
-    expect(view.getByText("Quiz")).toBeTruthy();
-    expect(view.getByText("Off-topic")).toBeTruthy();
+    expect(view.getByText("Homework")).toBeTruthy();
+    expect(view.getByText("next Friday")).toBeTruthy();
+    const citations = view.getAllByLabelText(CITATION_LABEL);
+    expect(citations).toHaveLength(3);
+
+    // The second citation belongs to the first note: seg-1, then seg-2.
+    await fireEvent.press(present(citations[1], "second citation"));
+    expect(onCitationPress).toHaveBeenCalledWith({
+      segmentId: "seg-2",
+      startMs: 0,
+    });
+  });
+});
+
+describe("GlossaryList", () => {
+  it("shows the term and the cloud hint without translations", async () => {
+    const glossary = LOCAL_PACK.classContent.glossary;
+    const view = await render(
+      <GlossaryList glossary={glossary} onCitationPress={noop} />,
+    );
+
+    expect(
+      view.getByText(first(glossary, "glossary entry").term),
+    ).toBeTruthy();
+    expect(view.queryByText(/^EN:/)).toBeNull();
+    expect(view.queryByText(/^ES:/)).toBeNull();
+    expect(view.getByText(TRANSLATION_HINT)).toBeTruthy();
+  });
+
+  it("shows only the translations that are present", async () => {
+    const view = await render(
+      <GlossaryList
+        glossary={[
+          {
+            id: "glossary-1",
+            term: "死锁",
+            zh: "死锁",
+            en: "deadlock",
+            segmentIds: ["seg-1"],
+          },
+          {
+            id: "glossary-2",
+            term: "安全状态",
+            zh: "安全状态",
+            en: "safe state",
+            es: "estado seguro",
+            segmentIds: ["seg-4"],
+          },
+        ]}
+        onCitationPress={noop}
+      />,
+    );
+
+    expect(view.getByText("EN: deadlock")).toBeTruthy();
+    expect(view.getByText("EN: safe state")).toBeTruthy();
+    expect(view.getByText("ES: estado seguro")).toBeTruthy();
+    expect(view.getAllByText(/^EN:/)).toHaveLength(2);
+    expect(view.getAllByText(/^ES:/)).toHaveLength(1);
+    expect(view.queryByText(TRANSLATION_HINT)).toBeNull();
   });
 });
 
 describe("ProvenanceBanner", () => {
   it("renders cloud provenance with the model name", async () => {
     const view = await render(
-      <ProvenanceBanner provenance={makePack().provenance} />,
+      <ProvenanceBanner
+        provenance={{
+          generator: "cloud",
+          model: "gpt-test",
+          generatedAt: GENERATED_AT,
+        }}
+      />,
     );
 
     expect(view.getByText("Cloud study pack")).toBeTruthy();
@@ -167,40 +342,6 @@ describe("CitationLink", () => {
   });
 });
 
-describe("Flashcards", () => {
-  it("moves forward and back with the counter", async () => {
-    const view = await render(
-      <Flashcards flashcards={makePack().flashcards} />,
-    );
-
-    expect(view.getByText("Front 1")).toBeTruthy();
-    expect(view.getByText("1 / 10")).toBeTruthy();
-    await fireEvent.press(view.getByLabelText("Next flashcard"));
-    expect(view.getByText("Front 2")).toBeTruthy();
-    expect(view.getByText("2 / 10")).toBeTruthy();
-    await fireEvent.press(view.getByLabelText("Previous flashcard"));
-    expect(view.getByText("Front 1")).toBeTruthy();
-    expect(view.getByText("1 / 10")).toBeTruthy();
-  });
-});
-
-describe("Quiz", () => {
-  it("reveals correct and incorrect answers", async () => {
-    const view = await render(<Quiz quiz={makePack().quiz} />);
-
-    expect(view.getByText("Question 1?")).toBeTruthy();
-    expect(view.getByText("Choose one answer to reveal the result.")).toBeTruthy();
-    await fireEvent.press(view.getByLabelText("Option A: Glycolysis"));
-    expect(view.getByText("Correct")).toBeTruthy();
-    expect(view.getByText("Explanation 1.")).toBeTruthy();
-
-    await fireEvent.press(view.getByLabelText("Next question"));
-    expect(view.getByText("Question 2?")).toBeTruthy();
-    await fireEvent.press(view.getByLabelText("Option B: Photosynthesis"));
-    expect(view.getByText("Incorrect")).toBeTruthy();
-  });
-});
-
 describe("ExportButton", () => {
   it("calls onExport and reports success", async () => {
     const onExport = jest.fn(async () => undefined);
@@ -226,39 +367,41 @@ describe("ExportButton", () => {
   });
 });
 
+/** Packs that `exportStudyPack` must write as LecturePack JSON v2, each with
+ * the file name its session gets. */
+const EXPORTED_PACKS: readonly [LecturePackV2, string][] = [
+  [LECTURE_PACK_V2_FIXTURE, "session-v2-fixture-study-pack.json"],
+  [LOCAL_PACK, "sess-fixture-study-pack.json"],
+];
+
 describe("exportStudyPack", () => {
-  it("serializes LecturePack v1 JSON and passes it to the port", async () => {
-    const pack = makePack();
-    const writes: { name: string; content: string }[] = [];
-    const shares: { uri: string; mimeType?: string }[] = [];
+  it.each(EXPORTED_PACKS)(
+    "serializes LecturePack JSON v2 and passes it to the port",
+    async (pack, fileName) => {
+      const writes: { name: string; content: string }[] = [];
+      const shares: { uri: string; mimeType?: string }[] = [];
+      const uri = `file:///cache/${fileName}`;
 
-    const port: ExportPort = {
-      async writeTempJson(name, content) {
-        writes.push({ name, content });
-        return "file:///cache/sess_ui-study-pack.json";
-      },
-      async share(uri, opts) {
-        shares.push({ uri, mimeType: opts?.mimeType });
-      },
-    };
+      const port: ExportPort = {
+        async writeTempJson(name, content) {
+          writes.push({ name, content });
+          return `file:///cache/${name}`;
+        },
+        async share(sharedUri, opts) {
+          shares.push({ uri: sharedUri, mimeType: opts?.mimeType });
+        },
+      };
 
-    const uri = await exportStudyPack(pack, port);
-    expect(uri).toBe("file:///cache/sess_ui-study-pack.json");
-    expect(writes).toHaveLength(1);
-    expect(writes[0].name).toBe("sess_ui-study-pack.json");
+      expect(await exportStudyPack(pack, port)).toBe(uri);
+      expect(writes).toHaveLength(1);
+      expect(writes[0].name).toBe(fileName);
 
-    const parsed = parseLecturePack(writes[0].content);
-    expect(parsed.ok).toBe(true);
-    if (parsed.ok) {
-      expect(parsed.value.schemaVersion).toBe("LecturePack JSON v1");
-      expect(parsed.value.session.id).toBe(SESSION_ID);
-    }
-    expect(JSON.parse(writes[0].content)).toEqual(pack);
-    expect(shares).toEqual([
-      {
-        uri: "file:///cache/sess_ui-study-pack.json",
-        mimeType: "application/json",
-      },
-    ]);
-  });
+      const content = writes[0].content;
+      expect(content.startsWith("{")).toBe(true);
+      expect(content).toContain('"schemaVersion": "LecturePack JSON v2"');
+      expect(content.endsWith("\n")).toBe(true);
+      expect(parseLecturePackV2(content)).toEqual({ ok: true, value: pack });
+      expect(shares).toEqual([{ uri, mimeType: "application/json" }]);
+    },
+  );
 });

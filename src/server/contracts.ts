@@ -6,7 +6,10 @@
  * fields, missing fields, empty segment arrays and any audio payload.
  */
 
-import type { LecturePackV1 } from "../domain/lecturepack";
+import {
+  validateLecturePackV2,
+  type LecturePackV2,
+} from "../domain/lecturepack-v2";
 
 /** Languages a transcript can be written in. */
 export type SourceLang = "zh" | "en";
@@ -108,7 +111,19 @@ export interface StudyPackRequestBody {
 }
 
 /** Response body for POST /v1/study-pack. */
-export type StudyPackResponseBody = LecturePackV1;
+export type StudyPackResponseBody = LecturePackV2;
+
+/**
+ * Request body for POST /v1/study-pack/merge.
+ *
+ * `packs` holds the partial study packs of consecutive parts of one lecture,
+ * in lecture order: the pack of the first part comes first.
+ */
+export interface StudyPackMergeRequestBody {
+  readonly session: StudyPackSessionInput;
+  readonly packs: readonly LecturePackV2[];
+  readonly consent: { readonly cloudSummary: true };
+}
 
 /** Stable error envelope returned by every endpoint. */
 export interface ApiErrorBody {
@@ -676,6 +691,119 @@ export function validateStudyPackBody(
     value: {
       session,
       segments,
+      consent: { cloudSummary: true },
+    },
+  };
+}
+
+/** Fewest partial packs a merge request carries. */
+const MIN_MERGE_PACKS = 1;
+/** Most partial packs a merge request carries. */
+const MAX_MERGE_PACKS = 50;
+
+/**
+ * Every segment id any of `packs` cites.
+ *
+ * A merged pack may cite no other segment: merging recombines the notes of the
+ * partial packs and never reads the transcript itself.
+ */
+export function citedSegmentIds(
+  packs: readonly LecturePackV2[],
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const collect = (
+    entries: readonly { readonly segmentIds: readonly string[] }[],
+  ): void => {
+    for (const entry of entries) {
+      for (const id of entry.segmentIds) {
+        ids.add(id);
+      }
+    }
+  };
+  for (const pack of packs) {
+    collect(pack.important.homework);
+    collect(pack.important.exams);
+    collect(pack.important.highlighted);
+    collect(pack.classContent.keyPoints);
+    collect(pack.classContent.glossary);
+    collect(pack.extra);
+  }
+  return ids;
+}
+
+/**
+ * Validates a POST /v1/study-pack/merge body.
+ *
+ * Each partial pack is validated on its own, without a segment set: the
+ * transcript is not part of the request, so its citations cannot be checked
+ * here. They are checked when the packs are merged.
+ */
+export function validateStudyPackMergeBody(
+  body: unknown,
+): ParsedBody<StudyPackMergeRequestBody> {
+  if (containsForbiddenAudioField(body)) {
+    return fail(400, "audio_not_allowed", [
+      "audio: raw audio payloads are not accepted by this endpoint",
+    ]);
+  }
+  if (!isPlainObject(body)) {
+    return fail(400, "validation_error", ["body: expected object"]);
+  }
+
+  const errors: string[] = [];
+  rejectUnknown(body, "", ["session", "packs"], ["consent"], errors);
+
+  const session = readSession(body.session, errors);
+
+  const packs: LecturePackV2[] = [];
+  const rawPacks = readArray(body, "packs", "", errors);
+  if (rawPacks !== undefined) {
+    if (rawPacks.length < MIN_MERGE_PACKS || rawPacks.length > MAX_MERGE_PACKS) {
+      errors.push(
+        `packs: expected between ${MIN_MERGE_PACKS} and ${MAX_MERGE_PACKS} entries`,
+      );
+    }
+    rawPacks.forEach((entry, index) => {
+      const validation = validateLecturePackV2(entry);
+      if (!validation.ok) {
+        errors.push(
+          ...validation.errors.map((error) => `packs[${index}]: ${error}`),
+        );
+        return;
+      }
+      packs.push(validation.value);
+    });
+  }
+
+  // Consent is judged on its own: a consent object that is not exactly
+  // `{ cloudSummary: true }` withholds consent (403); it is never reported as
+  // part of a malformed body (400).
+  const consentErrors: string[] = [];
+  const consentState = readConsent(body.consent, "cloudSummary", consentErrors);
+
+  if (errors.length > 0) {
+    return fail(400, "validation_error", errors);
+  }
+  // A consent object with an unexpected key is not exactly the granted
+  // consent, even when its flag is true.
+  if (consentState !== "granted" || consentErrors.length > 0) {
+    return fail(
+      403,
+      "consent_required",
+      consentErrors.length > 0
+        ? consentErrors
+        : ["consent.cloudSummary: cloud summary consent is required"],
+    );
+  }
+  if (session === undefined) {
+    return fail(400, "validation_error", ["session: invalid"]);
+  }
+
+  return {
+    ok: true,
+    value: {
+      session,
+      packs,
       consent: { cloudSummary: true },
     },
   };

@@ -21,8 +21,8 @@ export function JobState({ state, onRetry }: JobStateProps) {
       >
         <Text style={[styles.title, styles.completeText]}>Study pack ready</Text>
         <Text style={styles.detail}>
-          Summary, glossary, dates, flashcards, quiz and off-topic notes are
-          ready to review.
+          Important information, class content and extra notes are ready to
+          review.
         </Text>
       </View>
     );

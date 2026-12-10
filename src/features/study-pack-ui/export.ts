@@ -1,13 +1,15 @@
 /**
- * LecturePack JSON v1 export through the system share sheet.
+ * LecturePack JSON v2 export through the system share sheet.
  *
  * Native modules are loaded lazily inside `createExpoExportPort`, so importing
  * this module (or testing `exportStudyPack` with a fake port) never touches
  * expo-file-system or expo-sharing.
  */
 
-import type { LecturePackV1 } from "@/domain/lecturepack";
-import { serializeLecturePack } from "@/domain/lecturepack";
+import {
+  serializeLecturePackV2,
+  type LecturePackV2,
+} from "@/domain/lecturepack-v2";
 
 import type { ExportPort, ExportPortOptions } from "./types";
 
@@ -107,15 +109,15 @@ export function createExpoExportPort(): ExportPort {
 }
 
 /**
- * Serializes a pack to deterministic LecturePack v1 JSON, writes it to a temp
+ * Serializes a pack to deterministic LecturePack JSON v2, writes it to a temp
  * file, and hands it to the port's share sheet. Returns the temp file URI.
  */
 export async function exportStudyPack(
-  pack: LecturePackV1,
+  pack: LecturePackV2,
   port: ExportPort,
   fileName?: string,
 ): Promise<string> {
-  const content = serializeLecturePack(pack);
+  const content = serializeLecturePackV2(pack);
   const name = fileName ?? `${fileStem(pack.session.id)}-study-pack.json`;
   const uri = await port.writeTempJson(name, content);
   await port.share(uri, {

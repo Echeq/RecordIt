@@ -54,10 +54,13 @@ FROM gcr.io/distroless/nodejs22-debian12:nonroot@sha256:13593b7570658e8477de39e2
 WORKDIR /app
 
 # The Expo export becomes /app/web; the compiled server becomes /app/server
-# (its entry point is /app/server/server/main.js). The vendored Whisper
+# (its entry point is /app/server/server/main.js). The study-pack Skill
+# documents (.opencode/skills) become /app/server/skills, where the compiled
+# server reads them as the chat model's instructions. The vendored Whisper
 # engine + model become /app/web/vendor (same-origin /vendor/*).
 COPY --from=builder /app/dist /app/web
 COPY --from=builder /app/server-build /app/server
+COPY --from=builder /app/.opencode/skills /app/server/skills
 COPY --from=builder /app/build/vendor /app/web/vendor
 
 ENV PORT=8080 \

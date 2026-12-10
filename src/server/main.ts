@@ -21,6 +21,7 @@ import {
 import { createCredentialStore } from "./credentials";
 import {
   handleStudyPack,
+  handleStudyPackMerge,
   handleTranscribe,
   handleTranslate,
   type HandlerDeps,
@@ -455,6 +456,21 @@ async function route(
       },
       deps,
     );
+    sendJson(res, result.status, result.body);
+    return;
+  }
+
+  if (pathname === "/v1/study-pack/merge") {
+    if (req.method !== "POST") {
+      methodNotAllowed(res, "POST");
+      return;
+    }
+    const read = await readJsonBody(req);
+    if (!read.ok) {
+      sendJson(res, read.error.status, read.error.toBody());
+      return;
+    }
+    const result = await handleStudyPackMerge(read.value, deps);
     sendJson(res, result.status, result.body);
     return;
   }

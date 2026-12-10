@@ -2,15 +2,18 @@
  * Post-class study pack pipeline types.
  *
  * The pipeline turns a finished session's finalized segments into one
- * LecturePack JSON v1 document. Providers are chunk-scoped so a long lecture
- * can be mapped in pieces and reduced deterministically.
+ * LecturePack JSON v2 document. Providers are chunk-scoped so a long lecture
+ * can be mapped in pieces and reduced into one document.
  */
 
 import type {
-  LecturePackGenerator,
-  LecturePackV1,
-} from "../../domain/lecturepack";
+  LecturePackV2,
+  LecturePackV2Provenance,
+} from "../../domain/lecturepack-v2";
 import type { Segment, Session } from "../../domain/types";
+
+/** Generator that produced a pack, as the provenance of a v2 document names it. */
+export type StudyPackGenerator = LecturePackV2Provenance["generator"];
 
 /** Context passed to both the map and reduce phases. */
 export interface ProviderContext {
@@ -28,7 +31,7 @@ export interface ProviderContext {
 /** Extra context available only while reducing. */
 export interface ReduceContext extends ProviderContext {
   /** Generator the final pack must report. */
-  readonly generator?: LecturePackGenerator;
+  readonly generator?: StudyPackGenerator;
   /** Optional model label copied onto the final provenance. */
   readonly model?: string;
   /** Epoch milliseconds used for the final provenance. */
@@ -53,29 +56,29 @@ export interface TranscriptChunk {
 /** A chunk-scoped study pack generator. */
 export interface StudyPackProvider {
   readonly name: string;
-  readonly generator: LecturePackGenerator;
+  readonly generator: StudyPackGenerator;
   mapChunk(
     chunk: TranscriptChunk,
     ctx: ProviderContext,
-  ): Promise<LecturePackV1>;
+  ): Promise<LecturePackV2>;
   reduce(
-    packs: readonly LecturePackV1[],
+    packs: readonly LecturePackV2[],
     ctx: ReduceContext,
-  ): Promise<LecturePackV1>;
+  ): Promise<LecturePackV2>;
 }
 
 /** Persistence for per-chunk packs, keyed by payload hash and chunk index. */
 export interface ChunkStore {
-  get(key: string): Promise<LecturePackV1 | null>;
-  set(key: string, pack: LecturePackV1): Promise<void>;
+  get(key: string): Promise<LecturePackV2 | null>;
+  set(key: string, pack: LecturePackV2): Promise<void>;
   clear(key: string): Promise<void>;
   list(): Promise<readonly string[]>;
 }
 
 /** Observable result of a finished pipeline run. */
 export interface PipelineResult {
-  readonly pack: LecturePackV1;
-  readonly generator: LecturePackGenerator;
+  readonly pack: LecturePackV2;
+  readonly generator: StudyPackGenerator;
   /** True when a completed pack for the same payload was reused verbatim. */
   readonly fromCache: boolean;
   readonly chunks: number;

@@ -4,18 +4,18 @@
  * run should get its own store unless sharing cached chunks is intended.
  */
 
-import type { LecturePackV1 } from "../../domain/lecturepack";
+import type { LecturePackV2 } from "../../domain/lecturepack-v2";
 
 import type { ChunkStore } from "./types";
 
 export class MemoryChunkStore implements ChunkStore {
-  private readonly packs = new Map<string, LecturePackV1>();
+  private readonly packs = new Map<string, LecturePackV2>();
 
-  async get(key: string): Promise<LecturePackV1 | null> {
+  async get(key: string): Promise<LecturePackV2 | null> {
     return this.packs.get(key) ?? null;
   }
 
-  async set(key: string, pack: LecturePackV1): Promise<void> {
+  async set(key: string, pack: LecturePackV2): Promise<void> {
     this.packs.set(key, pack);
   }
 

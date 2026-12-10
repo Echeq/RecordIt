@@ -10,14 +10,14 @@
  * recording, "demo" for the demo replay, so screens can label demo packs.
  */
 
-import type { LecturePackV1 } from "@/domain/lecturepack";
+import type { LecturePackV2 } from "@/domain/lecturepack-v2";
 
 /** Where a registered study pack was produced. */
 export type StudyPackOrigin = "live" | "demo";
 
 /** A registered study pack together with where it came from. */
 export interface StudyPackEntry {
-  readonly pack: LecturePackV1;
+  readonly pack: LecturePackV2;
   readonly origin: StudyPackOrigin;
 }
 
@@ -26,7 +26,7 @@ let latest: StudyPackEntry | null = null;
 
 /** Registers a finished pack for its session, live unless stated otherwise. */
 export function setLatestStudyPack(
-  pack: LecturePackV1,
+  pack: LecturePackV2,
   origin: StudyPackOrigin = "live",
 ): void {
   const entry: StudyPackEntry = { pack, origin };
@@ -43,7 +43,7 @@ export function getStudyPackEntry(sessionId?: string): StudyPackEntry | null {
 }
 
 /** Returns the registered pack for a session, or the most recent one. */
-export function getStudyPack(sessionId?: string): LecturePackV1 | null {
+export function getStudyPack(sessionId?: string): LecturePackV2 | null {
   const entry = getStudyPackEntry(sessionId);
   return entry === null ? null : entry.pack;
 }

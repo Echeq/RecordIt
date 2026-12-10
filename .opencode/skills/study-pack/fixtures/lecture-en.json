@@ -1,0 +1,25 @@
+{
+  "session": {
+    "id": "lecture-en",
+    "startedAt": 0,
+    "endedAt": 55000,
+    "durationMs": 55000,
+    "platform": "web",
+    "asrEngine": "fixture",
+    "sourceLanguage": "en",
+    "targetLanguage": "zh"
+  },
+  "segments": [
+    { "id": "en-1", "index": 0, "startMs": 0, "endMs": 5000, "zh": "Welcome to today's biology lecture. Today we are going to talk about photosynthesis, one of the most essential processes in living cells.", "confidence": 0.9 },
+    { "id": "en-2", "index": 1, "startMs": 5000, "endMs": 10000, "zh": "Photosynthesis is the process by which green plants use sunlight, water and carbon dioxide to make oxygen and glucose.", "confidence": 0.9 },
+    { "id": "en-3", "index": 2, "startMs": 10000, "endMs": 15000, "zh": "The light-dependent reactions happen in the thylakoid membranes, where the energy of light is converted into chemical energy.", "confidence": 0.9 },
+    { "id": "en-4", "index": 3, "startMs": 15000, "endMs": 20000, "zh": "Your homework exercises are due next Friday.", "confidence": 0.9 },
+    { "id": "en-5", "index": 4, "startMs": 20000, "endMs": 25000, "zh": "The midterm exam is on October 20th and covers photosynthesis.", "confidence": 0.9 },
+    { "id": "en-6", "index": 5, "startMs": 25000, "endMs": 30000, "zh": "Pay attention: the light-dependent reactions are a key point and this will be on the test.", "confidence": 0.9 },
+    { "id": "en-7", "index": 6, "startMs": 30000, "endMs": 35000, "zh": "Let's take a short break and continue in ten minutes.", "confidence": 0.9 },
+    { "id": "en-8", "index": 7, "startMs": 35000, "endMs": 40000, "zh": "先去 先來 先走 先走了 先回去 先回來", "confidence": 0.9 },
+    { "id": "en-9", "index": 8, "startMs": 40000, "endMs": 45000, "zh": "In the second stage, the Calvin cycle uses that chemical energy to fix carbon dioxide into sugar, so photosynthesis as a whole stores the energy of sunlight in food.", "confidence": 0.9 },
+    { "id": "en-10", "index": 9, "startMs": 45000, "endMs": 50000, "zh": "To sum up, photosynthesis needs light, water and carbon dioxide, photosynthesis gives off oxygen, and photosynthesis matters for almost every living thing.", "confidence": 0.9 },
+    { "id": "en-11", "index": 10, "startMs": 50000, "endMs": 55000, "zh": "Without photosynthesis there would be almost no oxygen in the atmosphere, so photosynthesis supports nearly all life on Earth.", "confidence": 0.9 }
+  ]
+}

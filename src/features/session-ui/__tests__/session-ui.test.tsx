@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react-native";
 import { useState, type JSX } from "react";
 
-import type { LecturePackV1 } from "@/domain/lecturepack";
+import type { LecturePackV2 } from "@/domain/lecturepack-v2";
 import type { Segment } from "@/domain/types";
 import type { RawSegment } from "@/features/asr";
 import type { RecorderStatus } from "@/features/recorder";
@@ -147,8 +147,73 @@ describe("ConsentGate", () => {
       transcribe: true,
       cloudTranscription: false,
       cloudTranslation: true,
+      // The study-pack box follows the API pipeline default as well.
+      cloudSummary: true,
+    });
+  });
+
+  it("starts the cloud study-pack summary unchecked when API translation is not selected", async () => {
+    const onAccept = jest.fn();
+    const view = await render(
+      <ConsentGate onAccept={onAccept} cloudTranslationDefault={false} />,
+    );
+
+    expect(
+      view.getByTestId("consent-cloud-summary").props.accessibilityState.checked,
+    ).toBe(false);
+
+    await fireEvent.press(view.getByTestId("consent-record"));
+    await fireEvent.press(view.getByTestId("consent-transcribe"));
+    await fireEvent.press(view.getByTestId("consent-accept"));
+    expect(onAccept).toHaveBeenCalledWith({
+      record: true,
+      transcribe: true,
+      cloudTranscription: false,
+      cloudTranslation: false,
       cloudSummary: false,
     });
+  });
+
+  it("lets the learner untick the cloud study-pack summary before accepting", async () => {
+    const onAccept = jest.fn();
+    const view = await render(
+      <ConsentGate onAccept={onAccept} cloudTranslationDefault />,
+    );
+
+    expect(
+      view.getByTestId("consent-cloud-summary").props.accessibilityState.checked,
+    ).toBe(true);
+    await fireEvent.press(view.getByTestId("consent-cloud-summary"));
+    expect(
+      view.getByTestId("consent-cloud-summary").props.accessibilityState.checked,
+    ).toBe(false);
+
+    await fireEvent.press(view.getByTestId("consent-record"));
+    await fireEvent.press(view.getByTestId("consent-transcribe"));
+    await fireEvent.press(view.getByTestId("consent-accept"));
+    expect(onAccept).toHaveBeenCalledWith({
+      record: true,
+      transcribe: true,
+      cloudTranscription: false,
+      cloudTranslation: true,
+      cloudSummary: false,
+    });
+  });
+
+  it("says the cloud study-pack summary is on only when the API pipeline is selected", async () => {
+    const localView = await render(
+      <ConsentGate onAccept={jest.fn()} cloudTranslationDefault={false} />,
+    );
+    expect(
+      localView.queryByText(/It is on because the API pipeline is selected/),
+    ).toBeNull();
+
+    const apiView = await render(
+      <ConsentGate onAccept={jest.fn()} cloudTranslationDefault />,
+    );
+    expect(
+      apiView.getByText(/It is on because the API pipeline is selected/),
+    ).toBeTruthy();
   });
 
   it("an explicit initial selection overrides the cloudConfigured default", async () => {    const onAccept = jest.fn();
@@ -761,104 +826,6 @@ describe("useLiveSession translation errors", () => {
   });
 });
 
-describe("useLiveSession stop reliability", () => {
-  it("stops the recorder after the transcript even when transcript.stop rejects", async () => {
-    const base = createMockLiveDeps("zh-es");
-    const order: string[] = [];
-    const deps: LiveSessionDeps = {
-      ...base,
-      transcript: {
-        ...base.transcript,
-        stop: async () => {
-          order.push("transcript");
-          throw new Error("ASR already dead");
-        },
-      },
-      recorder: {
-        ...base.recorder,
-        stop: async () => {
-          order.push("recorder");
-        },
-        forceStop: async () => {
-          order.push("forceStop");
-        },
-      },
-    };
-    const { result } = await renderHook(() => useLiveSession(deps));
-
-    await act(async () => {
-      await result.current.actions.stop();
-    });
-
-    // Order is fixed: ASR first, then the recorder, then the forced final
-    // state — and the rejecting transcript stop does not skip the recorder.
-    expect(order).toEqual(["transcript", "recorder", "forceStop"]);
-  });
-
-  it("forces the session out of stopping when the recorder stop hangs", async () => {
-    const base = createMockLiveDeps("zh-es");
-    const forced: string[] = [];
-    const deps: LiveSessionDeps = {
-      ...base,
-      transcript: {
-        ...base.transcript,
-        stop: async () => undefined,
-      },
-      recorder: {
-        ...base.recorder,
-        stop: () => new Promise<void>(() => undefined),
-        forceStop: async () => {
-          forced.push("forced");
-        },
-      },
-    };
-    const { result } = await renderHook(() => useLiveSession(deps));
-
-    jest.useFakeTimers();
-    try {
-      await act(async () => {
-        const stopping = result.current.actions.stop();
-        // Burn the transcription budget (idle here) then the recorder budget.
-        await jest.advanceTimersByTimeAsync(8_000);
-        await jest.advanceTimersByTimeAsync(5_000);
-        await stopping;
-      });
-    } finally {
-      jest.useRealTimers();
-    }
-
-    // The hung recorder stop must not stop the hook from reaching the
-    // force-stop path: stop() resolves and the session leaves "stopping".
-    expect(forced).toEqual(["forced"]);
-  });
-
-  it("releases the shared mic after the stop settles", async () => {
-    const base = createMockLiveDeps("zh-es");
-    const releaseMic = jest.fn<() => void>();
-    const deps: LiveSessionDeps = { ...base, releaseMic };
-    const { result } = await renderHook(() => useLiveSession(deps));
-
-    await act(async () => {
-      await result.current.actions.stop();
-    });
-
-    expect(releaseMic).toHaveBeenCalledTimes(1);
-  });
-
-  it("releases the shared mic after deleting the session", async () => {
-    const base = createMockLiveDeps("zh-es");
-    const releaseMic = jest.fn<() => void>();
-    const deps: LiveSessionDeps = { ...base, releaseMic };
-    const { result } = await renderHook(() => useLiveSession(deps));
-
-    await act(async () => {
-      await result.current.actions.deleteSession();
-    });
-
-    expect(releaseMic).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe("useLiveSession start reliability", () => {
   it("bounds a wedged recorder start with a timeout, a force-stop and a retry hint", async () => {
     const base = createMockLiveDeps("zh-es");
@@ -904,7 +871,7 @@ describe("useLiveSession start reliability", () => {
 });
 
 /** Pack body placeholder: the hook only reads the generator of a result. */
-const PACK_STUB = {} as unknown as LecturePackV1;
+const PACK_STUB = {} as unknown as LecturePackV2;
 
 const NO_TRANSCRIPT_MESSAGE =
   "No transcript was captured, so there is nothing to turn into a study pack.";

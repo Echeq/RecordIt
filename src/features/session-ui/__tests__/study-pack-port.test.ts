@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
 
-import { validateLecturePack } from "@/domain/lecturepack";
+import { validateLecturePackV2 } from "@/domain/lecturepack-v2";
 import { createMemoryRepositories } from "@/domain/memory";
 import type { Repositories } from "@/domain/repositories";
 import type { Segment, Session } from "@/domain/types";
@@ -80,15 +80,15 @@ function rejectingFetch(): { fetchImpl: typeof fetch; calls: () => number } {
 /**
  * A fetch double for the cloud path: the first call, the proxy health probe,
  * answers with `mode`, and every later call rejects as an unreachable proxy.
- * Records the first argument of every call.
+ * Records the URL of every call as text.
  */
 function probeThenRejectFetch(mode: "stub" | "live"): {
   fetchImpl: typeof fetch;
-  urls: () => readonly Parameters<typeof fetch>[0][];
+  urls: () => readonly string[];
 } {
-  const inputs: Parameters<typeof fetch>[0][] = [];
+  const inputs: string[] = [];
   const fetchImpl: typeof fetch = async (input) => {
-    inputs.push(input);
+    inputs.push(String(input));
     if (inputs.length === 1) {
       return {
         ok: true,
@@ -164,7 +164,7 @@ describe("createStudyPackPort", () => {
 
     expect(result.generator).toBe("local_extractive");
     expect(result.pack.provenance.generator).toBe("local_extractive");
-    expect(validateLecturePack(result.pack).ok).toBe(true);
+    expect(validateLecturePackV2(result.pack).ok).toBe(true);
 
     const entry = getStudyPackEntry(SESSION_ID);
     expect(entry).not.toBeNull();
@@ -183,7 +183,7 @@ describe("createStudyPackPort", () => {
 
     // The caller still gets the finished pack...
     expect(result.generator).toBe("local_extractive");
-    expect(validateLecturePack(result.pack).ok).toBe(true);
+    expect(validateLecturePackV2(result.pack).ok).toBe(true);
     // ...but it is not registered: a stale run must not replace the pack
     // that belongs to the session on screen.
     expect(getStudyPackEntry(SESSION_ID)).toBeNull();
@@ -224,7 +224,7 @@ describe("createStudyPackPort", () => {
     // One call for the health probe, one for the cloud attempt it allowed.
     expect(cloud.calls()).toBe(2);
     expect(result.generator).toBe("local_extractive");
-    expect(validateLecturePack(result.pack).ok).toBe(true);
+    expect(validateLecturePackV2(result.pack).ok).toBe(true);
     expect(getStudyPackEntry(SESSION_ID)?.pack).toBe(result.pack);
   });
 
@@ -241,7 +241,7 @@ describe("createStudyPackPort", () => {
 
     expect(result.generator).toBe("local_extractive");
     expect(result.pack.provenance.generator).toBe("local_extractive");
-    expect(validateLecturePack(result.pack).ok).toBe(true);
+    expect(validateLecturePackV2(result.pack).ok).toBe(true);
     // Only the health probe ran; the study-pack endpoint was never called.
     expect(proxy.urls()).toEqual(["/health"]);
   });
@@ -260,7 +260,7 @@ describe("createStudyPackPort", () => {
     // The health probe and the cloud attempt, which the double rejects.
     expect(proxy.urls()).toHaveLength(2);
     expect(result.generator).toBe("local_extractive");
-    expect(validateLecturePack(result.pack).ok).toBe(true);
+    expect(validateLecturePackV2(result.pack).ok).toBe(true);
     expect(getStudyPackEntry(SESSION_ID)?.pack).toBe(result.pack);
   });
 

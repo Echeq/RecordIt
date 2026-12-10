@@ -3,6 +3,10 @@
  *
  * A chunk never splits a segment and chunks are emitted in input order. Every
  * non-empty segment appears in exactly one chunk. Segment ids must be unique.
+ *
+ * By default a transcript of at most 14,000 characters forms exactly one
+ * chunk, so a lecture that fits reaches the model in a single request. A longer
+ * transcript is split on segment boundaries into chunks of roughly that size.
  */
 
 import type { Segment } from "../../domain/types";
@@ -10,12 +14,17 @@ import type { TranscriptChunk } from "./types";
 
 /** Chunking limits. A single oversized segment still gets its own chunk. */
 export interface ChunkOptions {
+  /** Most characters of transcript text a chunk holds; defaults to 14,000. */
   readonly maxChars?: number;
+  /**
+   * Longest time span a chunk may cover, in milliseconds. There is no default
+   * limit: the text length alone decides where a transcript is split.
+   */
   readonly maxDurationMs?: number;
 }
 
-const DEFAULT_MAX_CHARS = 6000;
-const DEFAULT_MAX_DURATION_MS = 300_000;
+/** Most characters a chunk holds unless the caller asks for another size. */
+const DEFAULT_MAX_CHARS = 14_000;
 
 /** Thrown for transcript inputs that cannot be chunked unambiguously. */
 export class DuplicateSegmentError extends Error {
@@ -49,10 +58,12 @@ export function chunkTranscript(
     opts.maxChars ?? DEFAULT_MAX_CHARS,
     "maxChars",
   );
-  const maxDurationMs = assertPositive(
-    opts.maxDurationMs ?? DEFAULT_MAX_DURATION_MS,
-    "maxDurationMs",
-  );
+  // Without a duration limit every comparison below is false, so only the
+  // character count decides where a chunk ends.
+  const maxDurationMs =
+    opts.maxDurationMs === undefined
+      ? Number.POSITIVE_INFINITY
+      : assertPositive(opts.maxDurationMs, "maxDurationMs");
 
   const seen = new Set<string>();
   for (const segment of segments) {

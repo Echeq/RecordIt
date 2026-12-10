@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 
-import { validateLecturePack } from "@/domain/lecturepack";
-import type { LecturePackV1 } from "@/domain/lecturepack";
+import { validateLecturePackV2 } from "@/domain/lecturepack-v2";
+import type { LecturePackV2 } from "@/domain/lecturepack-v2";
 import {
   applyFailure,
   expectedPackShape,
@@ -17,7 +17,18 @@ import {
   getStudyPack,
 } from "../../study-pack-ui/registry";
 
-function normalizeGeneratedAt(pack: LecturePackV1): LecturePackV1 {
+/** Reads a replay pack as a LecturePack JSON v2 document, or fails the test. */
+function requireV2Pack(candidate: unknown): LecturePackV2 {
+  const validation = validateLecturePackV2(candidate);
+  if (!validation.ok) {
+    throw new Error(
+      `Replay pack is not a valid LecturePack JSON v2 document: ${validation.errors.join("; ")}`,
+    );
+  }
+  return validation.value;
+}
+
+function normalizeGeneratedAt(pack: LecturePackV2): LecturePackV2 {
   return {
     ...pack,
     provenance: { ...pack.provenance, generatedAt: 0 },
@@ -39,27 +50,25 @@ describe("demo replay", () => {
     const first = await runDemoReplay();
     const second = await runDemoReplay();
 
-    expect(normalizeGeneratedAt(first.pack)).toEqual(
-      normalizeGeneratedAt(second.pack),
+    const pack = requireV2Pack(first.pack);
+    expect(normalizeGeneratedAt(pack)).toEqual(
+      normalizeGeneratedAt(requireV2Pack(second.pack)),
     );
 
-    const validation = validateLecturePack(first.pack);
-    expect(validation.ok).toBe(true);
     expect(first.segments.length).toBeGreaterThanOrEqual(
       expectedPackShape.minSegments,
     );
-    expect(first.pack.flashcards.length).toBeGreaterThanOrEqual(
-      expectedPackShape.minFlashcards,
-    );
-    expect(first.pack.quiz).toHaveLength(expectedPackShape.quizCount);
+    expect(pack.classContent.keyPoints.length).toBeGreaterThanOrEqual(1);
+    expect(pack.classContent.glossary.length).toBeGreaterThanOrEqual(1);
 
     const known = new Set<string>(expectedPackShape.fixtureSegmentIds);
     const cited = [
-      ...first.pack.glossary,
-      ...first.pack.flashcards,
-      ...first.pack.quiz,
-      ...first.pack.dates,
-      ...first.pack.offTopic,
+      ...pack.important.homework,
+      ...pack.important.exams,
+      ...pack.important.highlighted,
+      ...pack.classContent.keyPoints,
+      ...pack.classContent.glossary,
+      ...pack.extra,
     ].flatMap((entry) => entry.segmentIds);
 
     expect(cited.length).toBeGreaterThan(0);

@@ -7,126 +7,101 @@
  */
 
 import {
-  LECTURE_PACK_SCHEMA_VERSION,
-  validateLecturePack,
-  type LecturePackDateEntry,
-  type LecturePackFlashcard,
-  type LecturePackGlossaryEntry,
-  type LecturePackQuizQuestion,
-  type LecturePackV1,
-} from "../domain/lecturepack";
+  LECTURE_PACK_V2_SCHEMA_VERSION,
+  validateLecturePackV2,
+  type LecturePackV2,
+  type LecturePackV2Note,
+  type LecturePackV2Session,
+} from "../domain/lecturepack-v2";
 import {
   ApiError,
+  citedSegmentIds,
+  type StudyPackMergeRequestBody,
   type StudyPackRequestBody,
   type StudyPackSegmentInput,
+  type StudyPackSessionInput,
   type TranslateRequestBody,
   type TranslationItem,
 } from "./contracts";
 
-const DATE_PATTERN =
-  /(?:\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?)|(?:\d{1,2}月\d{1,2}日)|(?:\d{4}-\d{2}-\d{2})/;
+/** Longest allowed class topic, in characters. */
+const MAX_TOPIC_LENGTH = 300;
+/** Longest allowed class summary, in characters. */
+const MAX_SUMMARY_LENGTH = 4000;
+/** Longest allowed note text, in characters. */
+const MAX_NOTE_TEXT_LENGTH = 600;
+/** Segments the stub reads to describe the lecture. */
+const SUMMARISED_SEGMENTS = 3;
+/** Key points a merged pack keeps, the most the schema allows. */
+const MAX_MERGED_KEY_POINTS = 8;
+/** Entries a merged note list or glossary keeps, the most the schema allows. */
+const MAX_MERGED_LIST_ENTRIES = 40;
 
-function segmentText(segment: StudyPackSegmentInput): string {
-  const text = segment.zh.trim();
-  return text.length > 0 ? text : `Untitled segment ${segment.id}`;
+/** Sentence end, as written in Chinese, English or Spanish. */
+const SENTENCE_END = /[。！？!?.]/;
+
+/** `text` trimmed and cut to at most `maxLength` characters. */
+function clip(text: string, maxLength: number): string {
+  return text.trim().slice(0, maxLength);
 }
 
-function pickSegment(
-  segments: readonly StudyPackSegmentInput[],
-  index: number,
-): StudyPackSegmentInput {
-  return segments[index % segments.length];
+/** Whether the segment carries transcript text. */
+function hasText(segment: StudyPackSegmentInput): boolean {
+  return segment.zh.trim().length > 0;
 }
 
+/** Everything before the first sentence end mark. */
+function firstSentence(text: string): string {
+  const end = text.search(SENTENCE_END);
+  return end === -1 ? text : text.slice(0, end);
+}
+
+/** The first sentence of the first segment, or a neutral placeholder. */
+function buildTopic(segments: readonly StudyPackSegmentInput[]): string {
+  const first: StudyPackSegmentInput | undefined = segments[0];
+  if (first === undefined || !hasText(first)) {
+    return "Lecture";
+  }
+  // A segment that opens with a sentence end mark has no first sentence.
+  return clip(firstSentence(first.zh), MAX_TOPIC_LENGTH) || "Lecture";
+}
+
+/** The text of the first segments that carry text, joined with a space. */
+function buildSummary(segments: readonly StudyPackSegmentInput[]): string {
+  const texts = segments
+    .filter(hasText)
+    .slice(0, SUMMARISED_SEGMENTS)
+    .map((segment) => segment.zh.trim());
+  return clip(texts.join(" "), MAX_SUMMARY_LENGTH);
+}
+
+/** One note per segment with text among the first ones, citing that segment. */
 function buildKeyPoints(
   segments: readonly StudyPackSegmentInput[],
-): string[] {
-  const count = Math.min(5, Math.max(3, segments.length));
-  const points: string[] = [];
-  for (let index = 0; index < count; index += 1) {
-    points.push(
-      `Key point ${index + 1}: ${segmentText(pickSegment(segments, index))}`,
-    );
-  }
-  return points;
-}
-
-function buildGlossary(
-  segments: readonly StudyPackSegmentInput[],
-): LecturePackGlossaryEntry[] {
-  const entries: LecturePackGlossaryEntry[] = [];
-  for (let index = 0; index < 5; index += 1) {
-    const segment = pickSegment(segments, index);
-    const zh = segmentText(segment);
-    entries.push({
-      term: `Term ${index + 1}`,
-      zh,
-      en: `EN: ${zh}`,
-      es: `ES: ${zh}`,
+): LecturePackV2Note[] {
+  return segments
+    .slice(0, SUMMARISED_SEGMENTS)
+    .filter(hasText)
+    .map((segment, index) => ({
+      id: `key-${index + 1}`,
+      text: clip(segment.zh, MAX_NOTE_TEXT_LENGTH),
       segmentIds: [segment.id],
-    });
-  }
-  return entries;
+    }));
 }
 
-function buildDates(
-  segments: readonly StudyPackSegmentInput[],
-): LecturePackDateEntry[] {
-  const dates: LecturePackDateEntry[] = [];
-  for (const segment of segments) {
-    if (dates.length >= 2) {
-      break;
-    }
-    const match = DATE_PATTERN.exec(segment.zh);
-    if (match !== null) {
-      dates.push({
-        label: `Date ${dates.length + 1}`,
-        value: match[0],
-        kind: "other",
-        segmentIds: [segment.id],
-      });
-    }
-  }
-  return dates;
-}
-
-function buildFlashcards(
-  segments: readonly StudyPackSegmentInput[],
-): LecturePackFlashcard[] {
-  const cards: LecturePackFlashcard[] = [];
-  for (let index = 0; index < 12; index += 1) {
-    const segment = pickSegment(segments, index);
-    const zh = segmentText(segment);
-    cards.push({
-      id: `flashcard-${index + 1}`,
-      front: `Flashcard ${index + 1}: ${zh}`,
-      back: `EN: ${zh}`,
-      segmentIds: [segment.id],
-    });
-  }
-  return cards;
-}
-
-function buildQuiz(
-  segments: readonly StudyPackSegmentInput[],
-): LecturePackQuizQuestion[] {
-  const quiz: LecturePackQuizQuestion[] = [];
-  for (let index = 0; index < 5; index += 1) {
-    const segment = pickSegment(segments, index);
-    quiz.push({
-      id: `quiz-${index + 1}`,
-      question: `Question ${index + 1}: ${segmentText(segment)}`,
-      options: [
-        `Option A ${index + 1}`,
-        `Option B ${index + 1}`,
-        `Option C ${index + 1}`,
-        `Option D ${index + 1}`,
-      ],
-      answerIndex: 0,
-      segmentIds: [segment.id],
-    });
-  }
-  return quiz;
+/** The session header of a request, with the source language defaulted. */
+function sessionHeader(session: StudyPackSessionInput): LecturePackV2Session {
+  return {
+    id: session.id,
+    ...(session.title !== undefined ? { title: session.title } : {}),
+    startedAt: session.startedAt,
+    endedAt: session.endedAt,
+    durationMs: session.durationMs,
+    platform: session.platform,
+    asrEngine: session.asrEngine,
+    sourceLanguage: session.sourceLanguage ?? "zh",
+    targetLanguage: session.targetLanguage,
+  };
 }
 
 /** Deterministic translation for POST /v1/translate. */
@@ -150,37 +125,27 @@ export function stubTranslate(
 /** Deterministic, schema-valid study pack for POST /v1/study-pack. */
 export function stubStudyPack(
   input: StudyPackRequestBody,
-): LecturePackV1 {
+): LecturePackV2 {
   const segments = input.segments;
   if (segments.length === 0) {
     throw new ApiError(400, "validation_error", "No segments provided.");
   }
 
-  const first = segmentText(segments[0]);
-  const pack: LecturePackV1 = {
-    schemaVersion: LECTURE_PACK_SCHEMA_VERSION,
-    session: {
-      id: input.session.id,
-      ...(input.session.title !== undefined
-        ? { title: input.session.title }
-        : {}),
-      startedAt: input.session.startedAt,
-      endedAt: input.session.endedAt,
-      durationMs: input.session.durationMs,
-      platform: input.session.platform,
-      asrEngine: input.session.asrEngine,
-      sourceLanguage: input.session.sourceLanguage ?? "zh",
-      targetLanguage: input.session.targetLanguage,
+  const pack: LecturePackV2 = {
+    schemaVersion: LECTURE_PACK_V2_SCHEMA_VERSION,
+    session: sessionHeader(input.session),
+    important: {
+      homework: [],
+      exams: [],
+      highlighted: [],
     },
-    summary: {
-      text: `Summary: ${segments.length} segments. First: ${first}`,
+    classContent: {
+      topic: buildTopic(segments),
+      summary: buildSummary(segments),
       keyPoints: buildKeyPoints(segments),
+      glossary: [],
     },
-    glossary: buildGlossary(segments),
-    dates: buildDates(segments),
-    flashcards: buildFlashcards(segments),
-    quiz: buildQuiz(segments),
-    offTopic: [],
+    extra: [],
     provenance: {
       generator: "cloud",
       model: "stub",
@@ -189,12 +154,139 @@ export function stubStudyPack(
     },
   };
 
-  const validation = validateLecturePack(pack);
+  const validation = validateLecturePackV2(
+    pack,
+    new Set(segments.map((segment) => segment.id)),
+  );
   if (!validation.ok) {
     throw new ApiError(
       500,
       "stub_validation_failed",
       "The stub study pack failed schema validation.",
+      validation.errors,
+    );
+  }
+  return validation.value;
+}
+
+/** The first topic of the packs that is not empty, or a neutral placeholder. */
+function buildMergedTopic(packs: readonly LecturePackV2[]): string {
+  const topic = packs
+    .map((pack) => pack.classContent.topic)
+    .find((candidate) => candidate.trim().length > 0);
+  return topic ?? "Lecture";
+}
+
+/** The non-empty summaries of the packs, joined with one space. */
+function buildMergedSummary(packs: readonly LecturePackV2[]): string {
+  const texts = packs
+    .map((pack) => pack.classContent.summary)
+    .filter((summary) => summary.trim().length > 0)
+    .map((summary) => summary.trim());
+  return clip(texts.join(" "), MAX_SUMMARY_LENGTH);
+}
+
+/**
+ * Concatenates, in lecture order, the entries `read` picks from each pack.
+ *
+ * An entry whose `keyOf` value an earlier entry already used is dropped, and
+ * at most `limit` entries are kept.
+ */
+function mergeEntries<T>(
+  packs: readonly LecturePackV2[],
+  read: (pack: LecturePackV2) => readonly T[],
+  keyOf: (entry: T) => string,
+  limit: number,
+): T[] {
+  const seen = new Set<string>();
+  const merged: T[] = [];
+  for (const pack of packs) {
+    for (const entry of read(pack)) {
+      const key = keyOf(entry);
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(entry);
+        if (merged.length === limit) {
+          return merged;
+        }
+      }
+    }
+  }
+  return merged;
+}
+
+/**
+ * Deterministic, schema-valid merge of the partial packs of one lecture for
+ * POST /v1/study-pack/merge.
+ *
+ * The notes of the parts are concatenated in lecture order. An entry an
+ * earlier part already contributed is kept once, and every list is cut to the
+ * length the schema allows.
+ */
+export function stubMergePacks(
+  input: StudyPackMergeRequestBody,
+): LecturePackV2 {
+  const packs = input.packs;
+  const noteText = (note: LecturePackV2Note): string => note.text;
+  const pack: LecturePackV2 = {
+    schemaVersion: LECTURE_PACK_V2_SCHEMA_VERSION,
+    session: sessionHeader(input.session),
+    important: {
+      homework: mergeEntries(
+        packs,
+        (part) => part.important.homework,
+        noteText,
+        MAX_MERGED_LIST_ENTRIES,
+      ),
+      exams: mergeEntries(
+        packs,
+        (part) => part.important.exams,
+        noteText,
+        MAX_MERGED_LIST_ENTRIES,
+      ),
+      highlighted: mergeEntries(
+        packs,
+        (part) => part.important.highlighted,
+        noteText,
+        MAX_MERGED_LIST_ENTRIES,
+      ),
+    },
+    classContent: {
+      topic: buildMergedTopic(packs),
+      summary: buildMergedSummary(packs),
+      keyPoints: mergeEntries(
+        packs,
+        (part) => part.classContent.keyPoints,
+        noteText,
+        MAX_MERGED_KEY_POINTS,
+      ),
+      glossary: mergeEntries(
+        packs,
+        (part) => part.classContent.glossary,
+        (entry) => entry.term,
+        MAX_MERGED_LIST_ENTRIES,
+      ),
+    },
+    extra: mergeEntries(
+      packs,
+      (part) => part.extra,
+      noteText,
+      MAX_MERGED_LIST_ENTRIES,
+    ),
+    provenance: {
+      generator: "cloud",
+      model: "stub",
+      // Deterministic: derived from the session, never from the clock.
+      generatedAt: input.session.endedAt,
+    },
+  };
+
+  const validation = validateLecturePackV2(pack, citedSegmentIds(packs));
+  if (!validation.ok) {
+    throw new ApiError(
+      500,
+      "stub_validation_failed",
+      "The merged stub study pack failed schema validation.",
       validation.errors,
     );
   }

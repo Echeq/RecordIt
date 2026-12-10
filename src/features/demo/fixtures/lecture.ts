@@ -102,8 +102,6 @@ export const FIXTURE_SESSION: Session = {
  */
 export const expectedPackShape = {
   minSegments: 25,
-  minFlashcards: 10,
-  quizCount: 5,
   segmentIdPrefix: `${FIXTURE_SESSION.id}:seg:`,
   fixtureSegmentIds: LECTURE_FIXTURE.map(
     (_segment, index) => `${FIXTURE_SESSION.id}:seg:${index}`,

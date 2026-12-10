@@ -6,14 +6,20 @@
  * malformed response becomes a typed 502 instead of crashing the server.
  */
 
-import { validateLecturePack, type LecturePackV1 } from "../domain/lecturepack";
+import {
+  validateLecturePackV2,
+  type LecturePackV2,
+} from "../domain/lecturepack-v2";
 import type { CredentialStore } from "./credentials";
 import {
   ApiError,
+  citedSegmentIds,
+  type StudyPackMergeRequestBody,
   type StudyPackRequestBody,
   type TranslateRequestBody,
   type TranslationItem,
 } from "./contracts";
+import { loadStudyPackSkill, type StudyPackSkill } from "./study-pack-skill";
 
 /** Which saved credential set POST /v1/settings/test checks. */
 export type CredentialTestTarget = "chat" | "transcription";
@@ -29,7 +35,8 @@ export interface CredentialTestResult {
 /** Provider abstraction used by handlers so tests can inject a fake. */
 export interface Provider {
   translate(input: TranslateRequestBody): Promise<TranslationItem[]>;
-  studyPack(input: StudyPackRequestBody): Promise<LecturePackV1>;
+  studyPack(input: StudyPackRequestBody): Promise<LecturePackV2>;
+  mergeStudyPacks(input: StudyPackMergeRequestBody): Promise<LecturePackV2>;
   transcribe(
     audio: Buffer,
     mimeType: string,
@@ -40,6 +47,8 @@ export interface Provider {
 
 interface ChatCompletionChoice {
   readonly message?: { readonly content?: unknown };
+  /** Why the model stopped writing, for example `"stop"` or `"length"`. */
+  readonly finish_reason?: unknown;
 }
 
 interface ChatCompletionResponse {
@@ -62,26 +71,65 @@ const TRANSLATE_SYSTEM_PROMPT = (
     "Do not add commentary, explanations or extra keys.",
   ].join(" ");
 
-const STUDY_PACK_SYSTEM_PROMPT = [
-  "You are a study-pack generator for lecture transcripts in the request's source language.",
-  "Return only one JSON object matching LecturePack JSON v1 exactly.",
-  'Top-level keys: "schemaVersion" (always "LecturePack JSON v1"), "session", "summary", "glossary", "dates", "flashcards", "quiz", "offTopic", "provenance".',
-  '"session" must copy the provided session, including its "sourceLanguage" (default "zh") and "targetLanguage".',
-  '"summary" has "text" and 3-5 "keyPoints".',
-  '"glossary" has 5 entries with "term","zh","en", optional "es", and non-empty "segmentIds".',
-  '"dates" has 0-2 entries with "label","value","kind" ("exam"|"deadline"|"other") and non-empty "segmentIds".',
-  '"flashcards" has exactly 12 entries with "id","front","back" and non-empty "segmentIds".',
-  '"quiz" has exactly 5 entries with "id","question","options" (exactly 4 strings), "answerIndex" (0-3) and non-empty "segmentIds".',
-  '"offTopic" has 0-1 entries with "id","text" and non-empty "segmentIds".',
-  '"provenance" is {"generator":"cloud","model":"<model name>","generatedAt":<epoch ms>}.',
-  "Every segmentIds value must reference ids that exist in the provided segments.",
-  "Do not add commentary or extra keys.",
-].join(" ");
+/**
+ * Token budget for one study pack answer. The extraction instructions ask for
+ * a single JSON document, so the budget stays at 4000 tokens and must never
+ * drop below 2000 or the answer is cut off before the JSON closes.
+ */
+const STUDY_PACK_MAX_TOKENS = 4000;
+
+/**
+ * The study-pack skill documents, read on first use.
+ *
+ * Loading them lazily keeps translation and stub mode working when the skill
+ * directory is missing, and surfaces the loader's error the first time a live
+ * study pack is requested instead of at import time.
+ */
+let studyPackSkill: StudyPackSkill | undefined;
 
 function languageName(language: string): string {
   if (language === "en") return "English";
   if (language === "es") return "Spanish";
   return "Chinese";
+}
+
+/** The study-pack skill documents, read on first use. */
+function studyPackSkillDocuments(): StudyPackSkill {
+  if (studyPackSkill === undefined) {
+    studyPackSkill = loadStudyPackSkill();
+  }
+  return studyPackSkill;
+}
+
+/** Returns the skill's extraction instructions, loading the skill once. */
+function studyPackExtractionInstructions(): string {
+  return studyPackSkillDocuments().extraction;
+}
+
+/** Returns the skill's merge instructions, loading the skill once. */
+function studyPackMergeInstructions(): string {
+  return studyPackSkillDocuments().merge;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The kind of request behind a chat completion. The label names the request
+ * in the messages of a failure, so a study pack or merge failure is never
+ * reported as a translation failure.
+ */
+type CompletionLabel = "translation" | "study pack" | "merge";
+
+/** Why the model stopped writing the first choice, when the answer says so. */
+function firstChoiceFinishReason(payload: unknown): unknown {
+  const choices = isPlainObject(payload) ? payload.choices : undefined;
+  if (!Array.isArray(choices)) {
+    return undefined;
+  }
+  const first: unknown = choices[0];
+  return isPlainObject(first) ? first.finish_reason : undefined;
 }
 
 function extractContent(payload: unknown): string {
@@ -287,6 +335,7 @@ export class OpenAiProvider implements Provider {
   }
 
   private async complete(
+    label: CompletionLabel,
     system: string,
     user: string,
     maxTokens: number,
@@ -326,7 +375,7 @@ export class OpenAiProvider implements Provider {
       new ApiError(
         502,
         "provider_unavailable",
-        "The translation provider could not be reached.",
+        `The ${label} provider could not be reached.`,
       );
 
     let response: Response;
@@ -356,7 +405,7 @@ export class OpenAiProvider implements Provider {
             502,
             "provider_error",
             redact(
-              `The translation provider returned HTTP ${response.status}: ${message}`,
+              `The ${label} provider returned HTTP ${response.status}: ${message}`,
               secrets,
             ),
           );
@@ -366,7 +415,7 @@ export class OpenAiProvider implements Provider {
           502,
           "provider_error",
           redact(
-            `The translation provider returned HTTP ${response.status}: ${firstMessage}`,
+            `The ${label} provider returned HTTP ${response.status}: ${firstMessage}`,
             secrets,
           ),
         );
@@ -384,12 +433,23 @@ export class OpenAiProvider implements Provider {
       );
     }
 
+    // An answer that ran out of tokens holds truncated JSON. The real cause
+    // is reported here, before parsing turns it into a less clear error.
+    if (firstChoiceFinishReason(payload) === "length") {
+      throw new ApiError(
+        502,
+        "invalid_provider_response",
+        `The ${label} answer was cut off.`,
+      );
+    }
+
     return parseJsonContent(extractContent(payload), secrets);
   }
 
   async translate(input: TranslateRequestBody): Promise<TranslationItem[]> {
     const sourceLang = input.sourceLang ?? "zh";
     const content = await this.complete(
+      "translation",
       TRANSLATE_SYSTEM_PROMPT(sourceLang, input.targetLang),
       JSON.stringify({
         sourceLang,
@@ -677,23 +737,96 @@ export class OpenAiProvider implements Provider {
     };
   }
 
-  async studyPack(input: StudyPackRequestBody): Promise<LecturePackV1> {
+  async studyPack(input: StudyPackRequestBody): Promise<LecturePackV2> {
+    // Read in the same synchronous step as the request inside `complete`, so
+    // the model recorded in the provenance is the one the request named.
+    const credentials = this.credentials.get();
     const content = await this.complete(
-      STUDY_PACK_SYSTEM_PROMPT,
+      "study pack",
+      studyPackExtractionInstructions(),
+      // The transcript is plain JSON data inside the user message; nothing in
+      // it is ever promoted to an instruction.
       JSON.stringify({
-        session: input.session,
+        session: {
+          ...input.session,
+          sourceLanguage: input.session.sourceLanguage ?? "zh",
+        },
         segments: input.segments,
-        model: this.credentials.get().chatModel,
       }),
-      4000,
+      STUDY_PACK_MAX_TOKENS,
     );
 
-    const validation = validateLecturePack(content);
+    // The model's own provenance is never trusted: the proxy records the model
+    // the answer was requested from and the time the answer was received.
+    const candidate: unknown = isPlainObject(content)
+      ? {
+          ...content,
+          provenance: {
+            generator: "cloud",
+            model: credentials.chatModel,
+            generatedAt: Date.now(),
+          },
+        }
+      : content;
+
+    const validation = validateLecturePackV2(
+      candidate,
+      new Set(input.segments.map((segment) => segment.id)),
+    );
     if (!validation.ok) {
       throw new ApiError(
         502,
         "invalid_provider_response",
-        "The provider study pack failed schema validation.",
+        "The study pack failed schema validation.",
+        validation.errors,
+      );
+    }
+    return validation.value;
+  }
+
+  async mergeStudyPacks(
+    input: StudyPackMergeRequestBody,
+  ): Promise<LecturePackV2> {
+    // Read in the same synchronous step as the request inside `complete`, so
+    // the model recorded in the provenance is the one the request named.
+    const credentials = this.credentials.get();
+    const content = await this.complete(
+      "merge",
+      studyPackMergeInstructions(),
+      // The partial packs are plain JSON data inside the user message; nothing
+      // in them is ever promoted to an instruction.
+      JSON.stringify({
+        session: {
+          ...input.session,
+          sourceLanguage: input.session.sourceLanguage ?? "zh",
+        },
+        packs: input.packs,
+      }),
+      STUDY_PACK_MAX_TOKENS,
+    );
+
+    // The model's own provenance is never trusted: the proxy records the model
+    // the answer was requested from and the time the answer was received.
+    const candidate: unknown = isPlainObject(content)
+      ? {
+          ...content,
+          provenance: {
+            generator: "cloud",
+            model: credentials.chatModel,
+            generatedAt: Date.now(),
+          },
+        }
+      : content;
+
+    // A merged pack only recombines the notes of the partial packs, so it may
+    // cite none but the segments they cite.
+    const citedIds = citedSegmentIds(input.packs);
+    const validation = validateLecturePackV2(candidate, citedIds);
+    if (!validation.ok) {
+      throw new ApiError(
+        502,
+        "invalid_provider_response",
+        "The merged study pack failed schema validation.",
         validation.errors,
       );
     }

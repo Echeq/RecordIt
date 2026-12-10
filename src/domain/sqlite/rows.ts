@@ -7,7 +7,7 @@
 
 import type { SQLiteBindValue } from "expo-sqlite";
 
-import type { LecturePackV1 } from "../lecturepack";
+import type { LecturePackV2 } from "../lecturepack-v2";
 import type {
   ConsentRecord,
   ConsentScope,
@@ -197,7 +197,7 @@ export function mapStudyPack(row: StudyPackRow): StudyPackRecord {
   return {
     sessionId: row.session_id,
     schemaVersion: row.schema_version,
-    content: JSON.parse(row.content) as LecturePackV1,
+    content: JSON.parse(row.content) as LecturePackV2,
     generator: row.generator as StudyPackRecord["generator"],
     status: row.status as StudyPackRecord["status"],
     updatedAt: row.updated_at,

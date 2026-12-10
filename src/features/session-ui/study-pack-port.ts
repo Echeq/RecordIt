@@ -13,7 +13,7 @@
  * is redone on-device instead of surfacing an error.
  */
 
-import type { LecturePackV1 } from "@/domain/lecturepack";
+import type { LecturePackV2 } from "@/domain/lecturepack-v2";
 import type { Repositories } from "@/domain/repositories";
 import type { ConsentScope, SourceLanguage } from "@/domain/types";
 import type {
@@ -67,7 +67,7 @@ export interface StudyPackPortOptions {
   /** Injected for tests; defaults to the global fetch. */
   readonly fetchImpl?: typeof fetch;
   /** Receives each finished pack; defaults to registering it as a live pack. */
-  readonly register?: (pack: LecturePackV1) => void;
+  readonly register?: (pack: LecturePackV2) => void;
   /** Called by discard; defaults to removing the session's registered pack. */
   readonly unregister?: (sessionId: string) => void;
 }

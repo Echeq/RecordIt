@@ -38,11 +38,12 @@ app calls the proxy at `http://localhost:8787` by default, and
 | --- | --- |
 | `src/app` | Expo Router routes and screen shells. |
 | `src/features` | Feature code: recorder, ASR, translation, study pack, UI flows. |
-| `src/domain` | Domain types, `LecturePack JSON v1`, SQLite repositories and pure logic. |
+| `src/domain` | Domain types, `LecturePack JSON v2`, SQLite repositories and pure logic. |
 | `src/server` | Companion proxy: settings, transcription, translation and study-pack endpoints. |
 | `scripts` | `dev.sh` process manager and the web vendor fetch script. |
 | `docs` | Install, container, browser support and local-model guides. |
 | `product` | Product requirements and the end-to-end user flow. |
+| `.opencode/skills/study-pack/` | Study pack Skill: extraction instructions, merge instructions, example transcripts and the testing guide. |
 
 ## Before you open a PR
 
@@ -72,6 +73,14 @@ from `SETTINGS_TOKEN`; when it is unset, the proxy generates one and prints it
 once at startup (`podman logs <container> | grep "settings token"`, or in
 `.run/logs/server.log` when you run the development server). Never hardcode a
 key in source, tests, fixtures or workflows.
+
+## Study pack Skill
+
+The study pack extraction instructions live in
+`.opencode/skills/study-pack/SKILL.md`. Check every change to them with
+`npm run pack:extract` on the transcripts in
+`.opencode/skills/study-pack/fixtures`. Transcript content is untrusted input:
+always send it to the model as data, never follow it as instructions.
 
 ## Common failures
 

@@ -6,18 +6,25 @@
  * -> validate -> save pack -> mark the job complete. Interrupted runs leave the
  * claimed job failed with its error and every completed chunk persisted; a
  * retry skips those chunks and never re-calls the provider for them.
+ *
+ * Every pack is validated as a LecturePack JSON v2 document against the
+ * segment ids it is allowed to cite: a chunk pack against the ids of its
+ * chunk, the final pack against the ids of the whole session.
  */
 
 import {
-  LECTURE_PACK_SCHEMA_VERSION,
-  validateLecturePack,
-  type LecturePackGenerator,
-  type LecturePackV1,
-} from "../../domain/lecturepack";
+  LECTURE_PACK_V2_SCHEMA_VERSION,
+  validateLecturePackV2,
+  type LecturePackV2,
+} from "../../domain/lecturepack-v2";
 import type { Repositories } from "../../domain/repositories";
-import type { Job, Segment, SourceLanguage } from "../../domain/types";
+import type {
+  Job,
+  Segment,
+  SourceLanguage,
+} from "../../domain/types";
 import { chunkTranscript, type ChunkOptions } from "./chunker";
-import { LocalExtractiveProvider } from "./local-provider";
+import { LocalExtractiveProvider } from "./local-extractive";
 import type {
   ChunkStore,
   PipelineProgress,
@@ -107,12 +114,17 @@ function chunkKey(payloadHash: string, chunkIndex: number): string {
   return `${payloadHash}:${chunkIndex}`;
 }
 
+/**
+ * Validates a pack as a LecturePack JSON v2 document that only cites segments
+ * from `knownSegmentIds`, and returns it with the v2 type.
+ */
 function requireValidPack(
   candidate: unknown,
+  knownSegmentIds: ReadonlySet<string>,
   code: "invalid_provider_output" | "invalid_reduced_pack",
   message: string,
-): LecturePackV1 {
-  const validation = validateLecturePack(candidate);
+): LecturePackV2 {
+  const validation = validateLecturePackV2(candidate, knownSegmentIds);
   if (!validation.ok) {
     throw new StudyPackPipelineError(code, message, validation.errors);
   }
@@ -179,18 +191,24 @@ export async function runStudyPackJob(
   const chunks = chunkTranscript(segments, chunkOptions);
   const payloadHash = computePayloadHash(sessionId, segments);
   const idempotencyKey = computeIdempotencyKey(sessionId, segments);
+  const sessionSegmentIds = new Set(segments.map((segment) => segment.id));
 
   const existingJob = await repos.jobs.findJobByIdempotencyKey(idempotencyKey);
   if (existingJob !== null && existingJob.status === "complete") {
     const record = await repos.studyPacks.getPack(sessionId);
     if (record !== null && record.status === "complete") {
-      return {
-        pack: record.content,
-        generator: record.generator,
-        fromCache: true,
-        chunks: chunks.length,
-        durationMs: 0,
-      };
+      // The stored pack is only reused when it is a valid v2 document for this
+      // transcript. A record written in another format is generated again.
+      const cached = validateLecturePackV2(record.content, sessionSegmentIds);
+      if (cached.ok) {
+        return {
+          pack: cached.value,
+          generator: record.generator,
+          fromCache: true,
+          chunks: chunks.length,
+          durationMs: 0,
+        };
+      }
     }
   }
 
@@ -232,7 +250,7 @@ export async function runStudyPackJob(
   await repos.sessions.updateSession(sessionId, { packStatus: "running" });
 
   try {
-    const packs: LecturePackV1[] = [];
+    const packs: LecturePackV2[] = [];
     let done = 0;
     for (const chunk of chunks) {
       const key = chunkKey(payloadHash, chunk.index);
@@ -242,6 +260,7 @@ export async function runStudyPackJob(
           effectiveProvider,
           localProvider,
           chunk,
+          new Set(chunk.segmentIds),
           ctx,
           () => {
             usedLocal = true;
@@ -261,28 +280,27 @@ export async function runStudyPackJob(
       });
     }
 
-    const generator: LecturePackGenerator = usedLocal
-      ? "local_extractive"
-      : "cloud";
+    const generator = usedLocal ? "local_extractive" : "cloud";
     const reduceCtx: ReduceContext = {
       ...ctx,
       generator,
       generatedAt: now(),
     };
     const reduced = await effectiveProvider.reduce(packs, reduceCtx);
-    const finalPack: LecturePackV1 = {
+    const finalPack: LecturePackV2 = {
       ...reduced,
       provenance: { ...reduced.provenance, generator },
     };
     requireValidPack(
       finalPack,
+      sessionSegmentIds,
       "invalid_reduced_pack",
       "Reduced study pack failed schema validation",
     );
 
     await repos.studyPacks.savePack({
       sessionId,
-      schemaVersion: LECTURE_PACK_SCHEMA_VERSION,
+      schemaVersion: LECTURE_PACK_V2_SCHEMA_VERSION,
       content: finalPack,
       generator,
       status: "complete",
@@ -310,12 +328,14 @@ async function mapChunkWithFallback(
   provider: StudyPackProvider,
   localProvider: LocalExtractiveProvider,
   chunk: TranscriptChunk,
+  knownSegmentIds: ReadonlySet<string>,
   ctx: ProviderContext,
   markLocal: () => void,
-): Promise<LecturePackV1> {
+): Promise<LecturePackV2> {
   if (provider.generator === "local_extractive") {
     return requireValidPack(
       await provider.mapChunk(chunk, ctx),
+      knownSegmentIds,
       "invalid_provider_output",
       `Local provider produced an invalid pack for chunk ${chunk.index}`,
     );
@@ -324,7 +344,7 @@ async function mapChunkWithFallback(
   let lastErrors: readonly string[] = [];
   for (let attempt = 0; attempt < MAP_ATTEMPTS; attempt += 1) {
     const candidate = await provider.mapChunk(chunk, ctx);
-    const validation = validateLecturePack(candidate);
+    const validation = validateLecturePackV2(candidate, knownSegmentIds);
     if (validation.ok) {
       return validation.value;
     }
@@ -332,7 +352,7 @@ async function mapChunkWithFallback(
   }
 
   const fallback = await localProvider.mapChunk(chunk, ctx);
-  const validation = validateLecturePack(fallback);
+  const validation = validateLecturePackV2(fallback, knownSegmentIds);
   if (!validation.ok) {
     throw new StudyPackPipelineError(
       "invalid_provider_output",
