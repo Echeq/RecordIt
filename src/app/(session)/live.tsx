@@ -77,7 +77,9 @@ export default function LiveSessionScreen() {
   }, [attempt, pair]);
 
   const session = useLiveSession(deps);
-  const busy = session.status === "stopping";
+  // Stop drains the transcript first and only then stops the recorder, so the
+  // screen must react from the moment the button is pressed.
+  const busy = session.status === "stopping" || session.stopPending;
   const active =
     session.status === "recording" || session.status === "paused";
   const stopped = session.status === "stopped";
@@ -220,7 +222,7 @@ export default function LiveSessionScreen() {
       ) : (
         <View style={styles.body}>
           <RecordingIndicator
-            status={session.status}
+            status={session.stopPending ? "stopping" : session.status}
             elapsedMs={session.elapsedMs}
             busy={busy}
             onPause={() => void session.actions.pause()}

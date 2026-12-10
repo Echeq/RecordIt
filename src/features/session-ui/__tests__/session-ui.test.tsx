@@ -826,6 +826,166 @@ describe("useLiveSession translation errors", () => {
   });
 });
 
+describe("useLiveSession stop reliability", () => {
+  it("stops the recorder after the transcript even when transcript.stop rejects", async () => {
+    const base = createMockLiveDeps("zh-es");
+    const order: string[] = [];
+    const deps: LiveSessionDeps = {
+      ...base,
+      transcript: {
+        ...base.transcript,
+        stop: async () => {
+          order.push("transcript");
+          throw new Error("ASR already dead");
+        },
+      },
+      recorder: {
+        ...base.recorder,
+        stop: async () => {
+          order.push("recorder");
+        },
+        forceStop: async () => {
+          order.push("forceStop");
+        },
+      },
+    };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      await result.current.actions.stop();
+    });
+
+    // Order is fixed: ASR first, then the recorder, then the forced final
+    // state — and the rejecting transcript stop does not skip the recorder.
+    expect(order).toEqual(["transcript", "recorder", "forceStop"]);
+  });
+
+  it("forces the session out of stopping when the recorder stop hangs", async () => {
+    const base = createMockLiveDeps("zh-es");
+    const forced: string[] = [];
+    const deps: LiveSessionDeps = {
+      ...base,
+      transcript: {
+        ...base.transcript,
+        stop: async () => undefined,
+      },
+      recorder: {
+        ...base.recorder,
+        stop: () => new Promise<void>(() => undefined),
+        forceStop: async () => {
+          forced.push("forced");
+        },
+      },
+    };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    jest.useFakeTimers();
+    try {
+      await act(async () => {
+        const stopping = result.current.actions.stop();
+        // Burn the transcription budget (idle here) then the recorder budget.
+        await jest.advanceTimersByTimeAsync(8_000);
+        await jest.advanceTimersByTimeAsync(5_000);
+        await stopping;
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+
+    // The hung recorder stop must not stop the hook from reaching the
+    // force-stop path: stop() resolves and the session leaves "stopping".
+    expect(forced).toEqual(["forced"]);
+  });
+
+  it("releases the shared mic after the stop settles", async () => {
+    const base = createMockLiveDeps("zh-es");
+    const releaseMic = jest.fn<() => void>();
+    const deps: LiveSessionDeps = { ...base, releaseMic };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      await result.current.actions.stop();
+    });
+
+    expect(releaseMic).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the shared mic after deleting the session", async () => {
+    const base = createMockLiveDeps("zh-es");
+    const releaseMic = jest.fn<() => void>();
+    const deps: LiveSessionDeps = { ...base, releaseMic };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      await result.current.actions.deleteSession();
+    });
+
+    expect(releaseMic).toHaveBeenCalledTimes(1);
+  });
+
+  it("flags the stop as pending until the recorder has stopped", async () => {
+    const base = createMockLiveDeps("zh-es");
+    const drain = deferred<void>();
+    const deps: LiveSessionDeps = {
+      ...base,
+      studyPack: undefined,
+      transcript: { ...base.transcript, stop: () => drain.promise },
+    };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    let stopping: Promise<void> = Promise.resolve();
+    await act(async () => {
+      stopping = result.current.actions.stop();
+    });
+
+    // The transcript stop is still pending, yet Stop already shows.
+    expect(result.current.stopPending).toBe(true);
+
+    await act(async () => {
+      drain.resolve();
+      await stopping;
+    });
+
+    expect(result.current.stopPending).toBe(false);
+  });
+
+  it("ignores a second Stop while the first one is still draining", async () => {
+    const base = createMockLiveDeps("zh-es");
+    const drain = deferred<void>();
+    const transcriptStop = jest.fn(() => drain.promise);
+    const recorderStop = jest.fn(async () => undefined);
+    const deps: LiveSessionDeps = {
+      ...base,
+      studyPack: undefined,
+      transcript: { ...base.transcript, stop: transcriptStop },
+      recorder: { ...base.recorder, stop: recorderStop },
+    };
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    let stopping: Promise<void> = Promise.resolve();
+    await act(async () => {
+      stopping = result.current.actions.stop();
+    });
+
+    await act(async () => {
+      await result.current.actions.stop();
+    });
+
+    // The second Stop returned at once and started no second teardown.
+    expect(transcriptStop).toHaveBeenCalledTimes(1);
+    expect(recorderStop).not.toHaveBeenCalled();
+
+    await act(async () => {
+      drain.resolve();
+      await stopping;
+    });
+
+    expect(transcriptStop).toHaveBeenCalledTimes(1);
+    expect(recorderStop).toHaveBeenCalledTimes(1);
+    expect(result.current.stopPending).toBe(false);
+  });
+});
+
 describe("useLiveSession start reliability", () => {
   it("bounds a wedged recorder start with a timeout, a force-stop and a retry hint", async () => {
     const base = createMockLiveDeps("zh-es");

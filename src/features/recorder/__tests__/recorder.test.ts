@@ -599,4 +599,37 @@ describe("recorder service", () => {
     expect(h.files.deleted).toContain("file:///lost.wav");
     expect(h.service.getState().status).toBe("idle");
   });
+
+  it("stays quiet when a force-stop finalized the session first", async () => {
+    const h = createHarness();
+    await grantConsent(h.repos);
+    await h.service.start(SESSION_ID);
+    h.clock.t = 3_500;
+
+    // The port stop settles only when the test says so, like a device that
+    // needs longer than the stop budget. The normal stop and the force-stop
+    // both await this one promise.
+    let releasePortStop = (): void => undefined;
+    const portStop = new Promise<void>((resolve) => {
+      releasePortStop = resolve;
+    });
+    h.port.stop = () => portStop;
+
+    const stopping = h.service.stop();
+    expect(h.service.getState().status).toBe("stopping");
+
+    await h.service.forceStop();
+    expect(h.service.getState().status).toBe("stopped");
+
+    releasePortStop();
+    await stopping;
+
+    // The late port outcome must not turn the finished session into an error.
+    expect(h.service.getState().status).toBe("stopped");
+    expect(h.service.getState().error).toBeUndefined();
+    expect(h.events.some((event) => event.type === "error")).toBe(false);
+    const stopped = await h.repos.sessions.getSession(SESSION_ID);
+    expect(stopped?.status).toBe("stopped");
+    expect(stopped?.endedAt).toBe(3_500);
+  });
 });

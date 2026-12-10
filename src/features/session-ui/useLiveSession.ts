@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { LecturePackGenerator } from "@/domain/lecturepack";
+import type { LecturePackGenerator } from "@/domain/lecturepack-v2";
 import type { RawSegment } from "@/features/asr";
 import type { RecorderStatus } from "@/features/recorder";
 import { StudyPackPipelineError } from "@/features/study-pack";
@@ -102,6 +102,7 @@ const EMPTY_VIEW: LiveSessionViewModel = {
   cloudConsent: false,
   asrLabel: "Chinese ASR",
   transcriptionLoading: false,
+  stopPending: false,
   sessionId: "",
   packStatus: "idle",
 };
@@ -138,6 +139,8 @@ export function useLiveSession(
   const [packGenerator, setPackGenerator] = useState<
     LecturePackGenerator | undefined
   >();
+  /** Mirrors the stop-in-progress ref into the view model. */
+  const [stopPending, setStopPending] = useState(false);
 
   // The session id is fixed for the lifetime of the hook. It lives in state
   // (mirrored into a ref for the callbacks) so the view model can expose it
@@ -153,6 +156,8 @@ export function useLiveSession(
   const pendingSegmentWritesRef = useRef(new Set<Promise<Segment>>());
   /** Identifies the current pack generation run; older runs are ignored. */
   const packRunRef = useRef(0);
+  /** Marks a stop that is still draining, so a second Stop returns at once. */
+  const stopInProgressRef = useRef(false);
 
   useEffect(() => {
     depsRef.current = deps;
@@ -428,6 +433,7 @@ export function useLiveSession(
     // A new recording starts from a clean pack: the previous session's pack
     // (or a generation still running for it) no longer belongs to the screen.
     resetPack();
+    setStopPending(false);
 
     try {
       const started = await withTimeout(
@@ -543,6 +549,7 @@ export function useLiveSession(
       }
 
       resetPack();
+      setStopPending(false);
       await start();
     },
     [start, translateRow, resetPack],
@@ -632,62 +639,77 @@ export function useLiveSession(
     if (!active) {
       return;
     }
-
-    // The pack belongs to a session that was really running. A Stop pressed
-    // while idle, before arming or after the session already ended must not
-    // start (or retry) generation.
-    const statusBeforeStop = active.recorder.getState().status;
-    const wasRunning =
-      statusBeforeStop === "recording" ||
-      statusBeforeStop === "paused" ||
-      statusBeforeStop === "stopping";
-
-    setTranscriptionLoading(false);
-
-    // Transcription stops first so nothing records after the recorder
-    // stopped, and every step races a hard timeout: Stop must never hang in
-    // "stopping". Each failure is caught and continued — the force-stop below
-    // still ends the session.
-    try {
-      await withTimeout(
-        active.transcript.stop(),
-        TRANSCRIPT_STOP_TIMEOUT_MS,
-        "Transcription stop timed out",
-      );
-    } catch {
-      // A wedged or already-dead ASR engine must not block the session stop.
+    // One stop at a time: a Stop pressed again while the transcript is still
+    // draining must not run the teardown twice.
+    if (stopInProgressRef.current) {
+      return;
     }
-
+    stopInProgressRef.current = true;
     try {
-      await withTimeout(
-        active.recorder.stop(),
-        RECORDER_STOP_TIMEOUT_MS,
-        "Recorder stop timed out",
-      );
-    } catch {
-      // A wedged recorder port must not block the session stop either.
+      // The transcript drain below can take seconds: the screen must react
+      // from the moment Stop is pressed, not only once the recorder stops.
+      setStopPending(true);
+
+      // The pack belongs to a session that was really running. A Stop pressed
+      // while idle, before arming or after the session already ended must not
+      // start (or retry) generation.
+      const statusBeforeStop = active.recorder.getState().status;
+      const wasRunning =
+        statusBeforeStop === "recording" ||
+        statusBeforeStop === "paused" ||
+        statusBeforeStop === "stopping";
+
+      setTranscriptionLoading(false);
+
+      // Transcription stops first so nothing records after the recorder
+      // stopped, and every step races a hard timeout: Stop must never hang in
+      // "stopping". Each failure is caught and continued — the force-stop below
+      // still ends the session.
+      try {
+        await withTimeout(
+          active.transcript.stop(),
+          TRANSCRIPT_STOP_TIMEOUT_MS,
+          "Transcription stop timed out",
+        );
+      } catch {
+        // A wedged or already-dead ASR engine must not block the session stop.
+      }
+
+      try {
+        await withTimeout(
+          active.recorder.stop(),
+          RECORDER_STOP_TIMEOUT_MS,
+          "Recorder stop timed out",
+        );
+      } catch {
+        // A wedged recorder port must not block the session stop either.
+      } finally {
+        // Force the final state so the UI always leaves "stopping", even when
+        // the port ignored its stop request.
+        try {
+          await active.recorder.forceStop?.();
+        } catch {
+          // Best effort: the session must end regardless of port failures.
+        }
+        // Both consumers are done: close the shared mic stream. The next
+        // session re-acquires it (a fresh permission prompt if needed).
+        try {
+          depsRef.current?.releaseMic?.();
+        } catch {
+          // Releasing the mic must never fail the stop.
+        }
+      }
+
+      // The recorder is stopped, so Stop returns now: the pack can take a long
+      // time and is generated afterwards. `generatePack` never rejects, so the
+      // fire-and-forget call leaves nothing unhandled.
+      if (wasRunning) {
+        void generatePack();
+      }
     } finally {
-      // Force the final state so the UI always leaves "stopping", even when
-      // the port ignored its stop request.
-      try {
-        await active.recorder.forceStop?.();
-      } catch {
-        // Best effort: the session must end regardless of port failures.
-      }
-      // Both consumers are done: close the shared mic stream. The next
-      // session re-acquires it (a fresh permission prompt if needed).
-      try {
-        depsRef.current?.releaseMic?.();
-      } catch {
-        // Releasing the mic must never fail the stop.
-      }
-    }
-
-    // The recorder is stopped, so Stop returns now: the pack can take a long
-    // time and is generated afterwards. `generatePack` never rejects, so the
-    // fire-and-forget call leaves nothing unhandled.
-    if (wasRunning) {
-      void generatePack();
+      // The recorder has stopped: the recorder status drives the screen again.
+      stopInProgressRef.current = false;
+      setStopPending(false);
     }
   }, [generatePack]);
 
@@ -797,6 +819,7 @@ export function useLiveSession(
       ? "ASR unavailable"
       : (deps.asrLabel ?? "Chinese ASR"),
     transcriptionLoading,
+    stopPending,
     error,
     translationError,
     sessionId,

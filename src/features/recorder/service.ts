@@ -371,12 +371,24 @@ export function createRecorderService(
       return;
     }
     await dispatch({ type: "STOP_REQUEST", at: now() });
+    let portError: unknown;
+    let portFailed = false;
     try {
       await options.port.stop();
-      portActive = false;
     } catch (error) {
-      portActive = false;
-      await fail(error);
+      portError = error;
+      portFailed = true;
+    }
+    portActive = false;
+    // A force-stop may have finalized the session while the port was still
+    // stopping: that "stopped" is final, so this path must stay quiet. The
+    // alias defeats the narrowing left by the guard at the top of `stop`.
+    const current: RecorderState = state;
+    if (current.status === "stopped") {
+      return;
+    }
+    if (portFailed) {
+      await fail(portError);
       return;
     }
     await dispatch({ type: "STOPPED", at: now() });

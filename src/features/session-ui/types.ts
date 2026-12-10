@@ -80,6 +80,8 @@ export interface LiveSessionViewModel {
   readonly asrLabel: string;
   /** True while the ASR engine is still starting after the recorder began. */
   readonly transcriptionLoading: boolean;
+  /** True from the moment Stop is pressed until the recorder has stopped. */
+  readonly stopPending: boolean;
   readonly error?: string;
   /**
    * Last provider/engine translation failure, already formatted for display.
