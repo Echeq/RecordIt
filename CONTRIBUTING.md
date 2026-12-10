@@ -68,8 +68,9 @@ docs: add installation guide and one-shot agent prompt
 Provider settings are runtime-only: the browser sends keys to the companion
 proxy, which keeps them in memory and never returns them. The admin token comes
 from `SETTINGS_TOKEN`; when it is unset, the proxy generates one and prints it
-once at startup (`podman logs <container> | grep "settings token"`). Never
-hardcode a key in source, tests, fixtures or workflows.
+once at startup (`podman logs <container> | grep "settings token"`, or in
+`.run/logs/server.log` when you run the development server). Never hardcode a
+key in source, tests, fixtures or workflows.
 
 ## Common failures
 

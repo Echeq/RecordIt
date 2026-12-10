@@ -280,10 +280,25 @@ container:
 podman logs bingyan-host | grep "settings token"
 ```
 
-The log prints `[server] settings token: XXXXXXXX` once at startup. When the
-container is started with `SETTINGS_TOKEN`, that value is used instead and is
-never printed. Paste it into the **Admin token** field of the card you are
-saving; it is kept in this tab's `sessionStorage` only.
+The log prints `[server] settings token: XXXXXXXX` once at startup. When
+`SETTINGS_TOKEN` is set, the log prints `[server] SETTINGS_TOKEN is set`
+instead and the admin token is that value. Paste it into the **Admin token**
+field of the card you are saving; it is kept in this tab's `sessionStorage`
+only.
+
+`bingyan-host` is the container's name only when it was started with
+`--name bingyan-host`; list the real name with
+`podman ps --format "{{.Names}}  {{.Image}}  {{.Ports}}"`. The container log
+keeps one line per start; add `| tail -1` to read the token of the latest
+start. The development server (`npm run dev:up`) is a separate proxy. From
+the repository root, read its token from `.run/logs/server.log`:
+
+```sh
+grep "settings token" .run/logs/server.log
+```
+
+For details, see the
+[install guide](docs/install.md#where-to-find-the-admin-token).
 
 **Clear** removes the chat key with `DELETE /v1/settings`.
 

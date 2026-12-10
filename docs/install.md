@@ -174,22 +174,69 @@ returned to the browser.
 Credential changes are locked behind an admin token. There are two ways to get
 it:
 
-- **Fixed:** pass `-e SETTINGS_TOKEN=choose-a-token` when starting the
-  container. The token is never echoed in the logs.
-- **Generated:** start the container without `SETTINGS_TOKEN` and read the
-  one-time token from the logs:
-
-  ```bash
-  podman logs bingyan-host | grep "settings token"
-  ```
-
-  The log prints a line like `[server] settings token: 7KQ9M2XA`.
+- **Fixed:** set `SETTINGS_TOKEN`: pass `-e SETTINGS_TOKEN=choose-a-token`
+  when starting the container, or add a `SETTINGS_TOKEN` line to `.env` for
+  the development server. The token is never echoed in the logs; the log
+  prints `[server] SETTINGS_TOKEN is set` instead, and the admin token is
+  that value.
+- **Generated:** start the proxy without `SETTINGS_TOKEN` and read the
+  one-time token from the logs. See
+  [Where to find the admin token](#where-to-find-the-admin-token) below.
 
 The token protects **key changes only**: `POST /v1/settings`, its
 `DELETE`, and `POST /v1/settings/test` require the `x-settings-token` header.
 `GET /v1/settings` and the key status summary stay public, and `/health` needs
 no token. Paste the token into the **Admin token** field of the card you are
 saving; the browser keeps it in that tab's `sessionStorage` only.
+
+### Where to find the admin token
+
+When `SETTINGS_TOKEN` is not set, the proxy generates an 8-character admin
+token on every start and prints it once in a line like
+`[server] settings token: XXXXXXXX`.
+
+**Container.** The container is only named `bingyan-host` when it was started
+with `--name bingyan-host`. To find the real name:
+
+```bash
+podman ps --format "{{.Names}}  {{.Image}}  {{.Ports}}"
+```
+
+Read the token from the container's log:
+
+```bash
+podman logs <container> | grep "settings token"
+```
+
+The log keeps one line per start. After a restart, read the last one, which is
+the current token:
+
+```bash
+podman logs <container> | grep "settings token" | tail -1
+```
+
+The log is preserved when the container is stopped, so the command still works
+then and shows the token of the last start.
+
+A container started with `npm run container:run` has an auto-generated name
+and is removed together with its log when it stops.
+
+**Development server (`npm run dev:up`).** This proxy serves the development
+web app on `http://localhost:8081` (proxy port `8787`) and writes the same
+line to `.run/logs/server.log` in the repository root. From the repository
+root:
+
+```bash
+grep "settings token" .run/logs/server.log
+```
+
+The file is rewritten on every start, so it always holds the token of the
+latest start.
+
+A generated token changes on every proxy start or restart, and the container
+and the development server are separate proxies with different tokens. After
+a restart, paste the new token into the **Admin token** field of the Settings
+card.
 
 ## Phone testing
 
@@ -251,7 +298,8 @@ If a call fails, read the status code:
 | `podman run` fails with "address already in use" | Port 8080 is taken | Stop the other process, or map another host port: `-p 18080:8080` and open `http://localhost:18080`. |
 | Phone loads the page but no microphone prompt | Plain LAN HTTP is not a secure context | Use an HTTPS tunnel (`cloudflared tunnel --url http://localhost:8080`) or open the app on the host at `http://localhost:8080`. |
 | App does not run in Expo Go | Native recording, ASR, ML Kit and SQLite modules are required | Use the web build or an Expo development build; Expo Go is unsupported. |
-| Save fails with `settings_locked` | Missing or wrong admin token | Enter the token from `podman logs bingyan-host \| grep "settings token"`, or the `SETTINGS_TOKEN` you passed to `podman run`. |
+| Save fails with `settings_locked` | Missing or wrong admin token | Enter the token from `podman logs bingyan-host \| grep "settings token"`, or the `SETTINGS_TOKEN` you passed to `podman run`. For another container name, the development server or a new token after a restart, see [Where to find the admin token](#where-to-find-the-admin-token). |
+| Settings shows `Save failed: Unexpected token '<', "<!doctype "... is not valid JSON`, or any proxy call on the development server returns HTML | The web app is sending proxy requests to the web server instead of the proxy | Start or restart the development server with `npm run dev:up` (or `npm run dev:restart`) and hard-reload the page (Ctrl+Shift+R). In development the app uses `http://localhost:8787` when `EXPO_PUBLIC_API_BASE_URL` is not set; to use another proxy origin, set `EXPO_PUBLIC_API_BASE_URL` in `.env` and restart. The container needs no setting because the web app and the proxy share one origin. |
 | Test connection returns `401 provider_error` | The provider rejected the API key | Paste a valid key, press **Save**, then **Test connection** again. |
 | Test connection returns `404` or "model not found" | Unknown model id or wrong base URL | Pick a model id the provider exposes; for Generic, check the base URL ends at the OpenAI-compatible root (`…/v1`). |
 | Transcription returns `503 transcription_unavailable` | Server transcription has no OpenAI key | Switch **Voice → Transcription** to **Local**, or add an OpenAI key in the ASR API card. |
