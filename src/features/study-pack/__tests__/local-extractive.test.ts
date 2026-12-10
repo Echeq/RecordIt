@@ -162,9 +162,23 @@ describe("LocalExtractiveProvider on the Chinese lecture", () => {
 
   it("names the subject as topic and explains it in the glossary", () => {
     expect(pack.classContent.topic).toBe("线性代数");
+    // `特征` only ever occurred inside `特征值`, so the complete term is
+    // explained in its place. `定义` is explained on its own: a window glued
+    // to `的`, such as `的定义`, is not a term. `向量` is a term although it
+    // begins with `向`, a character that opens real terms. A window with `的`
+    // inside, such as `里面的一`, is not a term either.
     expect(
       pack.classContent.glossary.map((entry) => entry.term),
-    ).toContain("线性代数");
+    ).toEqual([
+      "线性代数",
+      "向量",
+      "矩阵",
+      "特征值",
+      "定义",
+      "方阵",
+      "行列式",
+      "阵列",
+    ]);
     for (const entry of pack.classContent.glossary) {
       expect(entry.zh).toBe(entry.term);
       expect(entry.en).toBeUndefined();
@@ -308,25 +322,39 @@ describe("LocalExtractiveProvider on a Traditional Chinese lecture", () => {
       "這一章的重點一定要記住。",
     ]);
     // The sentences are found through the Simplified terms they contain. The
-    // exam sentence no longer holds one: `這一`, the only term it shared with
-    // the rest of the lecture, is a fragment of the stop-word `這一章`, so the
-    // sentence is not a key point.
+    // exam sentence carries `期中考试`, a term now that the window `的重点一`,
+    // glued to `的`, no longer takes its place, so it is a key point too.
     expect(pack.classContent.keyPoints.map((point) => point.text)).toEqual([
       "這一章的重點一定要記住",
       "還有一件事",
       "作業下週五交",
+      "期中考試定在11月，範圍是這一章",
     ]);
   });
 
   it("explains only Simplified terms in the glossary", () => {
-    // `這一章` is a stop-word and so are its fragments `這一` and `一章`, so the
-    // topic is the first term of the lecture, not what two segments share.
-    expect(pack.classContent.topic).toBe("一章的重");
+    // `這一章` is a stop-word and so are its fragments `這一` and `一章`, and a
+    // window with `的` inside, such as `一章的重`, is not a term, so the topic
+    // is the first term of the lecture, not what two segments share.
+    expect(pack.classContent.topic).toBe("重点一定");
     expect(pack.classContent.glossary.map((entry) => entry.term)).not.toContain(
       "这一",
     );
+    // Every term occurs once, so the longest windows come first. The windows
+    // around `的` are not terms, so all eight places go to four-character
+    // windows, the last of them in the segment that announces the exam.
+    expect(pack.classContent.glossary.map((entry) => entry.term)).toEqual([
+      "重点一定",
+      "有一件事",
+      "作业下周",
+      "业下周五",
+      "下周五交",
+      "期中考试",
+      "中考试定",
+      "范围是这",
+    ]);
     expect(
-      pack.classContent.glossary.find((entry) => entry.term === "一章的重")
+      pack.classContent.glossary.find((entry) => entry.term === "重点一定")
         ?.segmentIds,
     ).toEqual(["zh-t-1"]);
     for (const entry of pack.classContent.glossary) {
@@ -542,6 +570,8 @@ describe("extractTerms", () => {
       },
     ];
     const terms = extractTerms(segments, 3);
+    // `向量空间` is said twice, so it ranks first although it begins with
+    // `向`, a character that opens real terms and is no function character.
     expect(terms[0]?.term).toBe("向量空间");
     expect(terms.map((term) => term.term)).not.toContain("先去");
     for (const term of terms) {
@@ -595,6 +625,40 @@ describe("isStopTerm", () => {
   });
 });
 
+describe("LocalExtractiveProvider on a lecture with function words", () => {
+  /** Builds one final segment of the lecture. */
+  const lectureSegment = (id: string, index: number, zh: string): Segment => ({
+    id,
+    sessionId: "sess-fixture",
+    index,
+    startMs: index * 5_000,
+    endMs: (index + 1) * 5_000,
+    zh,
+    confidence: 0.9,
+    source: "on_device",
+    isFinal: true,
+  });
+  // `向量空间的维数` and `加法和数乘运算` are each said twice, and `维数` is
+  // said twice more on its own. A window with `的` inside, such as `间的维数`,
+  // is not a candidate, so `维数` is ranked on its own.
+  const segments: readonly Segment[] = [
+    lectureSegment("glue-1", 0, "向量空间的维数怎么求？向量空间的维数等于基的个数。"),
+    lectureSegment("glue-2", 1, "维数是一个非负整数，维数相等的向量空间同构。"),
+    lectureSegment("glue-3", 2, "加法和数乘运算叫作线性运算。"),
+    lectureSegment("glue-4", 3, "矩阵也满足加法和数乘运算。"),
+  ];
+  const pack = extractLocalPack(segments, context(segments, "zh"), 0, NOW);
+  const glossary = pack.classContent.glossary.map((entry) => entry.term);
+
+  it("keeps windows that straddle a function word out of the glossary", () => {
+    // `的维数` glues the particle to `维数`, and `加法和数` joins pieces of two
+    // words across the conjunction.
+    expect(glossary).toContain("维数");
+    expect(glossary).not.toContain("的维数");
+    expect(glossary).not.toContain("加法和数");
+  });
+});
+
 describe("LocalExtractiveProvider on a lecture with classroom filler", () => {
   /** Builds one final segment of the lecture. */
   const lectureSegment = (id: string, index: number, zh: string): Segment => ({
@@ -625,6 +689,45 @@ describe("LocalExtractiveProvider on a lecture with classroom filler", () => {
     expect(pack.classContent.glossary.length).toBeGreaterThan(0);
     for (const entry of pack.classContent.glossary) {
       expect(entry.term.includes("记住")).toBe(false);
+    }
+  });
+});
+
+describe("LocalExtractiveProvider on a lecture of complete terms", () => {
+  /** Builds one final segment of the lecture. */
+  const lectureSegment = (id: string, index: number, zh: string): Segment => ({
+    id,
+    sessionId: "sess-fixture",
+    index,
+    startMs: index * 5_000,
+    endMs: (index + 1) * 5_000,
+    zh,
+    confidence: 0.9,
+    source: "on_device",
+    isFinal: true,
+  });
+  // `线性` occurs five times: three inside `线性变换` and two inside
+  // `线性代数`. `特征` occurs five times: three inside `特征值` and two inside
+  // `特征向量`. `性变` only ever occurs inside `线性变换`.
+  const segments: readonly Segment[] = [
+    lectureSegment("terms-1", 0, "线性变换是线性代数的核心。"),
+    lectureSegment("terms-2", 1, "每个线性变换都保持数乘，线性变换还与加法相容。"),
+    lectureSegment("terms-3", 2, "特征值和特征向量都属于线性代数。"),
+    lectureSegment("terms-4", 3, "先算特征值，再用特征值求特征向量。"),
+  ];
+  const pack = extractLocalPack(segments, context(segments, "zh"), 0, NOW);
+  const glossary = pack.classContent.glossary.map((entry) => entry.term);
+
+  it("names complete terms, not the short pieces inside them", () => {
+    expect(pack.classContent.topic).toBe("线性变换");
+    expect(glossary).toEqual(
+      expect.arrayContaining(["线性变换", "线性代数", "特征值", "特征向量"]),
+    );
+    for (const fragment of ["线性", "特征", "性变"]) {
+      expect(glossary).not.toContain(fragment);
+    }
+    for (const entry of pack.classContent.glossary) {
+      expect(toSimplified(entry.term)).toBe(entry.term);
     }
   });
 });

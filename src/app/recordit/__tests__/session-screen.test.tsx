@@ -12,14 +12,31 @@ import type { Repositories } from "@/domain/repositories";
 import type { Segment, Session } from "@/domain/types";
 import { CHINESE_LECTURE_SEGMENTS } from "@/features/study-pack/__tests__/fixtures/lectures";
 import { extractLocalPack } from "@/features/study-pack/local-extractive";
-import { formatGeneratedAt } from "@/features/study-pack-ui";
+import { formatGeneratedAt, formatTimestamp } from "@/features/study-pack-ui";
 
 import SessionScreen from "../session";
 
 const SESSION_ID = "s1";
 
-/** Ids of the two stored segments; every note of the study pack cites one of them. */
+/**
+ * Ids of the two stored segments, in order; every note of the study pack cites
+ * one of them.
+ */
 const SEGMENT_IDS = ["s1-seg-1", "s1-seg-2"] as const;
+
+/** Time between the starts of the two stored lines. */
+const LINE_GAP_MS = 60_000;
+
+/** Start time of the stored line at an index. */
+function lineStartMs(index: number): number {
+  return index * LINE_GAP_MS;
+}
+
+/** Accessibility label of the chip that cites a stored line. */
+function citationLabel(segmentId: string): string {
+  const index = SEGMENT_IDS.findIndex((id) => id === segmentId);
+  return `Jump to transcript at ${formatTimestamp(lineStartMs(index))}`;
+}
 
 /** The two stored lines of the lecture and their English translations. */
 const LINES: readonly (readonly [string, string])[] = [
@@ -33,9 +50,6 @@ const LINES: readonly (readonly [string, string])[] = [
 /** A three-minute lecture that started on a fixed date. */
 const STARTED_AT = Date.UTC(2026, 10, 20, 9, 0);
 const DURATION_MS = 3 * 60_000;
-
-/** Accessibility label of every citation of a study pack. */
-const CITATION_LABEL = "Jump to transcript at 00:00";
 
 /** Layout event of a row 120 pt down the scroll content and 40 pt tall. */
 const ROW_LAYOUT_EVENT = {
@@ -108,8 +122,8 @@ async function seed(): Promise<{ repos: Repositories; pack: LecturePackV2 }> {
       id: segmentId,
       sessionId: SESSION_ID,
       index,
-      startMs: index * 5_000,
-      endMs: (index + 1) * 5_000,
+      startMs: lineStartMs(index),
+      endMs: lineStartMs(index + 1),
       zh,
       confidence: 0.9,
       source: "on_device",
@@ -170,6 +184,18 @@ describe("SavedSessionScreen", () => {
     expect(view.queryByTestId("saved-transcript")).toBeNull();
   });
 
+  it("shows the time of the cited line on a citation chip", async () => {
+    const view = await openSession();
+
+    // The second stored line starts one minute into the lecture, so a chip
+    // that cites it shows that time instead of a fixed 00:00.
+    const chip = view.getAllByLabelText("Jump to transcript at 01:00").at(0);
+    if (chip === undefined) {
+      throw new Error("The lecture fixture cites the second stored line.");
+    }
+    expect(within(chip).getByText("01:00")).toBeTruthy();
+  });
+
   it("shows the saved lines under the Transcript tab", async () => {
     const view = await openSession();
 
@@ -197,7 +223,7 @@ describe("SavedSessionScreen", () => {
       throw new Error("The homework note is rendered inside a view.");
     }
 
-    await fireEvent.press(within(note).getByLabelText(CITATION_LABEL));
+    await fireEvent.press(within(note).getByLabelText(citationLabel(citedId)));
 
     expect(
       view.getByTestId("tab-transcript").props.accessibilityState.selected,

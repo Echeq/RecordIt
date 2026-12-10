@@ -10,6 +10,11 @@ const TRANSLATION_HINT = "Translations are available with a cloud study pack.";
 
 export interface GlossaryListProps {
   readonly glossary: readonly StudyPackGlossaryView[];
+  /**
+   * Start time of each transcript segment, by segment id. A citation shows
+   * the time of its segment, or `Source` when no time is known for it.
+   */
+  readonly segmentTimes?: ReadonlyMap<string, number>;
   readonly onCitationPress: (target: CitationTarget) => void;
 }
 
@@ -22,7 +27,11 @@ function hasTranslation(entry: StudyPackGlossaryView): boolean {
  * Glossary terms with their Chinese form, the translations that are available
  * and transcript citations.
  */
-export function GlossaryList({ glossary, onCitationPress }: GlossaryListProps) {
+export function GlossaryList({
+  glossary,
+  segmentTimes,
+  onCitationPress,
+}: GlossaryListProps) {
   const translated = glossary.some(hasTranslation);
 
   return (
@@ -47,7 +56,7 @@ export function GlossaryList({ glossary, onCitationPress }: GlossaryListProps) {
                   <CitationLink
                     key={segmentId}
                     segmentId={segmentId}
-                    startMs={0}
+                    startMs={segmentTimes?.get(segmentId)}
                     onPress={onCitationPress}
                   />
                 ))}

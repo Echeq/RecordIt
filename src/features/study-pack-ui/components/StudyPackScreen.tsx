@@ -11,6 +11,11 @@ import { ClassContentCard, ExtraCard, ImportantCard } from "./Sections";
 export interface StudyPackScreenProps {
   readonly pack: StudyPackView;
   readonly jobState: JobStateView;
+  /**
+   * Start time of each transcript segment, by segment id. A citation shows the
+   * time of its segment when the map has it, and `Source` otherwise.
+   */
+  readonly segmentTimes?: ReadonlyMap<string, number>;
   readonly onCitationPress: (target: CitationTarget) => void;
   readonly onExport: () => Promise<void>;
   readonly onRetry?: () => void;
@@ -20,6 +25,7 @@ export interface StudyPackScreenProps {
 export function StudyPackScreen({
   pack,
   jobState,
+  segmentTimes,
   onCitationPress,
   onExport,
   onRetry,
@@ -39,13 +45,19 @@ export function StudyPackScreen({
 
       <ImportantCard
         important={pack.important}
+        segmentTimes={segmentTimes}
         onCitationPress={onCitationPress}
       />
       <ClassContentCard
         classContent={pack.classContent}
+        segmentTimes={segmentTimes}
         onCitationPress={onCitationPress}
       />
-      <ExtraCard extra={pack.extra} onCitationPress={onCitationPress} />
+      <ExtraCard
+        extra={pack.extra}
+        segmentTimes={segmentTimes}
+        onCitationPress={onCitationPress}
+      />
     </ScrollView>
   );
 }

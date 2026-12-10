@@ -10,12 +10,6 @@ import type {
 import { CitationLink } from "./CitationLink";
 import { GlossaryList } from "./GlossaryList";
 
-/**
- * Start time of every citation. A note names its segments by id and carries
- * no timing of its own, so the id is what identifies where to jump.
- */
-const CITATION_START_MS = 0;
-
 /** Segment ids of a note in first-occurrence order, each one once. */
 function distinctSegmentIds(segmentIds: readonly string[]): readonly string[] {
   return [...new Set(segmentIds)];
@@ -28,6 +22,11 @@ export interface NoteListProps {
   readonly title?: string;
   readonly notes: readonly StudyPackNoteView[];
   readonly emptyText: string;
+  /**
+   * Start time of each transcript segment, by segment id. A citation shows
+   * the time of its segment, or `Source` when no time is known for it.
+   */
+  readonly segmentTimes?: ReadonlyMap<string, number>;
   readonly onCitationPress: (target: CitationTarget) => void;
 }
 
@@ -36,6 +35,7 @@ export function NoteList({
   title,
   notes,
   emptyText,
+  segmentTimes,
   onCitationPress,
 }: NoteListProps) {
   return (
@@ -59,7 +59,7 @@ export function NoteList({
                 <CitationLink
                   key={segmentId}
                   segmentId={segmentId}
-                  startMs={CITATION_START_MS}
+                  startMs={segmentTimes?.get(segmentId)}
                   onPress={onCitationPress}
                 />
               ))}
@@ -73,12 +73,15 @@ export function NoteList({
 
 export interface ImportantCardProps {
   readonly important: StudyPackView["important"];
+  /** Start time of each transcript segment, by id; passed on to the notes. */
+  readonly segmentTimes?: ReadonlyMap<string, number>;
   readonly onCitationPress: (target: CitationTarget) => void;
 }
 
 /** Section `important`: homework, exams and the highlighted topics. */
 export function ImportantCard({
   important,
+  segmentTimes,
   onCitationPress,
 }: ImportantCardProps) {
   return (
@@ -89,18 +92,21 @@ export function ImportantCard({
           title="Homework"
           notes={important.homework}
           emptyText="No homework was mentioned."
+          segmentTimes={segmentTimes}
           onCitationPress={onCitationPress}
         />
         <NoteList
           title="Exams"
           notes={important.exams}
           emptyText="No exams were announced."
+          segmentTimes={segmentTimes}
           onCitationPress={onCitationPress}
         />
         <NoteList
           title="Highlighted topics"
           notes={important.highlighted}
           emptyText="No highlighted topics were signalled."
+          segmentTimes={segmentTimes}
           onCitationPress={onCitationPress}
         />
       </View>
@@ -125,12 +131,17 @@ function LabeledText({ label, value }: LabeledTextProps) {
 
 export interface ClassContentCardProps {
   readonly classContent: StudyPackView["classContent"];
+  /**
+   * Start time of each transcript segment, by id; passed on to the citations.
+   */
+  readonly segmentTimes?: ReadonlyMap<string, number>;
   readonly onCitationPress: (target: CitationTarget) => void;
 }
 
 /** Section `classContent`: topic, summary, key points and glossary. */
 export function ClassContentCard({
   classContent,
+  segmentTimes,
   onCitationPress,
 }: ClassContentCardProps) {
   return (
@@ -143,10 +154,12 @@ export function ClassContentCard({
           title="Key points"
           notes={classContent.keyPoints}
           emptyText="No key points were found."
+          segmentTimes={segmentTimes}
           onCitationPress={onCitationPress}
         />
         <GlossaryList
           glossary={classContent.glossary}
+          segmentTimes={segmentTimes}
           onCitationPress={onCitationPress}
         />
       </View>
@@ -156,17 +169,24 @@ export function ClassContentCard({
 
 export interface ExtraCardProps {
   readonly extra: readonly StudyPackNoteView[];
+  /** Start time of each transcript segment, by id; passed on to the notes. */
+  readonly segmentTimes?: ReadonlyMap<string, number>;
   readonly onCitationPress: (target: CitationTarget) => void;
 }
 
 /** Section `extra`: remarks that are not important for study. */
-export function ExtraCard({ extra, onCitationPress }: ExtraCardProps) {
+export function ExtraCard({
+  extra,
+  segmentTimes,
+  onCitationPress,
+}: ExtraCardProps) {
   return (
     <Card testID="pack-extra" style={styles.card}>
       <SectionHeader title="Extra" style={styles.header} />
       <NoteList
         notes={extra}
         emptyText="Nothing outside the class content."
+        segmentTimes={segmentTimes}
         onCitationPress={onCitationPress}
       />
     </Card>

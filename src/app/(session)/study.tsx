@@ -107,11 +107,13 @@ export default function StudyPackRoute() {
         });
         return;
       }
+      const { startMs } = target;
       router.push({
         pathname: "/live",
         params: {
           segmentId: target.segmentId,
-          startMs: String(target.startMs),
+          // An absent start is left out, not sent as the text "undefined".
+          ...(typeof startMs === "number" ? { startMs: String(startMs) } : {}),
         },
       });
     },

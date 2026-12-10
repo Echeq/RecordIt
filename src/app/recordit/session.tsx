@@ -18,6 +18,7 @@ import {
 import type { LecturePackV2 } from "@/domain/lecturepack-v2";
 import type { Repositories } from "@/domain/repositories";
 import type { Session } from "@/domain/types";
+import type { TranscriptRow } from "@/features/session-ui/types";
 import {
   StudyPackScreen,
   createExpoExportPort,
@@ -146,12 +147,28 @@ function languagePairOf(session: Session): string {
 
 interface PackTabProps {
   readonly content: LecturePackV2;
+  /**
+   * Transcript of the session: it gives every citation the time of its line.
+   */
+  readonly rows: readonly TranscriptRow[];
   readonly onCitationPress: (target: CitationTarget) => void;
   readonly onRetry: () => void;
 }
 
-/** The stored study pack of a session, with its export through the share sheet. */
-function PackTab({ content, onCitationPress, onRetry }: PackTabProps) {
+/** Start time of every transcript row, by segment id. */
+function segmentTimesOf(
+  rows: readonly TranscriptRow[],
+): ReadonlyMap<string, number> {
+  return new Map(
+    rows.map((row): readonly [string, number] => [row.id, row.startMs]),
+  );
+}
+
+/**
+ * The stored study pack of a session, with its export through the share
+ * sheet. Each citation chip shows the time of the transcript line it cites.
+ */
+function PackTab({ content, rows, onCitationPress, onRetry }: PackTabProps) {
   const view = useMemo(() => toStudyPackView(content), [content]);
 
   const onExport = useCallback(async (): Promise<void> => {
@@ -165,6 +182,7 @@ function PackTab({ content, onCitationPress, onRetry }: PackTabProps) {
       onExport={onExport}
       onRetry={onRetry}
       pack={view}
+      segmentTimes={segmentTimesOf(rows)}
     />
   );
 }
@@ -328,6 +346,7 @@ export default function SavedSessionScreen() {
           ) : (
             <PackTab
               content={detail.pack.content}
+              rows={detail.rows}
               onCitationPress={onCitationPress}
               onRetry={onRetry}
             />

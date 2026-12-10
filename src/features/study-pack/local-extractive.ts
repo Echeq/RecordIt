@@ -116,6 +116,28 @@ const CHINESE_STOPWORDS = new Set([
 ]);
 
 /**
+ * Chinese function characters: the copula, prepositions, adverbs and the
+ * particles `地` and `得` that glue a sentence together and name nothing of
+ * the subject. A candidate that touches one of them at an edge is a window
+ * across a word boundary, see `straddlesFunctionWord`. A character that also
+ * opens or closes real terms, such as `向` in `向量` and `对` in `对角矩阵`,
+ * is not listed: at an edge it tells nothing about a word boundary.
+ */
+const CHINESE_FUNCTION_CHARACTERS: ReadonlySet<string> = new Set(
+  "了是在把被给从到得地着也就都",
+);
+
+/**
+ * The grammatical particles a candidate may not contain anywhere: they tie
+ * a phrase together, so a window around one of them, such as `间的维数`,
+ * straddles a word boundary whether the particle is inside or at an edge.
+ */
+const CHINESE_PARTICLES: ReadonlySet<string> = new Set("的地得");
+
+/** The conjunctions, which a candidate may not contain inside. */
+const CHINESE_CONJUNCTIONS: ReadonlySet<string> = new Set("和与或及而");
+
+/**
  * English words that carry no meaning for the topic of a lecture: articles,
  * pronouns, prepositions, auxiliaries, common glue words of spoken language
  * and classroom filler.
@@ -415,6 +437,8 @@ interface TermHit {
   firstPosition: number;
   firstOffset: number;
   readonly segmentIds: Set<string>;
+  /** Longer candidates that contain this one, in order of first occurrence. */
+  readonly containers: TermHit[];
 }
 
 interface LatinToken {
@@ -439,6 +463,8 @@ interface SentenceRef {
 
 const CJK_RUN = /[\u4e00-\u9fff]+/g;
 const HAS_CJK = /[\u4e00-\u9fff]/;
+/** A candidate made of Chinese characters only, as counted inside a run. */
+const CJK_TERM = /^[\u4e00-\u9fff]+$/;
 const LATIN_TERM = /^[A-Za-z]+(?: [A-Za-z]+)*$/;
 const APOSTROPHE = 0x27;
 const RIGHT_SINGLE_QUOTE = 0x2019;
@@ -1017,16 +1043,149 @@ export function isStopTerm(term: string): boolean {
 }
 
 /**
+ * Reports whether a Chinese candidate is glued to a function character
+ * instead of naming a word of the lecture.
+ *
+ * A candidate that begins or ends with a function character is rejected:
+ * `的维数` carries the particle of the phrase it was cut out of. A candidate
+ * that contains a particle anywhere is rejected for the same reason, so a
+ * window such as `间的维数` is not a term either. A candidate with a
+ * conjunction inside, with at least one character on each side, joins pieces
+ * of two words: `加法和数`. A candidate made of function characters, particles
+ * and conjunctions only, such as `就是`, is rejected as well. The candidate
+ * is expected in Simplified characters, like the characters it is compared
+ * with.
+ */
+function straddlesFunctionWord(term: string): boolean {
+  const characters = [...term];
+  const isFunction = (character: string): boolean =>
+    CHINESE_FUNCTION_CHARACTERS.has(character);
+  const isParticle = (character: string): boolean =>
+    CHINESE_PARTICLES.has(character);
+  const isConjunction = (character: string): boolean =>
+    CHINESE_CONJUNCTIONS.has(character);
+  // The characters with at least one character on each side.
+  const inside = characters.slice(1, -1);
+  // The first and the last character of the candidate.
+  const edges = [term.charAt(0), term.charAt(term.length - 1)];
+  return (
+    characters.every(
+      (character) =>
+        isFunction(character) ||
+        isParticle(character) ||
+        isConjunction(character),
+    ) ||
+    edges.some(isFunction) ||
+    characters.some(isParticle) ||
+    inside.some(isConjunction)
+  );
+}
+
+/**
+ * The shorter candidates a candidate may contain: every shorter piece of at
+ * least two characters of a Chinese term, and the two words of a pair of
+ * Latin words. A single Latin word contains none, because a word is only
+ * counted as a whole.
+ */
+function containedCandidates(term: string): readonly string[] {
+  if (!CJK_TERM.test(term)) {
+    const words = term.split(" ");
+    return words.length > 1 ? words : [];
+  }
+  const pieces: string[] = [];
+  const maxSize = Math.min(CJK_MAX_TERM_LENGTH, term.length) - 1;
+  for (let size = CJK_MIN_TERM_LENGTH; size <= maxSize; size += 1) {
+    for (let offset = 0; offset + size <= term.length; offset += 1) {
+      pieces.push(term.slice(offset, offset + size));
+    }
+  }
+  return pieces;
+}
+
+/** Reports whether a candidate contains or is contained in a chosen term. */
+function overlapsSelection(
+  hit: TermHit,
+  selected: readonly TermHit[],
+): boolean {
+  return selected.some(
+    (chosen) =>
+      chosen.term.includes(hit.term) || hit.term.includes(chosen.term),
+  );
+}
+
+/**
+ * Picks the terms of a lecture out of its candidates, at most `limit` of them.
+ *
+ * A fragment is never a term. A candidate that a longer candidate contains
+ * and that occurs exactly as often is dropped, because every time it appeared
+ * it was part of that longer term: `性变` only ever occurs inside
+ * `线性变换`.
+ *
+ * What survives is ranked by `compareHits`, and a candidate that contains or
+ * is contained in an already selected term is skipped. A candidate that is
+ * about to be selected gives way to the longest candidate that contains it,
+ * overlaps no selected term and occurs at least sixty percent as often: a
+ * lecture that says `线性变换` five times and `线性代数` twice explains
+ * `线性变换`, not `线性`. The short candidate is not selected in that case,
+ * so a sibling such as `线性代数` is still selected on its own.
+ */
+function selectTerms(
+  hits: ReadonlyMap<string, TermHit>,
+  limit: number,
+): ExtractedTerm[] {
+  const candidates = [...hits.values()]
+    .filter((hit) =>
+      hit.containers.every((longer) => longer.count < hit.count),
+    )
+    .sort(compareHits);
+  const complete = new Set(candidates);
+  const selected: TermHit[] = [];
+  for (const hit of candidates) {
+    if (selected.length >= limit) {
+      break;
+    }
+    if (overlapsSelection(hit, selected)) {
+      continue;
+    }
+    let preferred = hit;
+    for (const longer of hit.containers) {
+      // Sixty percent as whole numbers: 3 of every 5 occurrences are enough.
+      if (
+        complete.has(longer) &&
+        !overlapsSelection(longer, selected) &&
+        longer.count * 5 >= hit.count * 3 &&
+        (longer.term.length > preferred.term.length ||
+          (longer.term.length === preferred.term.length &&
+            compareHits(longer, preferred) < 0))
+      ) {
+        preferred = longer;
+      }
+    }
+    selected.push(preferred);
+  }
+  return selected.map((hit) => ({
+    term: hit.term,
+    count: hit.count,
+    segmentIds: [...hit.segmentIds],
+  }));
+}
+
+/**
  * Extracts the most frequent terms of the lecture, at most `limit` of them.
  *
  * Inside a run of Chinese characters every substring of two to four
- * characters that is neither a stop-word nor contains one counts as a term.
- * In Latin text a term is a single word or a pair of adjacent words when
- * neither is an English stop-word. Empty and noise segments are skipped. A
+ * characters that is neither a stop-word nor contains one, and that is not
+ * glued to a function character, counts as a term, see `isStopTerm` and
+ * `straddlesFunctionWord`. In Latin text a term is a single word or a pair
+ * of adjacent words when neither is an English stop-word. Empty and noise
+ * segments are skipped. A
  * Chinese run is read in Simplified characters first, so a term written in
- * Traditional and the same term in Simplified count as one. Terms are ranked
- * by frequency, then length, then first occurrence, and a term that contains
- * or is contained in an already selected term is dropped.
+ * Traditional and the same term in Simplified count as one. Complete terms
+ * are preferred to short pieces: terms are ranked by frequency, then length,
+ * then first occurrence, a fragment that only ever occurred inside a longer
+ * term is dropped, a candidate gives way to a longer term that contains it
+ * and occurs at least sixty percent as often, and a term that contains or is
+ * contained in an already selected term is dropped, see `selectTerms`.
  */
 export function extractTerms(
   segments: readonly Segment[],
@@ -1048,6 +1207,7 @@ export function extractTerms(
         firstPosition: position,
         firstOffset: offset,
         segmentIds: new Set([segment.id]),
+        containers: [],
       });
       return;
     }
@@ -1065,7 +1225,7 @@ export function extractTerms(
       for (let size = CJK_MIN_TERM_LENGTH; size <= maxSize; size += 1) {
         for (let offset = 0; offset + size <= characters.length; offset += 1) {
           const term = characters.slice(offset, offset + size);
-          if (!isStopTerm(term)) {
+          if (!isStopTerm(term) && !straddlesFunctionWord(term)) {
             record(term, segment, position, run.index + offset);
           }
         }
@@ -1089,25 +1249,17 @@ export function extractTerms(
     }
   });
 
-  const selected: ExtractedTerm[] = [];
-  for (const hit of [...hits.values()].sort(compareHits)) {
-    if (selected.length >= limit) {
-      break;
+  // Every candidate learns which longer candidates contain it, so a
+  // fragment and a candidate with a longer term are recognised in one pass.
+  for (const hit of hits.values()) {
+    for (const piece of containedCandidates(hit.term)) {
+      const shorter = hits.get(piece);
+      if (shorter !== undefined) {
+        shorter.containers.push(hit);
+      }
     }
-    const overlaps = selected.some(
-      (chosen) =>
-        chosen.term.includes(hit.term) || hit.term.includes(chosen.term),
-    );
-    if (overlaps) {
-      continue;
-    }
-    selected.push({
-      term: hit.term,
-      count: hit.count,
-      segmentIds: [...hit.segmentIds],
-    });
   }
-  return selected;
+  return selectTerms(hits, limit);
 }
 
 function termMatcher(term: string): (text: string) => boolean {

@@ -14,7 +14,8 @@ import type {
 /** Where a citation should send the transcript viewer. */
 export interface CitationTarget {
   readonly segmentId: string;
-  readonly startMs: number;
+  /** Start of the cited segment; absent when its transcript is not loaded. */
+  readonly startMs?: number;
 }
 
 /** Options forwarded to the platform share sheet. */

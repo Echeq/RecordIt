@@ -32,9 +32,10 @@ import {
 const GENERATED_AT = 1_700_000_000_000;
 
 /**
- * Label of every citation link: notes carry no timing, so they open at 0 ms.
+ * Accessibility label of a citation whose time is unknown: without a
+ * transcript there is no time to show, so the chip says `Source`.
  */
-const CITATION_LABEL = "Jump to transcript at 00:00";
+const CITATION_LABEL = "Jump to transcript source";
 const TRANSLATION_HINT = "Translations are available with a cloud study pack.";
 
 /** End of the last fixture segment: the length of the fixture session. */
@@ -100,6 +101,7 @@ function present<T>(value: T | undefined, what: string): T {
 function renderScreen(
   pack: LecturePackV2,
   onCitationPress: (target: CitationTarget) => void = noop,
+  segmentTimes?: ReadonlyMap<string, number>,
 ) {
   return render(
     <StudyPackScreen
@@ -107,6 +109,7 @@ function renderScreen(
       jobState={{ status: "complete" }}
       onCitationPress={onCitationPress}
       onExport={async () => undefined}
+      segmentTimes={segmentTimes}
     />,
   );
 }
@@ -162,7 +165,7 @@ describe("StudyPackScreen", () => {
     expect(view.getByText(TRANSLATION_HINT)).toBeTruthy();
   });
 
-  it("sends the segment id and its start time on a citation press", async () => {
+  it("shows Source and sends only the segment id without segment times", async () => {
     const onCitationPress = jest.fn(
       (_target: CitationTarget): void => undefined,
     );
@@ -170,17 +173,68 @@ describe("StudyPackScreen", () => {
     const view = await renderScreen(LOCAL_PACK, onCitationPress);
 
     // Each of the three important notes cites one segment, homework first.
-    const citations = within(
-      view.getByTestId("pack-important"),
-    ).getAllByLabelText(CITATION_LABEL);
+    const section = within(view.getByTestId("pack-important"));
+    const citations = section.getAllByLabelText(CITATION_LABEL);
     expect(citations).toHaveLength(3);
-    await fireEvent.press(present(citations[0], "homework citation"));
+
+    // Without segment times a chip has no time to show.
+    const homeworkCitation = present(citations[0], "homework citation");
+    expect(within(homeworkCitation).getByText("Source")).toBeTruthy();
+    await fireEvent.press(homeworkCitation);
 
     expect(onCitationPress).toHaveBeenCalledTimes(1);
     expect(onCitationPress).toHaveBeenCalledWith({
       segmentId: single(homework.segmentIds, "cited segment"),
-      startMs: 0,
     });
+  });
+
+  it("shows the time of a segment that the segment times map names", async () => {
+    const onCitationPress = jest.fn(
+      (_target: CitationTarget): void => undefined,
+    );
+    // Two homework notes: the map names the segment of the first and not
+    // that of the second.
+    const pack: LecturePackV2 = {
+      ...LOCAL_PACK,
+      important: {
+        ...LOCAL_PACK.important,
+        homework: [
+          {
+            id: "homework-1",
+            text: "Finish exercise 4.7.",
+            segmentIds: ["seg-1"],
+          },
+          {
+            id: "homework-2",
+            text: "Read chapter 3.",
+            segmentIds: ["seg-2"],
+          },
+        ],
+        exams: [],
+        highlighted: [],
+      },
+    };
+    const view = await renderScreen(
+      pack,
+      onCitationPress,
+      new Map([["seg-1", 83_000]]),
+    );
+    const section = within(view.getByTestId("pack-important"));
+
+    // The chip of seg-1 shows the time of the map and passes it on.
+    const timed = section.getByLabelText("Jump to transcript at 01:23");
+    expect(within(timed).getByText("01:23")).toBeTruthy();
+    await fireEvent.press(timed);
+    expect(onCitationPress).toHaveBeenLastCalledWith({
+      segmentId: "seg-1",
+      startMs: 83_000,
+    });
+
+    // The map does not name seg-2, so its chip says Source and passes no time.
+    const untimed = section.getByLabelText(CITATION_LABEL);
+    expect(within(untimed).getByText("Source")).toBeTruthy();
+    await fireEvent.press(untimed);
+    expect(onCitationPress).toHaveBeenLastCalledWith({ segmentId: "seg-2" });
   });
 
   it("shows the empty texts when the pack has no notes", async () => {
@@ -241,7 +295,6 @@ describe("NoteList", () => {
     await fireEvent.press(present(citations[1], "second citation"));
     expect(onCitationPress).toHaveBeenCalledWith({
       segmentId: "seg-2",
-      startMs: 0,
     });
   });
 });
