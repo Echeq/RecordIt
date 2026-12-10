@@ -11,8 +11,9 @@ const TRANSLATION_HINT = "Translations are available with a cloud study pack.";
 export interface GlossaryListProps {
   readonly glossary: readonly StudyPackGlossaryView[];
   /**
-   * Start time of each transcript segment, by segment id. A citation shows
-   * the time of its segment, or `Source` when no time is known for it.
+   * Start time of each transcript segment, by segment id. The chip of an
+   * entry shows the time of the first segment it cites, or `Source` when no
+   * time is known for that segment.
    */
   readonly segmentTimes?: ReadonlyMap<string, number>;
   readonly onCitationPress: (target: CitationTarget) => void;
@@ -23,9 +24,14 @@ function hasTranslation(entry: StudyPackGlossaryView): boolean {
   return entry.en !== undefined || entry.es !== undefined;
 }
 
+/** Segment ids of an entry in first-occurrence order, each one once. */
+function distinctSegmentIds(segmentIds: readonly string[]): readonly string[] {
+  return [...new Set(segmentIds)];
+}
+
 /**
  * Glossary terms with their Chinese form, the translations that are available
- * and transcript citations.
+ * and one chip for every transcript segment they cite.
  */
 export function GlossaryList({
   glossary,
@@ -41,28 +47,34 @@ export function GlossaryList({
         <Text style={styles.empty}>No glossary terms were extracted.</Text>
       ) : (
         <>
-          {glossary.map((entry) => (
-            <View key={entry.id} style={styles.entry}>
-              <Text style={styles.term}>{entry.term}</Text>
-              <Text style={styles.line}>ZH: {entry.zh}</Text>
-              {entry.en !== undefined ? (
-                <Text style={styles.line}>EN: {entry.en}</Text>
-              ) : null}
-              {entry.es !== undefined ? (
-                <Text style={styles.line}>ES: {entry.es}</Text>
-              ) : null}
-              <View style={styles.citations}>
-                {entry.segmentIds.map((segmentId) => (
-                  <CitationLink
-                    key={segmentId}
-                    segmentId={segmentId}
-                    startMs={segmentTimes?.get(segmentId)}
-                    onPress={onCitationPress}
-                  />
-                ))}
+          {glossary.map((entry) => {
+            // One chip stands for every segment the entry cites: it shows the
+            // time of the first and the number of the others.
+            const cited = distinctSegmentIds(entry.segmentIds);
+            const first = cited[0];
+            return (
+              <View key={entry.id} style={styles.entry}>
+                <Text style={styles.term}>{entry.term}</Text>
+                <Text style={styles.line}>ZH: {entry.zh}</Text>
+                {entry.en !== undefined ? (
+                  <Text style={styles.line}>EN: {entry.en}</Text>
+                ) : null}
+                {entry.es !== undefined ? (
+                  <Text style={styles.line}>ES: {entry.es}</Text>
+                ) : null}
+                <View style={styles.citations}>
+                  {first === undefined ? null : (
+                    <CitationLink
+                      segmentId={first}
+                      startMs={segmentTimes?.get(first)}
+                      additionalCount={cited.length - 1}
+                      onPress={onCitationPress}
+                    />
+                  )}
+                </View>
               </View>
-            </View>
-          ))}
+            );
+          })}
           {translated ? null : (
             <Text style={styles.hint}>{TRANSLATION_HINT}</Text>
           )}

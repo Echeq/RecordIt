@@ -651,11 +651,32 @@ describe("LocalExtractiveProvider on a lecture with function words", () => {
   const glossary = pack.classContent.glossary.map((entry) => entry.term);
 
   it("keeps windows that straddle a function word out of the glossary", () => {
-    // `的维数` glues the particle to `维数`, and `加法和数` joins pieces of two
-    // words across the conjunction.
+    // `的维数` glues the particle to `维数`, `加法和数` joins pieces of two
+    // words across the conjunction, and `加法和` glues the conjunction to the
+    // word before it.
     expect(glossary).toContain("维数");
     expect(glossary).not.toContain("的维数");
     expect(glossary).not.toContain("加法和数");
+    expect(glossary).not.toContain("加法和");
+  });
+
+  it("keeps a term that begins with a conjunction", () => {
+    // A conjunction marks a glued window only at the end of a candidate. At
+    // the start it opens a term, such as `和声`.
+    const harmony: readonly Segment[] = [
+      lectureSegment("lead-1", 0, "和声是音乐理论的基础。"),
+      lectureSegment("lead-2", 1, "和声学研究和弦的进行。"),
+    ];
+    const harmonyPack = extractLocalPack(
+      harmony,
+      context(harmony, "zh"),
+      0,
+      NOW,
+    );
+
+    expect(
+      harmonyPack.classContent.glossary.map((entry) => entry.term),
+    ).toContain("和声");
   });
 });
 

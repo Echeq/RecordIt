@@ -138,6 +138,15 @@ const CHINESE_PARTICLES: ReadonlySet<string> = new Set("的地得");
 const CHINESE_CONJUNCTIONS: ReadonlySet<string> = new Set("和与或及而");
 
 /**
+ * The conjunctions a candidate may not end with. They join the word before
+ * them to the word after them, so a window that ends with one, such as
+ * `加法和`, glued the conjunction to the previous word. A candidate that
+ * begins with them is kept, because a term can start with a conjunction, as
+ * `和声` does.
+ */
+const CHINESE_TRAILING_CONJUNCTIONS: ReadonlySet<string> = new Set("和与或及");
+
+/**
  * English words that carry no meaning for the topic of a lecture: articles,
  * pronouns, prepositions, auxiliaries, common glue words of spoken language
  * and classroom filler.
@@ -1051,10 +1060,12 @@ export function isStopTerm(term: string): boolean {
  * that contains a particle anywhere is rejected for the same reason, so a
  * window such as `间的维数` is not a term either. A candidate with a
  * conjunction inside, with at least one character on each side, joins pieces
- * of two words: `加法和数`. A candidate made of function characters, particles
- * and conjunctions only, such as `就是`, is rejected as well. The candidate
- * is expected in Simplified characters, like the characters it is compared
- * with.
+ * of two words: `加法和数`. A candidate that ends with a conjunction glued it
+ * to the word before it, as `加法和` did, while one that begins with a
+ * conjunction may be a term, such as `和声`. A candidate made of function
+ * characters, particles and conjunctions only, such as `就是`, is rejected as
+ * well. The candidate is expected in Simplified characters, like the
+ * characters it is compared with.
  */
 function straddlesFunctionWord(term: string): boolean {
   const characters = [...term];
@@ -1064,6 +1075,8 @@ function straddlesFunctionWord(term: string): boolean {
     CHINESE_PARTICLES.has(character);
   const isConjunction = (character: string): boolean =>
     CHINESE_CONJUNCTIONS.has(character);
+  const isTrailingConjunction = (character: string): boolean =>
+    CHINESE_TRAILING_CONJUNCTIONS.has(character);
   // The characters with at least one character on each side.
   const inside = characters.slice(1, -1);
   // The first and the last character of the candidate.
@@ -1077,7 +1090,8 @@ function straddlesFunctionWord(term: string): boolean {
     ) ||
     edges.some(isFunction) ||
     characters.some(isParticle) ||
-    inside.some(isConjunction)
+    inside.some(isConjunction) ||
+    isTrailingConjunction(term.charAt(term.length - 1))
   );
 }
 

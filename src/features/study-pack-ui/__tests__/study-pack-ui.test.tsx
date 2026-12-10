@@ -23,6 +23,7 @@ import { ProvenanceBanner } from "../components/ProvenanceBanner";
 import { NoteList } from "../components/Sections";
 import { StudyPackScreen } from "../components/StudyPackScreen";
 import { ExportCancelledError, exportStudyPack } from "../export";
+import { formatTimestamp } from "../format";
 import {
   toStudyPackView,
   type CitationTarget,
@@ -41,6 +42,14 @@ const TRANSLATION_HINT = "Translations are available with a cloud study pack.";
 /** End of the last fixture segment: the length of the fixture session. */
 const SESSION_DURATION_MS =
   CHINESE_LECTURE_SEGMENTS[CHINESE_LECTURE_SEGMENTS.length - 1]?.endMs ?? 0;
+
+/** Start time of every fixture segment, by segment id. */
+const SEGMENT_TIMES: ReadonlyMap<string, number> = new Map(
+  CHINESE_LECTURE_SEGMENTS.map((segment): readonly [string, number] => [
+    segment.id,
+    segment.startMs,
+  ]),
+);
 
 /** Context of the fixture session, which starts at the epoch. */
 const FIXTURE_CONTEXT: ProviderContext = {
@@ -237,6 +246,79 @@ describe("StudyPackScreen", () => {
     expect(onCitationPress).toHaveBeenLastCalledWith({ segmentId: "seg-2" });
   });
 
+  it("shows one chip per entry with the number of the other segments", async () => {
+    const { classContent } = LOCAL_PACK;
+    const entry = classContent.glossary.find(
+      (candidate) =>
+        candidate.term !== classContent.topic &&
+        candidate.segmentIds.length > 1,
+    );
+    if (entry === undefined) {
+      throw new Error(
+        "The lecture fixture has a glossary entry other than the topic that cites several segments.",
+      );
+    }
+    const first = present(entry.segmentIds[0], "first cited segment");
+    const others = entry.segmentIds.length - 1;
+    const onCitationPress = jest.fn(
+      (_target: CitationTarget): void => undefined,
+    );
+    const view = await renderScreen(LOCAL_PACK, onCitationPress);
+
+    // Every note, key point and glossary entry has one chip, however many
+    // segments it cites.
+    const entryCount =
+      LOCAL_PACK.important.homework.length +
+      LOCAL_PACK.important.exams.length +
+      LOCAL_PACK.important.highlighted.length +
+      classContent.keyPoints.length +
+      classContent.glossary.length +
+      LOCAL_PACK.extra.length;
+    expect(view.getAllByLabelText(/^Jump to transcript/)).toHaveLength(
+      entryCount,
+    );
+
+    // Without a time the chip says Source, followed by the number of the
+    // other segments, and a press goes to the first of them.
+    const term = view.getByText(entry.term).parent;
+    if (term === null) {
+      throw new Error("A glossary entry is rendered inside a view.");
+    }
+    const citations = within(term);
+    const chip = citations.getByLabelText(
+      `${CITATION_LABEL}, plus ${others} more segments`,
+    );
+    expect(within(chip).getByText(`Source +${others}`)).toBeTruthy();
+    await fireEvent.press(chip);
+    expect(onCitationPress).toHaveBeenCalledWith({ segmentId: first });
+
+    // With the times of the transcript, the chip leads with the time of the
+    // first segment and passes it on.
+    const startMs = present(
+      SEGMENT_TIMES.get(first),
+      "start time of the first cited segment",
+    );
+    const time = formatTimestamp(startMs);
+    const timed = await renderScreen(
+      LOCAL_PACK,
+      onCitationPress,
+      SEGMENT_TIMES,
+    );
+    const timedTerm = timed.getByText(entry.term).parent;
+    if (timedTerm === null) {
+      throw new Error("A glossary entry is rendered inside a view.");
+    }
+    const timedChip = within(timedTerm).getByLabelText(
+      `Jump to transcript at ${time}, plus ${others} more segments`,
+    );
+    expect(within(timedChip).getByText(`${time} +${others}`)).toBeTruthy();
+    await fireEvent.press(timedChip);
+    expect(onCitationPress).toHaveBeenLastCalledWith({
+      segmentId: first,
+      startMs,
+    });
+  });
+
   it("shows the empty texts when the pack has no notes", async () => {
     const emptyPack: LecturePackV2 = {
       ...LECTURE_PACK_V2_FIXTURE,
@@ -265,7 +347,7 @@ describe("StudyPackScreen", () => {
 });
 
 describe("NoteList", () => {
-  it("renders one citation per distinct segment of a note", async () => {
+  it("renders one chip per note for every segment the note cites", async () => {
     const onCitationPress = jest.fn(
       (_target: CitationTarget): void => undefined,
     );
@@ -277,6 +359,7 @@ describe("NoteList", () => {
             id: "homework-1",
             text: "Finish exercise 4.7.",
             date: "next Friday",
+            // A segment cited twice is one segment.
             segmentIds: ["seg-1", "seg-2", "seg-1"],
           },
           { id: "homework-2", text: "Read chapter 3.", segmentIds: ["seg-1"] },
@@ -288,14 +371,68 @@ describe("NoteList", () => {
 
     expect(view.getByText("Homework")).toBeTruthy();
     expect(view.getByText("next Friday")).toBeTruthy();
-    const citations = view.getAllByLabelText(CITATION_LABEL);
-    expect(citations).toHaveLength(3);
 
-    // The second citation belongs to the first note: seg-1, then seg-2.
-    await fireEvent.press(present(citations[1], "second citation"));
-    expect(onCitationPress).toHaveBeenCalledWith({
-      segmentId: "seg-2",
+    // One chip per note: the first cites two segments, the second one.
+    const citations = view.getAllByLabelText(/^Jump to transcript/);
+    expect(citations).toHaveLength(2);
+    const first = present(citations[0], "citation of the first note");
+    expect(within(first).getByText("Source +1")).toBeTruthy();
+    expect(
+      within(present(citations[1], "citation of the second note")).getByText(
+        "Source",
+      ),
+    ).toBeTruthy();
+
+    // A press goes to the first cited segment and to no other.
+    await fireEvent.press(first);
+    expect(onCitationPress).toHaveBeenCalledTimes(1);
+    expect(onCitationPress).toHaveBeenCalledWith({ segmentId: "seg-1" });
+  });
+
+  it("shows the time of the first cited segment and passes it on", async () => {
+    const onCitationPress = jest.fn(
+      (_target: CitationTarget): void => undefined,
+    );
+    // The map names the first segment of the first note only.
+    const view = await render(
+      <NoteList
+        notes={[
+          {
+            id: "homework-1",
+            text: "Finish exercise 4.7.",
+            segmentIds: ["seg-1", "seg-2"],
+          },
+          {
+            id: "homework-2",
+            text: "Read chapter 3.",
+            segmentIds: ["seg-3", "seg-1"],
+          },
+        ]}
+        emptyText="No homework was mentioned."
+        segmentTimes={new Map([["seg-1", 83_000]])}
+        onCitationPress={onCitationPress}
+      />,
+    );
+
+    // The time of the first segment is followed by the number of the others.
+    const timed = view.getByLabelText(
+      "Jump to transcript at 01:23, plus 1 more segment",
+    );
+    expect(within(timed).getByText("01:23 +1")).toBeTruthy();
+    await fireEvent.press(timed);
+    expect(onCitationPress).toHaveBeenLastCalledWith({
+      segmentId: "seg-1",
+      startMs: 83_000,
     });
+
+    // The first segment of the second note has no time, although the map
+    // names a segment the note cites later.
+    const untimed = view.getByLabelText(
+      `${CITATION_LABEL}, plus 1 more segment`,
+    );
+    expect(within(untimed).getByText("Source +1")).toBeTruthy();
+    await fireEvent.press(untimed);
+    expect(onCitationPress).toHaveBeenLastCalledWith({ segmentId: "seg-3" });
   });
 });
 
@@ -345,6 +482,47 @@ describe("GlossaryList", () => {
     expect(view.getAllByText(/^ES:/)).toHaveLength(1);
     expect(view.queryByText(TRANSLATION_HINT)).toBeNull();
   });
+
+  it("renders one chip per entry for every segment the entry cites", async () => {
+    const onCitationPress = jest.fn(
+      (_target: CitationTarget): void => undefined,
+    );
+    const view = await render(
+      <GlossaryList
+        glossary={[
+          {
+            id: "glossary-1",
+            term: "死锁",
+            zh: "死锁",
+            segmentIds: ["seg-1", "seg-3", "seg-4", "seg-5", "seg-6"],
+          },
+          {
+            id: "glossary-2",
+            term: "安全状态",
+            zh: "安全状态",
+            segmentIds: ["seg-2"],
+          },
+        ]}
+        onCitationPress={onCitationPress}
+      />,
+    );
+
+    // Five cited segments make one chip, not five.
+    expect(view.getAllByLabelText(/^Jump to transcript/)).toHaveLength(2);
+    const cited = view.getByLabelText(
+      `${CITATION_LABEL}, plus 4 more segments`,
+    );
+    expect(within(cited).getByText("Source +4")).toBeTruthy();
+
+    // A press goes to the first cited segment and to no other.
+    await fireEvent.press(cited);
+    expect(onCitationPress).toHaveBeenCalledTimes(1);
+    expect(onCitationPress).toHaveBeenCalledWith({ segmentId: "seg-1" });
+
+    // An entry that cites one segment has no number added.
+    const single = view.getByLabelText(CITATION_LABEL);
+    expect(within(single).getByText("Source")).toBeTruthy();
+  });
 });
 
 describe("ProvenanceBanner", () => {
@@ -392,6 +570,19 @@ describe("CitationLink", () => {
       segmentId: "seg_2",
       startMs: 83_000,
     });
+  });
+
+  it("adds the number of the other segments without changing the target", async () => {
+    const onPress = jest.fn();
+    const view = await render(
+      <CitationLink segmentId="seg_1" additionalCount={2} onPress={onPress} />,
+    );
+
+    expect(view.getByText("Source +2")).toBeTruthy();
+    await fireEvent.press(
+      view.getByLabelText(`${CITATION_LABEL}, plus 2 more segments`),
+    );
+    expect(onPress).toHaveBeenCalledWith({ segmentId: "seg_1" });
   });
 });
 

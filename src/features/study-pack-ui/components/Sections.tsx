@@ -23,14 +23,18 @@ export interface NoteListProps {
   readonly notes: readonly StudyPackNoteView[];
   readonly emptyText: string;
   /**
-   * Start time of each transcript segment, by segment id. A citation shows
-   * the time of its segment, or `Source` when no time is known for it.
+   * Start time of each transcript segment, by segment id. The chip of a note
+   * shows the time of the first segment it cites, or `Source` when no time
+   * is known for that segment.
    */
   readonly segmentTimes?: ReadonlyMap<string, number>;
   readonly onCitationPress: (target: CitationTarget) => void;
 }
 
-/** Titled list of study notes, each with its date and transcript citations. */
+/**
+ * Titled list of study notes, each with its date and one chip for every
+ * transcript segment it cites.
+ */
 export function NoteList({
   title,
   notes,
@@ -48,24 +52,30 @@ export function NoteList({
       {notes.length === 0 ? (
         <Text style={styles.empty}>{emptyText}</Text>
       ) : (
-        notes.map((note) => (
-          <View key={note.id} style={styles.note}>
-            <Text style={styles.text}>{note.text}</Text>
-            {note.date !== undefined ? (
-              <Pill label={note.date} size="sm" />
-            ) : null}
-            <View style={styles.citations}>
-              {distinctSegmentIds(note.segmentIds).map((segmentId) => (
-                <CitationLink
-                  key={segmentId}
-                  segmentId={segmentId}
-                  startMs={segmentTimes?.get(segmentId)}
-                  onPress={onCitationPress}
-                />
-              ))}
+        notes.map((note) => {
+          // One chip stands for every segment the note cites: it shows the
+          // time of the first and the number of the others.
+          const cited = distinctSegmentIds(note.segmentIds);
+          const first = cited[0];
+          return (
+            <View key={note.id} style={styles.note}>
+              <Text style={styles.text}>{note.text}</Text>
+              {note.date !== undefined ? (
+                <Pill label={note.date} size="sm" />
+              ) : null}
+              <View style={styles.citations}>
+                {first === undefined ? null : (
+                  <CitationLink
+                    segmentId={first}
+                    startMs={segmentTimes?.get(first)}
+                    additionalCount={cited.length - 1}
+                    onPress={onCitationPress}
+                  />
+                )}
+              </View>
             </View>
-          </View>
-        ))
+          );
+        })
       )}
     </View>
   );
