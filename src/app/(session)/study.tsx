@@ -8,13 +8,14 @@ import {
   StudyPackScreen,
   createExpoExportPort,
   exportStudyPack,
-  getStudyPack,
+  getStudyPackEntry,
   toStudyPackView,
   type CitationTarget,
   type JobStateView,
   type StudyPackView,
 } from "@/features/study-pack-ui";
 import {
+  Badge,
   BottomTabBar,
   EmptyState,
   LargeTitle,
@@ -64,14 +65,20 @@ export default function StudyPackRoute() {
     if (packParam !== undefined) {
       const parsed = parseLecturePack(packParam);
       if (parsed.ok) {
-        return { pack: parsed.value, error: undefined };
+        return { pack: parsed.value, origin: undefined, error: undefined };
       }
       return {
         pack: null,
+        origin: undefined,
         error: `The linked study pack is invalid: ${parsed.errors.join("; ")}`,
       };
     }
-    return { pack: getStudyPack(sessionId), error: undefined };
+    const entry = getStudyPackEntry(sessionId);
+    return {
+      pack: entry?.pack ?? null,
+      origin: entry?.origin,
+      error: undefined,
+    };
   }, [packParam, sessionId]);
 
   const pack = resolved.pack;
@@ -136,6 +143,7 @@ export default function StudyPackRoute() {
   }, []);
 
   const isCloud = view?.provenance.generator === "cloud";
+  const isDemo = resolved.origin === "demo";
   const durationMinutes =
     view === null
       ? 0
@@ -193,6 +201,9 @@ export default function StudyPackRoute() {
         ) : (
           <>
             <View style={styles.pills}>
+              {isDemo ? (
+                <Badge label="DEMO" testID="study-demo-badge" tone="mock" />
+              ) : null}
               <Pill
                 label={isCloud ? "Cloud" : "On-device"}
                 size="sm"

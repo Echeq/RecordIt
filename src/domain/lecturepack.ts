@@ -12,14 +12,20 @@ export const LECTURE_PACK_SCHEMA_VERSION = "LecturePack JSON v1";
 /** Supported generators for a study pack. */
 export type LecturePackGenerator = "cloud" | "local_extractive";
 
-/** Study pack session header. */
+/**
+ * Study pack session header.
+ *
+ * `platform` accepts `"ios"`, `"android"` and `"web"`. The enum was widened
+ * in place under the same `LecturePack JSON v1` schema version: every pack
+ * that was valid before stays valid, so existing packs need no migration.
+ */
 export interface LecturePackSession {
   readonly id: string;
   readonly title?: string;
   readonly startedAt: number;
   readonly endedAt: number;
   readonly durationMs: number;
-  readonly platform: "ios" | "android";
+  readonly platform: "ios" | "android" | "web";
   readonly asrEngine: string;
   /** Source transcript language; older packs omit it and default to `"zh"`. */
   readonly sourceLanguage?: "zh" | "en";
@@ -335,7 +341,7 @@ function validateSession(value: unknown, errors: string[]): void {
   readNumber(obj, "startedAt", "session", errors);
   readNumber(obj, "endedAt", "session", errors);
   readNumber(obj, "durationMs", "session", errors);
-  readEnum(obj, "platform", "session", ["ios", "android"], errors);
+  readEnum(obj, "platform", "session", ["ios", "android", "web"], errors);
   readString(obj, "asrEngine", "session", errors);
   readOptionalEnum(obj, "sourceLanguage", "session", ["zh", "en"], errors);
   readEnum(obj, "targetLanguage", "session", ["en", "es", "zh"], errors);

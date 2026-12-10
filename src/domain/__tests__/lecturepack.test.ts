@@ -65,6 +65,22 @@ describe("LecturePack JSON v1", () => {
     expect(validateLecturePack(value).ok).toBe(true);
   });
 
+  it("accepts a session recorded on the web", () => {
+    const value = cloneValue();
+    objectSection(value, "session").platform = "web";
+    const result = validateLecturePack(value);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.session.platform).toBe("web");
+    }
+  });
+
+  it("rejects an unknown session platform", () => {
+    const value = cloneValue();
+    objectSection(value, "session").platform = "windows";
+    expectInvalid(value, "session.platform");
+  });
+
   it("rejects a schema version mismatch", () => {
     const value = cloneValue();
     value.schemaVersion = "LecturePack JSON v0";

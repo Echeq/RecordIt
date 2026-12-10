@@ -24,8 +24,11 @@ export type { ExportErrorCode } from "./export";
 export {
   clearStudyPackRegistry,
   getStudyPack,
+  getStudyPackEntry,
+  removeStudyPack,
   setLatestStudyPack,
 } from "./registry";
+export type { StudyPackEntry, StudyPackOrigin } from "./registry";
 
 export { CitationLink } from "./components/CitationLink";
 export type { CitationLinkProps } from "./components/CitationLink";

@@ -239,7 +239,7 @@ describe("POST /v1/study-pack", () => {
     const unknownField = studyBody();
     unknownField.extra = 1;
     const badSession = studyBody();
-    badSession.session = { ...SESSION, platform: "web" };
+    badSession.session = { ...SESSION, platform: "windows" };
     const badConfidence = studyBody();
     badConfidence.segments = [
       { ...SEGMENTS[0], confidence: 3 },
@@ -301,6 +301,19 @@ describe("POST /v1/study-pack", () => {
       expect(question.options).toHaveLength(4);
       expect(question.answerIndex).toBeGreaterThanOrEqual(0);
       expect(question.answerIndex).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it("accepts a session recorded on the web and echoes its platform", async () => {
+    const body = studyBody();
+    body.session = { ...SESSION, platform: "web" };
+    const result = await handleStudyPack(body, stubDeps());
+
+    expect(result.status).toBe(200);
+    const validation = validateLecturePack(result.body);
+    expect(validation.ok).toBe(true);
+    if (validation.ok) {
+      expect(validation.value.session.platform).toBe("web");
     }
   });
 });

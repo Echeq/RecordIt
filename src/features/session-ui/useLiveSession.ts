@@ -9,15 +9,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import type { LecturePackGenerator } from "@/domain/lecturepack";
 import type { RawSegment } from "@/features/asr";
 import type { RecorderStatus } from "@/features/recorder";
+import { StudyPackPipelineError } from "@/features/study-pack";
 import type {
   TargetLang,
   TranslationMode,
 } from "@/features/translation";
 import type { ConsentScope, Segment } from "@/domain/types";
 
-import type { LiveSessionDeps } from "./ports";
+import type { LiveSessionDeps, SegmentStoreLike } from "./ports";
 import {
   formatAsrStartError,
   formatTranscriptionError,
@@ -28,6 +30,7 @@ import type {
   LiveSessionActions,
   LiveSessionController,
   LiveSessionViewModel,
+  StudyPackStatus,
   TranscriptRow,
 } from "./types";
 import { withTimeout } from "./with-timeout";
@@ -46,9 +49,36 @@ const RECORDER_START_TIMEOUT_MESSAGE = "Recording start timed out on this device
 /** Retryable-error hint appended once to the timeout message. */
 const RECORDER_START_TIMEOUT_HINT =
   " Try again, or use Cloud AI in Settings if your device is low-end.";
+const PACK_NO_TRANSCRIPT_MESSAGE =
+  "No transcript was captured, so there is nothing to turn into a study pack.";
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Tracks one segment write so pack generation can wait for it. The promise
+ * leaves `pending` as soon as it settles, and a failing write never throws.
+ */
+function trackSegmentWrite(
+  store: SegmentStoreLike,
+  segment: Segment,
+  pending: Set<Promise<Segment>>,
+): void {
+  let write: Promise<Segment>;
+  try {
+    write = store.upsertSegment(segment);
+  } catch {
+    // A store that throws synchronously must not break the ASR listener.
+    return;
+  }
+  const forget = (): void => {
+    pending.delete(write);
+  };
+  pending.add(write);
+  // Both outcomes only forget the write: a rejection is handled here and
+  // must not surface as an unhandled rejection.
+  void write.then(forget, forget);
 }
 
 function rowIdFor(segment: RawSegment): string {
@@ -72,6 +102,8 @@ const EMPTY_VIEW: LiveSessionViewModel = {
   cloudConsent: false,
   asrLabel: "Chinese ASR",
   transcriptionLoading: false,
+  sessionId: "",
+  packStatus: "idle",
 };
 
 /**
@@ -101,13 +133,26 @@ export function useLiveSession(
   const [translationError, setTranslationError] = useState<string | undefined>();
   const [asrUnavailable, setAsrUnavailable] = useState(false);
   const [transcriptionLoading, setTranscriptionLoading] = useState(false);
+  const [packStatus, setPackStatus] = useState<StudyPackStatus>("idle");
+  const [packError, setPackError] = useState<string | undefined>();
+  const [packGenerator, setPackGenerator] = useState<
+    LecturePackGenerator | undefined
+  >();
 
-  const sessionIdRef = useRef(deps?.sessionId ?? createSessionId());
+  // The session id is fixed for the lifetime of the hook. It lives in state
+  // (mirrored into a ref for the callbacks) so the view model can expose it
+  // without reading a ref during render.
+  const [sessionId] = useState(() => deps?.sessionId ?? createSessionId());
+  const sessionIdRef = useRef(sessionId);
   const langRef = useRef<TargetLang>(deps?.language.get() ?? "en");
   const depsRef = useRef<LiveSessionDeps | null>(deps);
   const segmentsRef = useRef(new Map<string, Segment>());
   const segmentIndexRef = useRef(0);
   const rowsRef = useRef<TranscriptRow[]>([]);
+  /** Segment writes still in flight; pack generation waits for them. */
+  const pendingSegmentWritesRef = useRef(new Set<Promise<Segment>>());
+  /** Identifies the current pack generation run; older runs are ignored. */
+  const packRunRef = useRef(0);
 
   useEffect(() => {
     depsRef.current = deps;
@@ -116,6 +161,18 @@ export function useLiveSession(
   useEffect(() => {
     rowsRef.current = rows;
   }, [rows]);
+
+  /**
+   * Returns the pack state to "idle" and invalidates any running generation.
+   * An invalidated run can no longer register its pack: its `isCurrent`
+   * callback (see `generatePack`) reports `false` from here on.
+   */
+  const resetPack = useCallback((): void => {
+    packRunRef.current += 1;
+    setPackStatus("idle");
+    setPackError(undefined);
+    setPackGenerator(undefined);
+  }, []);
 
   const translateRow = useCallback(
     async (segment: Segment, rowId: string, lang: TargetLang) => {
@@ -334,6 +391,16 @@ export function useLiveSession(
       };
       segmentIndexRef.current += 1;
       segmentsRef.current.set(rowId, segment);
+
+      const segmentStore = depsRef.current?.segmentStore;
+      if (segmentStore !== undefined) {
+        trackSegmentWrite(
+          segmentStore,
+          segment,
+          pendingSegmentWritesRef.current,
+        );
+      }
+
       void translateRow(segment, rowId, langRef.current);
     });
   }, [deps, translateRow]);
@@ -358,6 +425,9 @@ export function useLiveSession(
 
     setError(undefined);
     setTranscriptionLoading(true);
+    // A new recording starts from a clean pack: the previous session's pack
+    // (or a generation still running for it) no longer belongs to the screen.
+    resetPack();
 
     try {
       const started = await withTimeout(
@@ -407,7 +477,7 @@ export function useLiveSession(
       .finally(() => {
         setTranscriptionLoading(false);
       });
-  }, []);
+  }, [resetPack]);
 
   const arm = useCallback(
     async (consent: ConsentSelection): Promise<void> => {
@@ -472,9 +542,10 @@ export function useLiveSession(
         }
       }
 
+      resetPack();
       await start();
     },
-    [start, translateRow],
+    [start, translateRow, resetPack],
   );
 
   const pause = useCallback(async (): Promise<void> => {
@@ -507,11 +578,69 @@ export function useLiveSession(
     }
   }, []);
 
+  const generatePack = useCallback(async (): Promise<void> => {
+    const active = depsRef.current;
+    if (!active) {
+      return;
+    }
+
+    const studyPack = active.studyPack;
+    if (!studyPack) {
+      // The current dependency set cannot generate packs.
+      setPackStatus("unavailable");
+      return;
+    }
+
+    // Each run gets its own number. A run that gets superseded (by a retry,
+    // a new recording or a deleted session) may still finish, but its result
+    // is then ignored, and `isCurrent` keeps the port from registering a pack
+    // that no longer belongs to the session on screen.
+    const run = packRunRef.current + 1;
+    packRunRef.current = run;
+    const sessionId = sessionIdRef.current;
+    setPackStatus("generating");
+    setPackError(undefined);
+
+    // The job reads the persisted transcript, so every finalized segment
+    // must be written (or have failed) before the job starts.
+    await Promise.allSettled([...pendingSegmentWritesRef.current]);
+
+    try {
+      const { generator } = await studyPack.generate({
+        sessionId,
+        isCurrent: () => packRunRef.current === run,
+      });
+      if (packRunRef.current === run) {
+        setPackGenerator(generator);
+        setPackStatus("ready");
+      }
+    } catch (cause) {
+      if (packRunRef.current !== run) {
+        return;
+      }
+      setPackStatus("failed");
+      setPackError(
+        cause instanceof StudyPackPipelineError && cause.code === "no_segments"
+          ? PACK_NO_TRANSCRIPT_MESSAGE
+          : `Study pack failed: ${messageOf(cause)}`,
+      );
+    }
+  }, []);
+
   const stop = useCallback(async (): Promise<void> => {
     const active = depsRef.current;
     if (!active) {
       return;
     }
+
+    // The pack belongs to a session that was really running. A Stop pressed
+    // while idle, before arming or after the session already ended must not
+    // start (or retry) generation.
+    const statusBeforeStop = active.recorder.getState().status;
+    const wasRunning =
+      statusBeforeStop === "recording" ||
+      statusBeforeStop === "paused" ||
+      statusBeforeStop === "stopping";
 
     setTranscriptionLoading(false);
 
@@ -553,7 +682,14 @@ export function useLiveSession(
         // Releasing the mic must never fail the stop.
       }
     }
-  }, []);
+
+    // The recorder is stopped, so Stop returns now: the pack can take a long
+    // time and is generated afterwards. `generatePack` never rejects, so the
+    // fire-and-forget call leaves nothing unhandled.
+    if (wasRunning) {
+      void generatePack();
+    }
+  }, [generatePack]);
 
   const deleteSession = useCallback(async (): Promise<void> => {
     const active = depsRef.current;
@@ -577,6 +713,11 @@ export function useLiveSession(
       return;
     }
 
+    // A generation still running for the deleted session is invalidated
+    // here: the port is told through `isCurrent` and never registers its
+    // late result, so nothing else needs to be cleaned up when it settles.
+    resetPack();
+
     segmentsRef.current.clear();
     segmentIndexRef.current = 0;
     setRows([]);
@@ -586,13 +727,20 @@ export function useLiveSession(
     setError(undefined);
     setTranslationError(undefined);
 
+    // The session's pack goes with the session.
+    try {
+      active.studyPack?.discard(sessionIdRef.current);
+    } catch {
+      // Discarding the pack must never fail the deletion.
+    }
+
     // Deletion ends the session for good: close the shared mic stream too.
     try {
       depsRef.current?.releaseMic?.();
     } catch {
       // Releasing the mic must never fail the deletion.
     }
-  }, []);
+  }, [resetPack]);
 
   const toggleLang = useCallback((): void => {
     // en→zh has a single supported target lane: the control must not switch
@@ -617,6 +765,7 @@ export function useLiveSession(
       stop,
       toggleLang,
       setMode,
+      generatePack,
       deleteSession,
     }),
     [
@@ -627,6 +776,7 @@ export function useLiveSession(
       stop,
       toggleLang,
       setMode,
+      generatePack,
       deleteSession,
     ],
   );
@@ -649,6 +799,10 @@ export function useLiveSession(
     transcriptionLoading,
     error,
     translationError,
+    sessionId,
+    packStatus,
+    packError,
+    packGenerator,
     actions,
   };
 }

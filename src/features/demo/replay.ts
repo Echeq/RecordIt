@@ -26,6 +26,7 @@ import {
 import {
   CloudStudyPackProvider,
   LocalExtractiveProvider,
+  MemoryChunkStore,
   runStudyPackJob,
   type ChunkStore,
   type StudyPackProvider,
@@ -87,26 +88,6 @@ const TARGET_LANG: TargetLang = "en";
 function defaultClock(): number {
   // One tick after the lecture ends, so provenance is stable across runs.
   return FIXTURE_SESSION.startedAt + FIXTURE_DURATION_MS + 1_000;
-}
-
-class MemoryChunkStore implements ChunkStore {
-  private readonly packs = new Map<string, LecturePackV1>();
-
-  async get(key: string): Promise<LecturePackV1 | null> {
-    return this.packs.get(key) ?? null;
-  }
-
-  async set(key: string, pack: LecturePackV1): Promise<void> {
-    this.packs.set(key, pack);
-  }
-
-  async clear(key: string): Promise<void> {
-    this.packs.delete(key);
-  }
-
-  async list(): Promise<readonly string[]> {
-    return [...this.packs.keys()].sort();
-  }
 }
 
 function pseudoResponse(payload: unknown, status: number): Response {
@@ -331,7 +312,7 @@ export async function runDemoReplay(
 
   const finalSession =
     (await repos.sessions.getSession(session.id)) ?? session;
-  setLatestStudyPack(pipeline.pack);
+  setLatestStudyPack(pipeline.pack, "demo");
 
   report({
     phase: "pack",

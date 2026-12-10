@@ -43,7 +43,7 @@ interface ProxySession {
   readonly startedAt: number;
   readonly endedAt: number;
   readonly durationMs: number;
-  readonly platform: "ios" | "android";
+  readonly platform: "ios" | "android" | "web";
   readonly asrEngine: string;
   readonly sourceLanguage: "zh" | "en";
   readonly targetLanguage: "en" | "es" | "zh";

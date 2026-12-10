@@ -19,6 +19,10 @@ import type {
   TranslationResult,
   TranslationStatus,
 } from "@/features/translation";
+import type {
+  LecturePackGenerator,
+  LecturePackV1,
+} from "@/domain/lecturepack";
 import type { ConsentScope, Segment } from "@/domain/types";
 
 /** Read-only snapshot the hook needs from the recorder service. */
@@ -118,6 +122,37 @@ export interface ConsentPort {
   }): Promise<void>;
 }
 
+/** Structural subset of the segment repository used to persist transcript rows. */
+export interface SegmentStoreLike {
+  upsertSegment(segment: Segment): Promise<Segment>;
+}
+
+/** Result of one study-pack generation run. */
+export interface StudyPackGenerateResult {
+  readonly pack: LecturePackV1;
+  readonly generator: LecturePackGenerator;
+}
+
+/** Runs the post-class study-pack pipeline for a finished session. */
+export interface StudyPackPort {
+  /**
+   * Runs (or resumes) the study-pack job for a finished session and
+   * registers the result.
+   *
+   * `isCurrent`, when provided, reports whether the run still belongs to the
+   * session on screen. The port must consult it once the job finished and
+   * skip registering the pack when it returns `false` (the session was
+   * deleted, or a newer run replaced this one); the result is returned either
+   * way.
+   */
+  generate(input: {
+    readonly sessionId: string;
+    readonly isCurrent?: () => boolean;
+  }): Promise<StudyPackGenerateResult>;
+  /** Removes the session's registered pack, for when the session is deleted. */
+  discard(sessionId: string): void;
+}
+
 /** Every dependency the live-session hook composes. */
 export interface LiveSessionDeps {
   readonly recorder: RecorderLike;
@@ -165,6 +200,16 @@ export interface LiveSessionDeps {
    * cloud-translation checkbox on even when `cloudConfigured` is still false.
    */
   readonly translationApiMode?: boolean;
+  /**
+   * Persists finalized transcript segments for the session. Optional: the
+   * hook only stores transcript rows when it is provided.
+   */
+  readonly segmentStore?: SegmentStoreLike;
+  /**
+   * Generates the study pack once the recording stops. Optional: the hook
+   * skips pack generation when it is omitted.
+   */
+  readonly studyPack?: StudyPackPort;
 }
 
 /** Lane label helper re-exported for the view layer. */

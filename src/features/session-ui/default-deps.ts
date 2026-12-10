@@ -6,6 +6,7 @@
  */
 
 import type { Repositories } from "@/domain/repositories";
+import type { Platform } from "@/domain/types";
 import type { AsrLanguage, AsrSelection, RawSegment } from "@/features/asr";
 import type {
   PcmChunk,
@@ -30,10 +31,12 @@ import {
   acquireMicStream,
   releaseMicStream,
 } from "@/features/recorder/mic-stream";
+import { MemoryChunkStore } from "@/features/study-pack";
 import type { TargetLang, TranslationMode } from "@/features/translation";
 
 import { createMockLiveDeps } from "./mock-deps";
 import type { LiveSessionDeps, TranscriptFeed } from "./ports";
+import { createStudyPackPort } from "./study-pack-port";
 
 const TODO_HARDWARE_NOTE =
   "Native recorder, ASR and translation are imported lazily here.";
@@ -342,7 +345,7 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
   let port: RecorderPort;
   let files: RecorderFilePort;
   let recordingsDir: string;
-  let platform: "ios" | "android" | "web";
+  let platform: Platform;
 
   if (isWeb) {
     // The browser has no SQLite/wa-sqlite story that survives COOP, and the
@@ -510,8 +513,8 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     segments: repos.segments,
     files,
     recordingsDir,
-    platform: platform as "ios" | "android",
-    targetLanguage: "en",
+    platform,
+    targetLanguage: target,
     asrEngine: selection.kind,
   });
 
@@ -583,6 +586,14 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
       settings.translationMode === "api" &&
       (isWeb ? settingsStatus.configured : true),
     translationApiMode: settings.translationMode === "api",
+    segmentStore: repos.segments,
+    studyPack: createStudyPackPort({
+      repos,
+      translationMode: () => modeRef.current,
+      baseUrl,
+      chunkStore: new MemoryChunkStore(),
+      sourceLanguage: source,
+    }),
   };
 }
 

@@ -6,6 +6,7 @@ export type {
   LiveSessionActions,
   LiveSessionController,
   LiveSessionViewModel,
+  StudyPackStatus,
   TranscriptRow,
   TranscriptRowStatus,
 } from "./types";
@@ -16,9 +17,18 @@ export type {
   LiveSessionDeps,
   RecorderLike,
   RecorderSnapshot,
+  SegmentStoreLike,
+  StudyPackGenerateResult,
+  StudyPackPort,
   TranscriptFeed,
   TranslatorLike,
 } from "./ports";
+
+export {
+  createStudyPackPort,
+  selectStudyPackGenerator,
+} from "./study-pack-port";
+export type { StudyPackPortOptions } from "./study-pack-port";
 
 export { useLiveSession } from "./useLiveSession";
 export { createMockLiveDeps } from "./mock-deps";

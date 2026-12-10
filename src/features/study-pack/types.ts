@@ -15,7 +15,11 @@ import type { Segment, Session } from "../../domain/types";
 /** Context passed to both the map and reduce phases. */
 export interface ProviderContext {
   readonly session: Session;
-  readonly language: "zh";
+  /**
+   * Language of the transcript text the provider reads. Always the resolved
+   * source language (job option, then session, then `"zh"`).
+   */
+  readonly language: "zh" | "en";
   /** Source transcript language; defaults to `"zh"`. */
   readonly sourceLanguage?: "zh" | "en";
   readonly targetLanguage: "en" | "es" | "zh";

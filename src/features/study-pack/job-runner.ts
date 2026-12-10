@@ -15,7 +15,7 @@ import {
   type LecturePackV1,
 } from "../../domain/lecturepack";
 import type { Repositories } from "../../domain/repositories";
-import type { Job, Segment } from "../../domain/types";
+import type { Job, Segment, SourceLanguage } from "../../domain/types";
 import { chunkTranscript, type ChunkOptions } from "./chunker";
 import { LocalExtractiveProvider } from "./local-provider";
 import type {
@@ -45,6 +45,11 @@ export interface RunStudyPackJobOptions {
   readonly clock?: () => number;
   readonly chunkOptions?: ChunkOptions;
   readonly onProgress?: (progress: PipelineProgress) => void;
+  /**
+   * Source transcript language for this run. Overrides the session's own
+   * `sourceLanguage`; falls back to the session, then to `"zh"`.
+   */
+  readonly sourceLanguage?: SourceLanguage;
 }
 
 function hasCloudConsent(consent: StudyPackConsent): boolean {
@@ -216,10 +221,11 @@ export async function runStudyPackJob(
       : provider;
   let usedLocal = effectiveProvider.generator === "local_extractive";
 
+  const sourceLanguage = options.sourceLanguage ?? session.sourceLanguage ?? "zh";
   const ctx: ProviderContext = {
     session,
-    language: "zh",
-    sourceLanguage: session.sourceLanguage ?? "zh",
+    language: sourceLanguage,
+    sourceLanguage,
     targetLanguage: session.targetLanguage,
   };
 

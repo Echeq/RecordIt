@@ -83,7 +83,7 @@ export interface StudyPackSessionInput {
   readonly startedAt: number;
   readonly endedAt: number;
   readonly durationMs: number;
-  readonly platform: "ios" | "android";
+  readonly platform: "ios" | "android" | "web";
   readonly asrEngine: string;
   /** Source transcript language. Defaults to `"zh"`. */
   readonly sourceLanguage?: SourceLang;
@@ -514,7 +514,7 @@ function readSession(
     value,
     "platform",
     "session",
-    ["ios", "android"] as const,
+    ["ios", "android", "web"] as const,
     errors,
   );
   const asrEngine = readString(value, "asrEngine", "session", errors);

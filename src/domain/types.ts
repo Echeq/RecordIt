@@ -16,8 +16,11 @@ export type SessionStatus =
   | "stopped"
   | "deleted";
 
-/** Mobile platform that captured the session. */
-export type Platform = "ios" | "android";
+/**
+ * Platform that captured the session: a mobile OS, or `"web"` for a session
+ * recorded in a browser.
+ */
+export type Platform = "ios" | "android" | "web";
 
 /** Language of the classroom audio a session transcribes. */
 export type SourceLanguage = "zh" | "en";

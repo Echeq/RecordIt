@@ -11,13 +11,12 @@ university students' needs.
 Shipped: the Expo web demo served by the distroless container (web + proxy on
 port 8080), with a supported native Android/iOS development build; the
 Hustoday-style shell; in-browser Local Whisper; Cloud AI providers; admin-token
-settings; pause/resume/stop; the loading screen; and demo replay.
+settings; pause/resume/stop; the loading screen; a study pack generated when
+a real recording stops; and demo replay.
 
-**Not yet shipped:** live-session study-pack generation. The pipeline,
-`LecturePack JSON v1`, citations and the local extractive fallback exist, but a
-real recording does not generate a pack yet. "View study pack" and "Saved" only
-show a pack produced by demo replay. Hustoday code integration, cross-session
-memory and accounts are also still pending.
+**Not yet shipped:** Hustoday code integration, cross-session memory and
+accounts. Cloud study packs, like real-provider translation, have only been
+exercised in stub mode and remain pending validation with a valid key.
 
 ## Browser support
 
@@ -34,14 +33,23 @@ other mobile browsers — is **untested**; do not claim support. See
 - Translates finalized segments on device with ML Kit, best effort, into the
   selected English or Spanish lane. A toggle retargets finalized rows; the two
   lanes are never shown at the same time.
-- Generates a post-class study pack through demo replay today: summary with key
-  points, Chinese/English/Spanish glossary, exam dates and key information,
-  10-20 flashcards, a 5-question quiz, and an off-topic bucket with segment
-  citations. Live-session pack generation is not wired yet.
+- Generates a post-class study pack when a real recording stops: the live
+  screen shows "Generating study pack…" and then enables **View study pack**;
+  if generation fails, it shows the reason and a **Retry study pack** button.
+  A pack holds a summary with key points, Chinese/English/Spanish glossary,
+  exam dates and key information, 10-20 flashcards, a 5-question quiz, and an
+  off-topic bucket with segment citations. The on-device extractive provider
+  runs unless **Translation + Study Pack** is set to **API** and the learner
+  ticked **cloud summary** in the consent gate, in which case the companion
+  proxy's cloud provider runs and, if it fails with a provider or payload
+  error, the local provider takes over. When the proxy is in stub mode (no
+  provider key), the on-device pack is used instead.
 - Exports the finished pack as `LecturePack JSON v1`.
 - Recovers from iOS 18-25 recognizer restarts, app kills, and cloud failures;
   the study-pack job is resumable and falls back to a local extractive provider.
-- Replays a recorded fixture offline in Demo mode, with a persistent DEMO badge.
+- Replays a recorded fixture offline in Demo mode, with a persistent DEMO badge
+  that also labels its pack on the study-pack screen and on Saved; packs from
+  real recordings carry no badge.
 
 ASR runs on device (Apple on iOS 26, sherpa-onnx on Android). On the web,
 Local mode runs Whisper entirely in the browser through Transformers.js:
@@ -309,7 +317,11 @@ is allowed:
 API transcription requires the **Use cloud transcription** consent, because the
 audio segments leave the device. API translation defaults the cloud-translation
 consent on when a provider is configured, and an admin token protects key
-changes.
+changes. A cloud study pack is a separate opt-in: with **Translation + Study
+Pack** set to **API**, the cloud provider generates the pack only when the
+learner ticked **cloud summary** in the consent gate and the proxy has a
+provider key (in stub mode the on-device pack is used instead); otherwise the
+on-device extractive provider does.
 
 The **Voice → Transcription → API** card offers three transcription models:
 

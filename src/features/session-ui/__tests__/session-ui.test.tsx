@@ -8,7 +8,11 @@ import {
 } from "@testing-library/react-native";
 import { useState, type JSX } from "react";
 
+import type { LecturePackV1 } from "@/domain/lecturepack";
+import type { Segment } from "@/domain/types";
 import type { RawSegment } from "@/features/asr";
+import type { RecorderStatus } from "@/features/recorder";
+import { StudyPackPipelineError } from "@/features/study-pack";
 import type { TargetLang } from "@/features/translation";
 
 import { ConsentGate } from "../components/ConsentGate";
@@ -19,11 +23,19 @@ import { RecordingIndicator } from "../components/RecordingIndicator";
 import { createMockLiveDeps } from "../mock-deps";
 import type {
   LiveSessionDeps,
+  RecorderLike,
+  SegmentStoreLike,
+  StudyPackGenerateResult,
+  StudyPackPort,
   TranscriptFeed,
   TranslatorLike,
 } from "../ports";
 import { formatTranscriptionError } from "../transcription-error";
-import type { DegradedReason, TranscriptRow } from "../types";
+import type {
+  DegradedReason,
+  LiveSessionController,
+  TranscriptRow,
+} from "../types";
 import { useLiveSession } from "../useLiveSession";
 
 const noop = (): void => undefined;
@@ -888,5 +900,469 @@ describe("useLiveSession start reliability", () => {
     );
     expect(result.current.degraded).toBe("recorder_error");
     expect(result.current.transcriptionLoading).toBe(false);
+  });
+});
+
+/** Pack body placeholder: the hook only reads the generator of a result. */
+const PACK_STUB = {} as unknown as LecturePackV1;
+
+const NO_TRANSCRIPT_MESSAGE =
+  "No transcript was captured, so there is nothing to turn into a study pack.";
+
+/** A promise the test settles by hand. */
+function deferred<T>(): {
+  readonly promise: Promise<T>;
+  resolve(value: T): void;
+  reject(error: unknown): void;
+} {
+  let resolve: (value: T) => void = noop;
+  let reject: (error: unknown) => void = noop;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("study pack", () => {
+  /** Study-pack port double; each test decides what `generate` returns. */
+  function studyPackDouble(): {
+    readonly port: StudyPackPort;
+    readonly generate: jest.Mock<StudyPackPort["generate"]>;
+    readonly discard: jest.Mock<StudyPackPort["discard"]>;
+  } {
+    const generate = jest.fn<StudyPackPort["generate"]>();
+    const discard = jest.fn<StudyPackPort["discard"]>();
+    return { port: { generate, discard }, generate, discard };
+  }
+
+  /** Recorder double that reports `initial` until it is started or stopped. */
+  function recorderIn(initial: RecorderStatus): RecorderLike {
+    let status = initial;
+    return {
+      getState: () => ({ status, elapsedMs: 0 }),
+      subscribe() {
+        return () => undefined;
+      },
+      start: async () => {
+        status = "recording";
+        return true;
+      },
+      pause: async () => undefined,
+      resume: async () => undefined,
+      stop: async () => {
+        status = "stopped";
+      },
+      deleteSession: async () => undefined,
+    };
+  }
+
+  /**
+   * Dependencies for a session that is already recording, built without the
+   * mock study-pack port so every test supplies its own.
+   */
+  function recordingDeps(overrides: Partial<LiveSessionDeps>): LiveSessionDeps {
+    return {
+      ...createMockLiveDeps("zh-es"),
+      sessionId: "session-pack",
+      recorder: recorderIn("recording"),
+      transcript: manualTranscript().feed,
+      studyPack: undefined,
+      ...overrides,
+    };
+  }
+
+  /** Mounts the hook for `deps` and stops the session. */
+  async function stopSession(
+    deps: LiveSessionDeps,
+  ): Promise<{ readonly current: LiveSessionController }> {
+    const { result } = await renderHook(() => useLiveSession(deps));
+    await act(async () => {
+      await result.current.actions.stop();
+    });
+    return result;
+  }
+
+  it("writes a finalized segment through the segment store", async () => {
+    const upsertSegment = jest.fn<SegmentStoreLike["upsertSegment"]>(
+      async (segment) => segment,
+    );
+    const { feed, emit } = manualTranscript();
+    const deps = recordingDeps({
+      transcript: feed,
+      segmentStore: { upsertSegment },
+    });
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      emit({
+        startMs: 0,
+        endMs: 1_000,
+        text: "第一句",
+        confidence: 0.9,
+        isFinal: false,
+      });
+      emit({
+        startMs: 0,
+        endMs: 1_000,
+        text: "第一句",
+        confidence: 0.9,
+        isFinal: true,
+      });
+    });
+
+    // Only the finalized row is persisted, under the hook's session id.
+    expect(result.current.sessionId).toBe("session-pack");
+    expect(upsertSegment).toHaveBeenCalledTimes(1);
+    expect(upsertSegment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: "session-pack",
+        zh: "第一句",
+        isFinal: true,
+      }),
+    );
+  });
+
+  it("keeps delivering transcript rows when a segment write is rejected", async () => {
+    const upsertSegment = jest.fn<SegmentStoreLike["upsertSegment"]>(
+      async () => {
+        throw new Error("disk full");
+      },
+    );
+    const { feed, emit } = manualTranscript();
+    const deps = recordingDeps({
+      transcript: feed,
+      segmentStore: { upsertSegment },
+    });
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      emit({
+        startMs: 0,
+        endMs: 1_000,
+        text: "第一句",
+        confidence: 0.9,
+        isFinal: true,
+      });
+      emit({
+        startMs: 1_000,
+        endMs: 2_000,
+        text: "第二句",
+        confidence: 0.9,
+        isFinal: true,
+      });
+    });
+
+    expect(upsertSegment).toHaveBeenCalledTimes(2);
+    expect(result.current.rows.map((row) => row.zh)).toEqual([
+      "第一句",
+      "第二句",
+    ]);
+  });
+
+  it("generates the pack once after a stop from the recording state", async () => {
+    const { port, generate } = studyPackDouble();
+    const run = deferred<StudyPackGenerateResult>();
+    generate.mockReturnValue(run.promise);
+    const result = await stopSession(recordingDeps({ studyPack: port }));
+
+    // Stop already returned while the pack is still being generated.
+    await waitFor(() => {
+      expect(result.current.packStatus).toBe("generating");
+      expect(generate).toHaveBeenCalledTimes(1);
+    });
+    expect(generate).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "session-pack" }),
+    );
+    expect(result.current.packGenerator).toBeUndefined();
+
+    await act(async () => {
+      run.resolve({ pack: PACK_STUB, generator: "local_extractive" });
+    });
+
+    expect(result.current.packStatus).toBe("ready");
+    expect(result.current.packGenerator).toBe("local_extractive");
+    expect(result.current.packError).toBeUndefined();
+  });
+
+  it("does not generate a pack when the recorder was not running", async () => {
+    const { port, generate } = studyPackDouble();
+    const result = await stopSession(
+      recordingDeps({ studyPack: port, recorder: recorderIn("stopped") }),
+    );
+
+    expect(result.current.packStatus).toBe("idle");
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("reports an unavailable pack when the dependency set has no study-pack port", async () => {
+    const result = await stopSession(recordingDeps({}));
+
+    // Without a port there is no `generate` that could be called.
+    expect(result.current.packStatus).toBe("unavailable");
+
+    await act(async () => {
+      await result.current.actions.generatePack();
+    });
+    expect(result.current.packStatus).toBe("unavailable");
+  });
+
+  it("explains a failed pack when the session has no transcript", async () => {
+    const { port, generate } = studyPackDouble();
+    generate.mockRejectedValue(
+      new StudyPackPipelineError(
+        "no_segments",
+        "Session has no transcript segments",
+      ),
+    );
+    const result = await stopSession(recordingDeps({ studyPack: port }));
+
+    await waitFor(() => {
+      expect(result.current.packStatus).toBe("failed");
+    });
+    expect(result.current.packError).toBe(NO_TRANSCRIPT_MESSAGE);
+    expect(result.current.packGenerator).toBeUndefined();
+  });
+
+  it("labels every other pack failure", async () => {
+    const { port, generate } = studyPackDouble();
+    generate.mockRejectedValue(
+      new StudyPackPipelineError(
+        "provider_http_error",
+        "The provider returned HTTP 500",
+      ),
+    );
+    const result = await stopSession(recordingDeps({ studyPack: port }));
+
+    await waitFor(() => {
+      expect(result.current.packStatus).toBe("failed");
+    });
+    expect(result.current.packError).toMatch(/^Study pack failed: /);
+  });
+
+  it("retries generation through actions.generatePack", async () => {
+    const { port, generate } = studyPackDouble();
+    const first = deferred<StudyPackGenerateResult>();
+    const second = deferred<StudyPackGenerateResult>();
+    generate
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const result = await stopSession(recordingDeps({ studyPack: port }));
+    await waitFor(() => {
+      expect(generate).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      first.reject(
+        new StudyPackPipelineError(
+          "no_segments",
+          "Session has no transcript segments",
+        ),
+      );
+    });
+    await waitFor(() => {
+      expect(result.current.packStatus).toBe("failed");
+    });
+
+    await act(async () => {
+      // Not awaited: the retry only settles once `second` resolves below.
+      void result.current.actions.generatePack();
+    });
+    await waitFor(() => {
+      expect(generate).toHaveBeenCalledTimes(2);
+      expect(result.current.packStatus).toBe("generating");
+    });
+    expect(result.current.packError).toBeUndefined();
+
+    await act(async () => {
+      second.resolve({ pack: PACK_STUB, generator: "cloud" });
+    });
+    expect(result.current.packStatus).toBe("ready");
+    expect(result.current.packGenerator).toBe("cloud");
+  });
+
+  it("waits for in-flight segment writes before generating the pack", async () => {
+    const { port, generate } = studyPackDouble();
+    const run = deferred<StudyPackGenerateResult>();
+    generate.mockReturnValue(run.promise);
+    const write = deferred<Segment>();
+    const upsertSegment = jest.fn<SegmentStoreLike["upsertSegment"]>(
+      () => write.promise,
+    );
+    const { feed, emit } = manualTranscript();
+    const deps = recordingDeps({
+      studyPack: port,
+      transcript: feed,
+      segmentStore: { upsertSegment },
+    });
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      emit({
+        startMs: 0,
+        endMs: 1_000,
+        text: "第一句",
+        confidence: 0.9,
+        isFinal: true,
+      });
+    });
+    await act(async () => {
+      await result.current.actions.stop();
+    });
+
+    // The write is still pending, so the job must not have started.
+    expect(result.current.packStatus).toBe("generating");
+    expect(generate).not.toHaveBeenCalled();
+
+    const segment: Segment = {
+      id: "seg-0-1000",
+      sessionId: "session-pack",
+      index: 0,
+      startMs: 0,
+      endMs: 1_000,
+      zh: "第一句",
+      confidence: 0.9,
+      source: "on_device",
+      isFinal: true,
+    };
+    await act(async () => {
+      write.resolve(segment);
+    });
+    await waitFor(() => {
+      expect(generate).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      run.resolve({ pack: PACK_STUB, generator: "local_extractive" });
+    });
+    expect(result.current.packStatus).toBe("ready");
+  });
+
+  it("starts a new session from an idle pack and ignores the previous run's late result", async () => {
+    const { port, generate } = studyPackDouble();
+    const run = deferred<StudyPackGenerateResult>();
+    generate.mockReturnValue(run.promise);
+    const result = await stopSession(recordingDeps({ studyPack: port }));
+    await waitFor(() => {
+      expect(generate).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      await result.current.actions.start();
+    });
+    expect(result.current.packStatus).toBe("idle");
+
+    await act(async () => {
+      run.resolve({ pack: PACK_STUB, generator: "local_extractive" });
+    });
+    expect(result.current.packStatus).toBe("idle");
+    expect(result.current.packGenerator).toBeUndefined();
+  });
+
+  it("discards the session's pack when the session is deleted", async () => {
+    const { port, discard } = studyPackDouble();
+    const deps = recordingDeps({ studyPack: port });
+    const { result } = await renderHook(() => useLiveSession(deps));
+
+    await act(async () => {
+      await result.current.actions.deleteSession();
+    });
+
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect(discard).toHaveBeenCalledWith("session-pack");
+  });
+
+  it("tells the port that the late pack run of a deleted session is no longer current", async () => {
+    const { port, generate, discard } = studyPackDouble();
+    const run = deferred<StudyPackGenerateResult>();
+    let isCurrent: (() => boolean) | undefined;
+    generate.mockImplementation((input) => {
+      isCurrent = input.isCurrent;
+      return run.promise;
+    });
+    const result = await stopSession(recordingDeps({ studyPack: port }));
+    await waitFor(() => {
+      expect(generate).toHaveBeenCalledTimes(1);
+    });
+    expect(result.current.packStatus).toBe("generating");
+    // While the session exists, the run may register its pack.
+    expect(isCurrent).toBeDefined();
+    expect(isCurrent?.()).toBe(true);
+
+    await act(async () => {
+      await result.current.actions.deleteSession();
+    });
+
+    expect(result.current.packStatus).toBe("idle");
+    expect(result.current.packGenerator).toBeUndefined();
+    // The deletion discards the session's pack right away, and nothing else
+    // does.
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect(discard).toHaveBeenCalledWith("session-pack");
+
+    // The port is told that the run it is still finishing no longer belongs
+    // to the screen, so it must not register the pack.
+    expect(isCurrent?.()).toBe(false);
+
+    await act(async () => {
+      run.resolve({ pack: PACK_STUB, generator: "local_extractive" });
+    });
+
+    // The deleted session's pack state stays reset, and the hook leaves the
+    // registry alone: the port skipped the registration, so there is no
+    // late pack left to discard.
+    expect(result.current.packStatus).toBe("idle");
+    expect(result.current.packGenerator).toBeUndefined();
+    expect(discard).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the pack of a recording made after the session was deleted", async () => {
+    const { port, generate, discard } = studyPackDouble();
+    const run = deferred<StudyPackGenerateResult>();
+    let isCurrent: (() => boolean) | undefined;
+    generate.mockImplementation((input) => {
+      isCurrent = input.isCurrent;
+      return run.promise;
+    });
+    const { result } = await renderHook(() =>
+      useLiveSession(recordingDeps({ studyPack: port })),
+    );
+
+    // Deleted while no generation is running.
+    await act(async () => {
+      await result.current.actions.deleteSession();
+    });
+
+    // A new recording under the same session id generates its own pack.
+    await act(async () => {
+      await result.current.actions.start();
+    });
+    await act(async () => {
+      await result.current.actions.stop();
+    });
+    await waitFor(() => {
+      expect(generate).toHaveBeenCalledTimes(1);
+    });
+
+    // The earlier deletion does not carry over: the new recording's run is
+    // current, so the port registers its pack.
+    expect(isCurrent).toBeDefined();
+    expect(isCurrent?.()).toBe(true);
+
+    await act(async () => {
+      run.resolve({ pack: PACK_STUB, generator: "local_extractive" });
+    });
+
+    expect(result.current.packStatus).toBe("ready");
+    // Only the deletion's own discard: the new pack stays registered.
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect(discard).toHaveBeenLastCalledWith("session-pack");
+  });
+
+  it("returns an idle pack snapshot while the dependencies are still loading", async () => {
+    const { result } = await renderHook(() => useLiveSession(null));
+
+    expect(result.current.sessionId).toBe("");
+    expect(result.current.packStatus).toBe("idle");
   });
 });

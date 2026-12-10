@@ -2,8 +2,8 @@
 
 This is the shipped user flow. The node count is 15, within the 15-node limit.
 The flow covers the placeholder shell, the RecordIt entry, the loading screen,
-the two independent pipeline choices (ASR and translation), and the current
-study-pack gap.
+the two independent pipeline choices (ASR and translation), and the study pack
+generated when the session stops.
 
 ```mermaid
 %% Node count: 15 nodes (within the 15-node limit).
@@ -24,7 +24,7 @@ flowchart TD
   Q -->|API| S[Live<br/>API lane / pack]
   R --> K[Pause / resume / stop]
   S --> K
-  K --> L[Saved / study pack<br/>demo replay only · live pack pending]
+  K --> L[Saved / study pack<br/>generated on stop · DEMO badge on replay packs]
   D -->|Saved| L
 ```
 
@@ -37,9 +37,15 @@ groups — **Voice → Transcription** and **Translation + Study Pack** — and 
 combination is allowed. Local ASR transcribes in the browser; API ASR posts
 segments to the proxy (experimental, OpenAI tested). Local translation uses
 ML Kit on native (native only, so the web must use API); API translation calls
-the provider through the companion proxy. After a real recording the live
-session stops cleanly, but a study pack is **not generated yet**: "Saved" and
-"View study pack" only show a pack produced by demo replay.
+the provider through the companion proxy. When a real recording stops, the app
+generates a study pack for that session: the live screen shows "Generating
+study pack…" and then enables **View study pack**. The local extractive
+provider runs unless **Translation + Study Pack** is **API** and the learner
+ticked **cloud summary** in the consent gate, which routes the pack through
+the proxy, with a local retry when the cloud run fails. If generation fails,
+the screen shows the reason and **Retry study pack**; a recording with no
+transcript says so instead of showing a pack. A pack from demo replay carries
+a DEMO badge; a pack from a real recording carries none.
 
 ## Screen map
 
@@ -75,13 +81,14 @@ Pushed screens:
   tested). **Translation + Study Pack** picks Local (native ML Kit + local
   extractive pack; web must use API) or API (provider pills, key, base URL, chat
   and transcription models, admin token and the remember switch).
-- **Saved** (`/recordit/saved`) — the latest demo-replay pack with its session
-  id, date and provenance, or an empty state that returns to pair selection.
+- **Saved** (`/recordit/saved`) — the latest pack with its session id, date
+  and provenance, from a real recording or from demo replay (with a DEMO
+  badge), or an empty state that returns to pair selection.
 - **Consent + Live** — consent gate followed by recorder controls, the
   transcript, one translated lane, pause/resume, stop, and degraded banners.
 - **Study pack** (`/study`) — summary, glossary, dates, flashcards, quiz,
-  off-topic items, citations and export, when a demo-replay pack exists. Live
-  packs are pending.
+  off-topic items, citations and export, for the pack of a real recording or
+  a demo replay; a replay pack carries a DEMO badge.
 - **Demo** (`/demo`) — fixture replay and preflight checks, reachable only from
   the RecordIt hub.
 

@@ -17,8 +17,8 @@ untested until it passes the promotion checklist.
 | `src/features/recorder/` | Recorder state machine, recorder service, crash journal and launch reconciliation, the `expo-audio` adapter built on `AudioStream` for native, and the browser adapter built on `navigator.mediaDevices.getUserMedia` + `MediaRecorder`: real int16 PCM plus a WAV file per part on native, a `blob:` object URL on web. Background recording, pause/resume part rotation, and `onRecordingFileChanged` keep `Session.audioPath` current. |
 | `src/features/asr/` | Runtime ASR adapters and selection: Apple on-device for iOS 26, `expo-speech-recognition` for iOS 18-25 with 45-55 s restarts, sherpa-onnx for Android, the in-browser `webWhisper` adapter (Transformers.js: AudioWorklet PCM → 16 kHz `AudioContext` with a decimation fallback → serial q8 inference over 5 s segments, RMS silence gate, `collapseRepeats`, `no_repeat_ngram_size: 3`, Simplified-Chinese `initial_prompt`, ORT `proxy: true` with `numThreads` 1 unless cross-origin isolated, and an async WebGPU adapter probe that retries on a fresh-module WASM import), the browser `SpeechRecognition` / `webkitSpeechRecognition` adapter, the web server-ASR adapter that posts 5 s segments to `/v1/transcribe`, a mock adapter, the pure selector, and finalization plus text stitching. |
 | `src/features/translation/` | ML Kit on-device engine, cloud engine through the proxy, mock engine, the pure engine-selection policy, and the coordinator that persists lane-tagged translations. |
-| `src/features/study-pack/` | Transcript chunker, reducer, local extractive provider, cloud provider, and the resumable idempotent job runner. |
-| `src/features/session-ui/` | Live-session view model and components: consent gate, recording indicator, dual lane, language toggle, and degraded banner. |
+| `src/features/study-pack/` | Transcript chunker, reducer, local extractive provider, cloud provider, the shared in-memory chunk store, and the resumable idempotent job runner. |
+| `src/features/session-ui/` | Live-session view model and components: consent gate, recording indicator, dual lane, language toggle, and degraded banner. Its hook persists finalized segments and generates the study pack on stop through a port (`study-pack-port.ts`). |
 | `src/features/study-pack-ui/` | Study-pack screen and cards, citation links, job state, pack registry, and the JSON export port. |
 | `src/features/demo/` | Fixture lecture, preflight checks, failure-state previews, and the deterministic replay pipeline. |
 | `src/features/recordit/` | RecordIt classroom sections: language pair options (Chinese → Spanish, Chinese → English, English → Chinese) with audience grouping, lookup and narrowing helpers, plus the persisted settings store that records the independent ASR (`asrMode`) and translation (`translationMode`) pipeline modes. |
@@ -51,7 +51,7 @@ above the bar and keep their own back controls.
 | `/recordit/settings` | Two pipeline groups: Voice → Transcription and Translation + Study Pack | RecordIt > Settings |
 | `/recordit/saved` | Latest study pack or empty state | RecordIt > Saved |
 | `/live` | Consent gate and live session | Schedule > Record a lecture, or Start recording |
-| `/study` | Study pack | Saved > Open study pack |
+| `/study` | Study pack | Saved > Open study pack, or View study pack on the live screen after stop |
 | `/demo` | Demo replay and diagnostics | RecordIt > Demo & diagnostics |
 
 Only RecordIt is interactive in the Tools catalog; every other app row is
@@ -68,7 +68,7 @@ RecordIt > Settings stores two independent choices in
   been tested).
 - `translationMode`: `local` (default) requests on-device ML Kit plus the local
   extractive pack; `api` routes translation and study packs through the proxy's
-  provider chat endpoint.
+  provider chat endpoint, the pack only with the `summary_cloud` scope granted.
 
 `processingMode` stays for older readers: it is `cloud` only when **both** modes
 are `api`, otherwise `on_device`. Any combination (local+API, API+local,
@@ -103,7 +103,12 @@ user to switch the translation group to API.
    finalized segment, and the coordinator persists a lane-tagged translation.
 6. On stop, the study-pack job chunks the transcript, calls the cloud provider
    or the local extractive provider, reduces the chunks, validates the result,
-   and saves the pack.
+   and saves the pack. The cloud provider is chosen only when
+   `translationMode` is `api` and the learner granted the `summary_cloud`
+   scope (the **cloud summary** checkbox in the consent gate), and only when
+   the proxy has a provider key (in stub mode the on-device pack is used
+   instead); every other case runs the local extractive provider, which also
+   takes over when a cloud run fails with a provider or payload error.
 7. The validated `LecturePack JSON v1` is rendered with citations and exported
    as a JSON file through the share sheet.
 
@@ -224,6 +229,9 @@ and iOS toolchains; this repository does not run them from its scripts.
 | Proxy unreachable | Server not running or wrong `EXPO_PUBLIC_API_BASE_URL` | Start `npm run server`, confirm `GET /health`, check the base URL, or continue with the local fallback. |
 | Crash recovery | App killed during a session or pack job | On launch, the recorder journal reconciles the open session; a retried pack job reuses persisted chunks and never re-calls the provider for completed chunks. |
 | Schema-invalid pack | Provider returned malformed JSON or the reducer produced an invalid document | The job retries the chunk, then falls back to the local extractive provider. If the fallback is also invalid, surface a typed error and no pack is saved. |
+| "View study pack" stays on "Generating study pack…" | The cloud provider is slow or unreachable | Wait for the run to finish, or press **Retry study pack** after the error, which falls back to the local provider. |
+| "No transcript was captured, so there is nothing to turn into a study pack." | The session produced no finalized text (silence gate, engine not loaded, microphone problem) | Record again and check the transcript rows. |
+| `Unexpected token '<', "<!doctype"... is not valid JSON` when saving Settings or during a cloud call on the development server | The web app is calling the web server's own origin instead of the proxy (stale bundle started before this behavior existed, or `EXPO_PUBLIC_API_BASE_URL` pointing at the web server) | Restart with `npm run dev:restart`, hard-reload, and confirm `GET http://localhost:8787/health` answers JSON. |
 
 ## Hardware gate checklist
 

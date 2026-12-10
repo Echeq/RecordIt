@@ -22,6 +22,8 @@ export { LocalExtractiveProvider } from "./local-provider";
 export { CloudStudyPackProvider } from "./cloud-provider";
 export type { CloudStudyPackOptions } from "./cloud-provider";
 
+export { MemoryChunkStore } from "./memory-chunk-store";
+
 export {
   computeIdempotencyKey,
   computePayloadHash,

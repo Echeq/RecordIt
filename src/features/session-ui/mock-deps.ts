@@ -13,6 +13,7 @@ import { createRecorderService } from "@/features/recorder/service";
 import type { PcmChunk, RecorderPort } from "@/features/recorder/types";
 import type { LanguagePair } from "@/features/recordit/pairs";
 import { pairSource, pairTarget } from "@/features/recordit/pairs";
+import { MemoryChunkStore } from "@/features/study-pack";
 import { createLanguageState } from "@/features/translation";
 import type {
   TargetLang,
@@ -20,6 +21,7 @@ import type {
   TranslationStatus,
 } from "@/features/translation";
 
+import { createStudyPackPort } from "./study-pack-port";
 import type { LiveSessionDeps, TranscriptFeed } from "./ports";
 
 function sourceCode(pair: LanguagePair): "zh" | "en" {
@@ -246,7 +248,7 @@ export function createMockLiveDeps(
     now,
     recordingsDir: "file:///mock-recordings",
     platform: "ios",
-    targetLanguage: "en",
+    targetLanguage: target,
     asrEngine: "mock",
   });
 
@@ -326,5 +328,13 @@ export function createMockLiveDeps(
     sessionId,
     asrLabel: `${source.toUpperCase()} → ${target.toUpperCase()} on-device ASR`,
     online: () => true,
+    segmentStore: repos.segments,
+    studyPack: createStudyPackPort({
+      repos,
+      translationMode: () => "on_device_only",
+      baseUrl: "",
+      chunkStore: new MemoryChunkStore(),
+      sourceLanguage: source,
+    }),
   };
 }

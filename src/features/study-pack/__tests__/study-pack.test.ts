@@ -385,3 +385,66 @@ describe("pipeline errors", () => {
     ).rejects.toBeInstanceOf(StudyPackPipelineError);
   });
 });
+
+/** Records every context the runner passes to `mapChunk`. */
+class ContextRecordingProvider implements StudyPackProvider {
+  readonly name = "context-recording";
+  readonly generator = "local_extractive" as const;
+  readonly contexts: ProviderContext[] = [];
+
+  private readonly local = new LocalExtractiveProvider({ now: () => STARTED_AT });
+
+  async mapChunk(
+    chunk: TranscriptChunk,
+    ctx: ProviderContext,
+  ): Promise<LecturePackV1> {
+    this.contexts.push(ctx);
+    return this.local.mapChunk(chunk, ctx);
+  }
+
+  async reduce(
+    packs: readonly LecturePackV1[],
+    ctx: ReduceContext,
+  ): Promise<LecturePackV1> {
+    return reducePacks(packs, ctx);
+  }
+}
+
+describe("source language", () => {
+  it("resolves language and sourceLanguage from the option or zh", async () => {
+    const english = await seed(THREE_TEXTS);
+    const englishProvider = new ContextRecordingProvider();
+    await runStudyPackJob({
+      sessionId: english.session.id,
+      consent: false,
+      repos: english.repos,
+      provider: englishProvider,
+      chunkStore: english.chunkStore,
+      sourceLanguage: "en",
+      clock: () => STARTED_AT,
+    });
+
+    expect(englishProvider.contexts.length).toBeGreaterThan(0);
+    for (const ctx of englishProvider.contexts) {
+      expect(ctx.language).toBe("en");
+      expect(ctx.sourceLanguage).toBe("en");
+    }
+
+    const chinese = await seed(THREE_TEXTS);
+    const chineseProvider = new ContextRecordingProvider();
+    await runStudyPackJob({
+      sessionId: chinese.session.id,
+      consent: false,
+      repos: chinese.repos,
+      provider: chineseProvider,
+      chunkStore: chinese.chunkStore,
+      clock: () => STARTED_AT,
+    });
+
+    expect(chineseProvider.contexts.length).toBeGreaterThan(0);
+    for (const ctx of chineseProvider.contexts) {
+      expect(ctx.language).toBe("zh");
+      expect(ctx.sourceLanguage).toBe("zh");
+    }
+  });
+});

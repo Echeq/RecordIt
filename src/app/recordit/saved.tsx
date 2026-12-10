@@ -5,9 +5,10 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
   formatGeneratedAt,
-  getStudyPack,
+  getStudyPackEntry,
 } from "@/features/study-pack-ui";
 import {
+  Badge,
   Card,
   EmptyState,
   LargeTitle,
@@ -34,7 +35,9 @@ function MetaRow({ label, value }: { readonly label: string; readonly value: str
 
 /** Saved sessions: the latest completed study pack, or an honest empty state. */
 export default function SavedScreen() {
-  const pack = getStudyPack();
+  const entry = getStudyPackEntry();
+  const pack = entry === null ? null : entry.pack;
+  const isDemo = entry?.origin === "demo";
 
   const onBack = useCallback((): void => {
     if (router.canGoBack()) {
@@ -89,6 +92,9 @@ export default function SavedScreen() {
               <Text style={styles.cardTitle}>
                 {pack.session.title ?? "Untitled session"}
               </Text>
+              {isDemo ? (
+                <Badge label="DEMO" testID="saved-demo-badge" tone="mock" />
+              ) : null}
               <Pill
                 label={
                   pack.provenance.generator === "cloud"

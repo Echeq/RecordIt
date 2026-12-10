@@ -5,6 +5,7 @@
  * needs and never own recorder, ASR or translation business rules.
  */
 
+import type { LecturePackGenerator } from "@/domain/lecturepack";
 import type { RecorderStatus } from "@/features/recorder";
 import type {
   TargetLang,
@@ -14,6 +15,18 @@ import type {
 
 /** Visibility state of one transcript row. */
 export type TranscriptRowStatus = "interim" | "final" | "error";
+
+/**
+ * State of the post-class study pack for the current session.
+ *
+ * "unavailable" means the current dependency set cannot generate packs.
+ */
+export type StudyPackStatus =
+  | "idle"
+  | "generating"
+  | "ready"
+  | "failed"
+  | "unavailable";
 
 /** One row in the dual transcript lane. */
 export interface TranscriptRow {
@@ -73,6 +86,17 @@ export interface LiveSessionViewModel {
    * Cleared as soon as a later translation succeeds.
    */
   readonly translationError?: string;
+  /** Session the hook is bound to; empty while the dependencies still load. */
+  readonly sessionId: string;
+  /** State of the study pack for the current session. */
+  readonly packStatus: StudyPackStatus;
+  /**
+   * Message from the last failed pack generation, already formatted for
+   * display.
+   */
+  readonly packError?: string;
+  /** Generator that produced the current pack; set once the status is "ready". */
+  readonly packGenerator?: LecturePackGenerator;
 }
 
 /** Actions forwarded by the live-session screen to the hook. */
@@ -82,6 +106,8 @@ export interface LiveSessionActions {
   pause(): Promise<void>;
   resume(): Promise<void>;
   stop(): Promise<void>;
+  /** Runs or retries study-pack generation for the current session. */
+  generatePack(): Promise<void>;
   toggleLang(): void;
   setMode(mode: TranslationMode): void;
   deleteSession(): Promise<void>;

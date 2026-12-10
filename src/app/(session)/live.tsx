@@ -80,6 +80,7 @@ export default function LiveSessionScreen() {
   const busy = session.status === "stopping";
   const active =
     session.status === "recording" || session.status === "paused";
+  const stopped = session.status === "stopped";
   // A successful translation proves consent and the model are fine: the
   // global error card and the "cloud translation off" hint only make sense
   // while no row has a translation at all. Rows keep their own error text.
@@ -324,17 +325,36 @@ export default function LiveSessionScreen() {
           </View>
 
           <View style={styles.footer}>
-            {session.status === "stopped" ? (
+            {stopped && session.packStatus === "generating" ? (
+              <PrimaryButton
+                label="Generating study pack…"
+                accessibilityLabel="Generating the study pack"
+                onPress={() => undefined}
+                loading
+                fullWidth
+                testID="pack-generating"
+              />
+            ) : stopped && session.packStatus === "ready" ? (
               <PrimaryButton
                 label="View study pack"
                 accessibilityLabel="View the study pack"
-                onPress={() => router.push("/study")}
+                onPress={() =>
+                  router.push({
+                    pathname: "/study",
+                    params: { sessionId: session.sessionId },
+                  })
+                }
                 fullWidth
+                testID="view-study-pack"
               />
             ) : (
               <PrimaryButton
                 label="View study pack"
-                accessibilityLabel="View the study pack. Available after you stop the recording."
+                accessibilityLabel={
+                  stopped
+                    ? "View the study pack. The study pack is not available yet."
+                    : "View the study pack. Available after you stop the recording."
+                }
                 onPress={() => undefined}
                 disabled
                 fullWidth
@@ -342,6 +362,28 @@ export default function LiveSessionScreen() {
                 textStyle={styles.studyLabelDisabled}
               />
             )}
+
+            {stopped && session.packStatus === "failed" ? (
+              <>
+                <Text style={styles.packError} testID="pack-error">
+                  {session.packError}
+                </Text>
+                <PrimaryButton
+                  label="Retry study pack"
+                  onPress={() => void session.actions.generatePack()}
+                  size="sm"
+                  testID="pack-retry"
+                />
+              </>
+            ) : null}
+
+            {stopped && session.packStatus === "unavailable" ? (
+              <Text style={styles.packNote} testID="pack-unavailable">
+                {
+                  "Study pack generation is not available in this build. Use Demo replay to see a pack."
+                }
+              </Text>
+            ) : null}
 
             <Pressable
               accessibilityRole="button"
@@ -528,6 +570,14 @@ const styles = StyleSheet.create({
     opacity: 1,
   },
   studyLabelDisabled: {
+    color: colors.textSecondary,
+  },
+  packError: {
+    ...typography.caption,
+    color: colors.danger,
+  },
+  packNote: {
+    ...typography.caption,
     color: colors.textSecondary,
   },
   delete: {
