@@ -14,6 +14,7 @@ import type {
   RecorderPort,
 } from "@/features/recorder";
 import {
+  apiBaseUrl,
   fetchSettingsStatus,
   loadLocalModelChoice,
   syncAiSettingsToProxy,
@@ -429,10 +430,11 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     };
   }
 
-  // Web uses the same-origin companion proxy for both ASR and translation. On
-  // native the proxy lives on localhost or an explicit API base URL.
+  // Web reaches the companion proxy on the same origin in the container and on
+  // the development proxy origin on the development server. On native the
+  // proxy lives on localhost or an explicit API base URL.
   const baseUrl = isWeb
-    ? ""
+    ? apiBaseUrl()
     : (process.env.EXPO_PUBLIC_API_BASE_URL ?? "http://localhost:8787");
 
   // The two pipeline choices are independent. On web, local ASR uses the

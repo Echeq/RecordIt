@@ -188,7 +188,7 @@ and iOS toolchains; this repository does not run them from its scripts.
 
 | Variable | Default | Scope | Purpose |
 | --- | --- | --- | --- |
-| `EXPO_PUBLIC_API_BASE_URL` | `http://localhost:8787` | App | Base URL of the companion proxy. Embedded in the client bundle, so it must never hold a secret. |
+| `EXPO_PUBLIC_API_BASE_URL` | `http://localhost:8787` in development; empty (same origin) in the exported build | App | Base URL of the companion proxy. Embedded in the client bundle, so it must never hold a secret. |
 | `EXPO_PUBLIC_MOCK_MODE` | `false` | App | Replay recorded fixtures instead of calling the API when `true`. |
 | `EXPO_PUBLIC_WEB_ASR` | empty | App | Pin the web ASR backend: `whisper` (in-browser Transformers.js), `server` (proxy `/v1/transcribe`) or `browser` (Web Speech). An unknown value falls back to `asrMode`. |
 | `EXPO_PUBLIC_WEB_WHISPER_MODEL` | `Xenova/whisper-base` | App | Whisper model id for the in-browser `webWhisper` adapter. |

@@ -638,13 +638,28 @@ export function saveLocalModelChoice(choice: LocalModelChoice): LocalModelChoice
 }
 
 /**
- * Proxy origin for browser requests.
+ * Origin of the development companion proxy, the one started by
+ * `npm run server` and by `npm run dev:up`.
+ */
+export const DEFAULT_DEV_PROXY_BASE_URL = "http://localhost:8787";
+
+/**
+ * Proxy origin for browser requests. A trailing slash is removed before paths
+ * are added. Three cases:
  *
- * Empty means same-origin, which is how the container serves the web build
- * and the proxy together. A trailing slash is removed before paths are added.
+ * 1. `EXPO_PUBLIC_API_BASE_URL` is defined: its value is used, and an empty
+ *    string means same origin. This is how the container serves the web build
+ *    and the proxy together.
+ * 2. Undefined in development: `DEFAULT_DEV_PROXY_BASE_URL`, because the
+ *    development server serves the app on `http://localhost:8081` while the
+ *    proxy listens on `http://localhost:8787`.
+ * 3. Undefined in any other environment: empty, which means same origin.
  */
 export function apiBaseUrl(): string {
-  const raw = process.env.EXPO_PUBLIC_API_BASE_URL ?? "";
+  const configured = process.env.EXPO_PUBLIC_API_BASE_URL;
+  const isDevelopment = process.env.NODE_ENV === "development";
+  const raw =
+    configured ?? (isDevelopment ? DEFAULT_DEV_PROXY_BASE_URL : "");
   return raw.trim().replace(/\/+$/, "");
 }
 

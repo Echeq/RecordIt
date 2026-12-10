@@ -11,6 +11,7 @@ import {
   type LecturePackV1,
 } from "../../domain/lecturepack";
 import type { Segment, Session } from "../../domain/types";
+import { apiBaseUrl } from "../recordit/ai-settings";
 import type {
   ProviderContext,
   ReduceContext,
@@ -22,7 +23,10 @@ import { reducePacks } from "./reduce";
 
 /** Options for the proxy-backed provider. */
 export interface CloudStudyPackOptions {
-  /** Origin of the companion server, for example `http://localhost:8787`. */
+  /**
+   * Origin of the companion server, for example `http://localhost:8787`. An
+   * empty or missing value falls back to `apiBaseUrl()`.
+   */
   readonly baseUrl?: string;
   /** Injected for tests; defaults to the global `fetch`. */
   readonly fetchImpl?: typeof fetch;
@@ -63,8 +67,7 @@ function resolveBaseUrl(explicit: string | undefined): string {
   if (explicit !== undefined && explicit.trim().length > 0) {
     return trimBase(explicit.trim());
   }
-  const env = process.env.EXPO_PUBLIC_API_BASE_URL;
-  return env === undefined ? "" : trimBase(env);
+  return apiBaseUrl();
 }
 
 function buildSession(session: Session, ctx: ProviderContext): ProxySession {

@@ -99,7 +99,9 @@ cp .env.example .env
 npm install
 ```
 
-Edit `.env` so the app points at the proxy, and optionally replay fixtures:
+Edit `.env` to replay fixtures or to use another proxy origin. In development
+the app already calls `http://localhost:8787` when `EXPO_PUBLIC_API_BASE_URL`
+is not set:
 
 ```dotenv
 EXPO_PUBLIC_API_BASE_URL=http://localhost:8787

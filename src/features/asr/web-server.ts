@@ -13,6 +13,7 @@
  * `false` because a WebM segment cannot be transcribed before it is closed.
  */
 
+import { apiBaseUrl } from "../recordit/ai-settings";
 import type {
   AsrAdapter,
   AsrLanguage,
@@ -105,7 +106,10 @@ type FetchLike = (
 
 /** Options accepted by `createWebServerAsrAdapter`. */
 export interface WebServerAsrOptions {
-  /** Origin of the companion proxy. Empty means same-origin. */
+  /**
+   * Origin of the companion proxy. Empty means same-origin. When omitted,
+   * `apiBaseUrl()` decides.
+   */
   readonly baseUrl?: string;
   /** Length of one recorded segment. Defaults to 5000 ms. */
   readonly segmentMs?: number;
@@ -184,8 +188,11 @@ function trimBase(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, "");
 }
 
-/** The endpoint used for every segment. */
-export function transcribeEndpoint(baseUrl = ""): string {
+/**
+ * The endpoint used for every segment. Without an argument it uses
+ * `apiBaseUrl()`.
+ */
+export function transcribeEndpoint(baseUrl = apiBaseUrl()): string {
   return `${trimBase(baseUrl)}/v1/transcribe`;
 }
 
@@ -228,7 +235,10 @@ async function readErrorMessage(
 
 /** Options for a single segment upload. */
 export interface PostSegmentOptions {
-  /** Origin of the companion proxy. Empty means same-origin. */
+  /**
+   * Origin of the companion proxy. Empty means same-origin. When omitted,
+   * `apiBaseUrl()` decides.
+   */
   readonly baseUrl?: string;
   /** Recorded audio. */
   readonly blob: unknown;
@@ -303,7 +313,7 @@ function segmentDurationMs(value: number | undefined): number {
 export function createWebServerAsrAdapter(
   options: WebServerAsrOptions = {},
 ): AsrAdapter {
-  const baseUrl = options.baseUrl ?? "";
+  const baseUrl = options.baseUrl ?? apiBaseUrl();
   const segmentMs = segmentDurationMs(options.segmentMs);
 
   let active = false;

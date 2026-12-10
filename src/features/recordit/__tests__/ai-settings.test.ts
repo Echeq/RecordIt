@@ -64,6 +64,7 @@ interface FetchCallInit {
 
 const originalFetch = globalThis.fetch;
 const originalEnv = process.env.EXPO_PUBLIC_API_BASE_URL;
+const originalNodeEnv = process.env.NODE_ENV;
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 const originalSessionStorage = Object.getOwnPropertyDescriptor(
   globalThis,
@@ -82,6 +83,11 @@ afterEach(() => {
     delete process.env.EXPO_PUBLIC_API_BASE_URL;
   } else {
     process.env.EXPO_PUBLIC_API_BASE_URL = originalEnv;
+  }
+  if (originalNodeEnv === undefined) {
+    Reflect.deleteProperty(process.env, "NODE_ENV");
+  } else {
+    process.env.NODE_ENV = originalNodeEnv;
   }
   if (originalStorage !== undefined) {
     Object.defineProperty(globalThis, "localStorage", originalStorage);
@@ -357,6 +363,41 @@ describe("recordit AI settings", () => {
       expect(result.status.source).toBe("runtime");
       expect(result.status.provider).toBe("generic");
     }
+  });
+
+  describe("apiBaseUrl", () => {
+    it("defaults to the development proxy in development", () => {
+      delete process.env.EXPO_PUBLIC_API_BASE_URL;
+      process.env.NODE_ENV = "development";
+      const ai = freshAi();
+
+      expect(ai.DEFAULT_DEV_PROXY_BASE_URL).toBe("http://localhost:8787");
+      expect(ai.apiBaseUrl()).toBe("http://localhost:8787");
+    });
+
+    it("stays same-origin outside development", () => {
+      delete process.env.EXPO_PUBLIC_API_BASE_URL;
+      process.env.NODE_ENV = "production";
+      const ai = freshAi();
+
+      expect(ai.apiBaseUrl()).toBe("");
+    });
+
+    it("keeps an empty value on same origin, even in development", () => {
+      process.env.EXPO_PUBLIC_API_BASE_URL = "";
+      process.env.NODE_ENV = "development";
+      const ai = freshAi();
+
+      expect(ai.apiBaseUrl()).toBe("");
+    });
+
+    it("prefers an explicit value and removes its trailing slash", () => {
+      process.env.EXPO_PUBLIC_API_BASE_URL = "https://proxy.test/";
+      process.env.NODE_ENV = "development";
+      const ai = freshAi();
+
+      expect(ai.apiBaseUrl()).toBe("https://proxy.test");
+    });
   });
 
   it("POSTs provider generic with the normalized PPIO v1 base URL", async () => {

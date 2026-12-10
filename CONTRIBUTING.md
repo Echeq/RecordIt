@@ -14,8 +14,9 @@ npm run dev:up
 ```
 
 Open [http://localhost:8081](http://localhost:8081). `npm run dev:up` starts
-Expo and the companion proxy; the web dev server proxies to
-`EXPO_PUBLIC_API_BASE_URL=http://localhost:8787`.
+Expo on port 8081 and the companion proxy on port 8787; in development the web
+app calls the proxy at `http://localhost:8787` by default, and
+`EXPO_PUBLIC_API_BASE_URL` overrides that origin.
 
 ## Everyday commands
 
