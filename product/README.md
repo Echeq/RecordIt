@@ -48,6 +48,17 @@ No other user segments, personas, or usage numbers are claimed.
 | Cross-session memory | **Not yet shipped** | Each session is processed independently; there is no learner profile, and the only history is the list of sessions saved on the device. |
 | Accounts / cloud sync | **Not yet shipped** | No login, no server-side history. |
 
+## Screenshots
+
+Screenshots of the main screens, taken from the web build.
+
+| | |
+| --- | --- |
+| ![Tools](screenshots/01-tools.png) | ![RecordIt hub](screenshots/02-recordit-hub.png) |
+| ![Language pair](screenshots/03-record-pair.png) | ![Settings](screenshots/04-settings.png) |
+| ![Demo and diagnostics](screenshots/05-demo.png) | ![Study pack](screenshots/06-study-pack.png) |
+| ![Saved sessions](screenshots/07-saved.png) | |
+
 ## Product
 
 RecordIt is a consented, one-tap lecture recorder inside a Hustoday-style

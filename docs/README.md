@@ -19,6 +19,7 @@ three install guides.
 | [Proxy](../src/server/README.md) | The companion proxy of the web app | 10 min |
 | [Implementation notes](../src/README.md) | Notes on how the web app is implemented | 25 min |
 | [Product requirements](../product/README.md) | What the product must do | 20 min |
+| [Screenshots](../product/README.md#screenshots) | Screenshots of the main screens | 2 min |
 | [Contributing](../CONTRIBUTING.md) | How to contribute to the project | 3 min |
 | **Fix a problem** | | |
 | [Troubleshooting](install.md#troubleshooting) | Symptoms, causes and fixes | 2 min |

@@ -5,21 +5,15 @@ study pack with the important information, the class content and its glossary.
 
 ## Index
 
-- **Start:** 1. [With npm](docs/install-npm.md) ·
-  2. [With Podman or Docker](docs/install-podman.md) ·
-  3. [With an AI prompt](docs/install-ai.md)
-- **Use:** [Record a class](#record-a-class) ·
-  [Set up the AI key](docs/ai-setup.md) · [Saved sessions](#saved-sessions) ·
-  [Try it without a microphone](#try-it-without-a-microphone) ·
-  [Use it on a phone](docs/install.md#phone-testing)
-- **Learn:** [What it does](#what-it-does) · [Status](#status) ·
-  [Browsers](docs/browsers.md) · [Speech models](docs/local-models.md) ·
-  [Security notes](#security-notes)
-- **Go further:** [Project structure](#project-structure) ·
-  [All documentation](docs/README.md) ·
-  [Product requirements](product/README.md) ·
-  [Implementation notes](src/README.md) · [Contributing](CONTRIBUTING.md) ·
-  [Troubleshooting](docs/install.md#troubleshooting) · [License](#license)
+| Start | Use | Learn | Go further |
+| --- | --- | --- | --- |
+| 1. [With npm](docs/install-npm.md) | [Record a class](#record-a-class) | [What it does](#what-it-does) | [Project structure](#project-structure) |
+| 2. [With Podman or Docker](docs/install-podman.md) | [Set up the AI key](docs/ai-setup.md) | [Status](#status) | [All documentation](docs/README.md) |
+| 3. [With an AI prompt](docs/install-ai.md) | [Saved sessions](#saved-sessions) | [Browsers](docs/browsers.md) | [Product requirements](product/README.md) |
+| | [Try it without a microphone](#try-it-without-a-microphone) | [Speech models](docs/local-models.md) | [Implementation notes](src/README.md) |
+| | [Use it on a phone](docs/install.md#phone-testing) | [Security notes](#security-notes) | [Contributing](CONTRIBUTING.md) |
+| | | | [Troubleshooting](docs/install.md#troubleshooting) |
+| | | | [License](#license) |
 
 ## Start in three ways
 
@@ -136,6 +130,15 @@ university students' needs.
 
 ## Project structure
 
+| Required by the competition | Where it is |
+| --- | --- |
+| `src/` with the code | `src/app`, `src/domain`, `src/features`, `src/server`, `src/ui` |
+| `src/README.md` with the implementation notes | [src/README.md](src/README.md) |
+| `README.md` with how to deploy | this page, see [Start in three ways](#start-in-three-ways) |
+| `product/README.md` with the PRD | [product/README.md](product/README.md) |
+| `product/` user flow diagram (optional) | [product/user-flow.md](product/user-flow.md) |
+| `product/` UI images (optional) | [product/screenshots](product/README.md#screenshots) |
+
 ```text
 .
 ├── Containerfile
@@ -146,7 +149,9 @@ university students' needs.
 ├── .env.example
 ├── .opencode/skills/study-pack/     study-pack extraction skill
 ├── docs/                            guides, start with docs/README.md
-├── product/                         README.md and user-flow.md
+├── product/
+│   ├── screenshots/  screenshots of the main screens
+│   └── README.md and user-flow.md
 ├── scripts/                         helper scripts
 └── src/
     ├── app/                         screens
@@ -159,8 +164,7 @@ university students' needs.
 an untouched scaffold for a future integration; the MVP does not use it and
 has no Hustoday or Bingyan integration.
 
-The required layout is `src/` with the code and its `src/README.md`, a root
-`README.md`, and `product/` with its `README.md`.
+The other folders and files (`docs/`, `scripts/`, `.opencode/`, the configuration files) support the app and are not part of the required layout.
 
 ## License
 
