@@ -1,6 +1,7 @@
 {
   "name": "recordit",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "type": "commonjs",
   "main": "expo-router/entry",
@@ -29,6 +30,8 @@
     "server:test": "jest src/server --runInBand",
     "export:check": "expo export --platform web --output-dir dist",
     "web:vendor": "node scripts/fetch-web-whisper.mjs",
+    "web:standalone": "node scripts/web-standalone.mjs",
+    "web:standalone:serve": "node scripts/web-standalone.mjs --serve",
     "container:build": "podman build --format docker -f Containerfile -t bingyan-recordit:distroless .",
     "container:run": "podman run --rm -p 8080:8080 bingyan-recordit:distroless"
   },
