@@ -25,7 +25,7 @@ study pack with the important information, the class content and its glossary.
 
 ### 1. With npm
 
-You need Node.js 18 or newer and npm. No container tool and no API key are
+You need Node.js 22 or newer and npm. No container tool and no API key are
 needed to record.
 
 ```sh
