@@ -1,7 +1,23 @@
 # RecordIt
 
-RecordIt records a lecture, transcribes it in the browser and turns it into a
-study pack with the important information, the class content and its glossary.
+RecordIt is a class assistance tool for the Hustoday campus platform. Record a
+lecture with one tap, follow the transcript live in your own language, and get
+a study pack of what was said.
+
+- **In class:** the transcript appears as the lecturer speaks, with a live
+  translation lane in English, Spanish or Chinese.
+- **After class:** a study pack with three parts: **Important** (homework,
+  exams and their dates, highlighted topics), **Class content** (topic,
+  summary, key points and a glossary) and **Extra**.
+- **Later:** every session is saved on your device, with the full transcript
+  next to its study pack. Each entry links back to the line it came from.
+
+Audio never leaves your device. Live translation and the cloud study pack use
+an AI key (on the web, translation needs one); without a key, the study pack is
+still built on your device.
+
+RecordIt uses the Hustoday-style interface; connecting it to Hustoday accounts
+is planned.
 
 ## Index
 
