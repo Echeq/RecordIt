@@ -42,19 +42,23 @@ Browsers expose the microphone only in a **secure context**: HTTPS or
 The static page, `/health` and the proxy still work over LAN HTTP; only the
 microphone (and therefore recording and transcription) is blocked. To test
 recording on a phone, terminate an HTTPS tunnel in front of the local port and
-open the tunnel URL instead. `cloudflared` is not installed by default:
+open the tunnel URL instead.
+
+Install a tunnel tool: `brew install cloudflared` on macOS,
+`winget install Cloudflare.cloudflared` on Windows, or download it from
+Cloudflare's website on Linux; on Omarchy run `omarchy pkg add cloudflared`.
+Then run `cloudflared tunnel --url http://localhost:8080` and open the printed
+`https://…` address. `ngrok http 8080` works as an alternative.
 
 ```sh
-omarchy pkg add cloudflared
 cloudflared tunnel --url http://localhost:8080
 ```
 
 The tunnel gives the page an HTTPS origin, so the browser permits the
-microphone prompt. Open the printed `https://…trycloudflare.com` URL on the
-phone: no same-Wi-Fi network is required and no firewall change is needed
-(UFW is not involved, because the tunnel is an outbound connection). `ngrok
-http 8080` is an alternative. A phone that opens `http://<lan-ip>:8080` loads
-the UI but the mic prompt never appears.
+microphone prompt. A `cloudflared` address ends in `…trycloudflare.com`: no
+same-Wi-Fi network is required and no firewall change is needed (UFW is not
+involved, because the tunnel is an outbound connection). A phone that opens
+`http://<lan-ip>:8080` loads the UI but the mic prompt never appears.
 
 ## What does not run
 

@@ -1,4 +1,7 @@
-# Installation and start guide
+# Installation reference
+
+For a quick start use one of the three short guides: [With npm](install-npm.md),
+[With Podman or Docker](install-podman.md), [With an AI prompt](install-ai.md). This document is the complete reference.
 
 This guide takes a fresh machine to a running RecordIt demo: the web app
 and its local companion proxy. It covers the container path (best for a demo)
@@ -265,16 +268,20 @@ card.
 ## Phone testing
 
 A phone must open the app over **HTTPS** to get the microphone. Put an HTTPS
-tunnel in front of the local port:
+tunnel in front of the local port.
+
+Install a tunnel tool: `brew install cloudflared` on macOS,
+`winget install Cloudflare.cloudflared` on Windows, or download it from
+Cloudflare's website on Linux; on Omarchy run `omarchy pkg add cloudflared`.
+Then run `cloudflared tunnel --url http://localhost:8080` and open the printed
+`https://…` address. `ngrok http 8080` works as an alternative.
 
 ```bash
-omarchy pkg add cloudflared
 cloudflared tunnel --url http://localhost:8080
 ```
 
-Open the printed `https://…trycloudflare.com` URL on the phone. The tunnel needs
-no same-Wi-Fi network and no firewall change. `ngrok http 8080` is an
-alternative.
+A `cloudflared` address ends in `…trycloudflare.com`. The tunnel needs no
+same-Wi-Fi network and no firewall change.
 
 On phones, prefer **Cloud AI** for translation and study packs, and use
 **Balanced** (`whisper-base`) if you stay local; the Accurate model can run out
@@ -332,62 +339,8 @@ If a call fails, read the status code:
 
 ## One-shot agent prompt
 
-The block below is a self-contained instruction for an AI coding agent. It
-clones the repository, installs, builds with the Hugging Face mirror fallback,
-runs the container with a fixed demo admin token, verifies health and prints the
-URL, the token and the next steps. It asks no questions and prints no secret
-other than the chosen demo admin token.
-
-```text
-You are setting up the RecordIt demo on this machine. Work autonomously and
-do not ask any questions. Use Podman; do not install or require Node.js for the
-container path.
-
-1. Clone the repository if it is not already present, then enter it:
-   git clone https://github.com/Echeq/RecordIt-Bingyan-Competition2026.git
-   cd RecordIt-Bingyan-Competition2026
-   If the directory already exists, cd into it and run `git pull --ff-only`.
-
-2. Install the npm scripts used by the build:
-   npm ci
-
-3. Build the distroless image. Try the normal build first:
-   npm run container:build
-   If the build fails while downloading Whisper models from Hugging Face, retry
-   with the mirror:
-   podman build --format docker --build-arg HF_ENDPOINT=https://hf-mirror.com -f Containerfile -t bingyan-recordit:distroless .
-   If that still fails, stop and report the failing build step and its last 20
-   lines of output; do not invent a workaround.
-
-4. Start the container with a fixed demo admin token and a restart policy:
-   podman rm -f bingyan-host >/dev/null 2>&1 || true
-   podman run -d --name bingyan-host --restart unless-stopped -p 8080:8080 -e SETTINGS_TOKEN=choose-a-token bingyan-recordit:distroless
-
-5. Wait for health, retrying for up to 60 seconds:
-   for i in $(seq 1 60); do
-     if curl -fsS http://localhost:8080/health; then break; fi
-     sleep 1
-   done
-   The response must be {"ok":true,"mode":"stub"}. If it never becomes healthy,
-   print `podman logs bingyan-host` and stop.
-
-6. Verify the vendored Whisper asset is served:
-   curl -fsS -o /dev/null -w "%{http_code}\n" http://localhost:8080/vendor/transformers.min.js
-   The status must be 200.
-
-7. Print a short summary and nothing else secret:
-   - URL: http://localhost:8080
-   - Admin token: choose-a-token
-   - Next steps: open the URL in a Chromium-family browser, go to
-     RecordIt -> Settings, choose Translation + Study Pack -> API, select the
-     provider and model, paste the provider API key and the admin token, press
-     Save, then Test connection. Keep Voice -> Transcription on Local unless you
-     add a separate OpenAI transcription key. For a phone, run
-     `cloudflared tunnel --url http://localhost:8080` and open the HTTPS URL.
-
-Do not print provider API keys or any other secret. Do not modify repository
-files.
-```
+The one-shot prompt is in [Install and start with an AI prompt](install-ai.md).
+Copy it from that page and paste it into your AI coding agent.
 
 ## Related documents
 
