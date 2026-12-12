@@ -50,8 +50,8 @@ no Hugging Face access for Local mode.
 Run these commands from a clean directory:
 
 ```bash
-git clone https://github.com/Echeq/RecordIt-Bingyan-Competition2026.git
-cd RecordIt-Bingyan-Competition2026
+git clone https://github.com/Echeq/RecordIt.git
+cd RecordIt
 npm ci
 npm run container:build
 podman run -d --name bingyan-host --restart unless-stopped -p 8080:8080 -e SETTINGS_TOKEN=choose-a-token bingyan-recordit:distroless
@@ -144,9 +144,10 @@ under `.run/` and are gitignored; `.env` values are never printed. See
 
 ## First run / AI setup
 
-Transcription stays **Local** (free, in-browser Whisper) by default. To use the
-provider's speech-to-text instead, choose **Voice → Transcription → API**; API
-transcription is **OpenAI only** and needs its own OpenAI key.
+Transcription stays **Local** (free, in-browser Whisper) by default. To use
+cloud speech-to-text instead, choose **Voice → Transcription → API**; API
+transcription uses **Alibaba Cloud Qwen3-ASR** and needs its own Alibaba Cloud
+API key (see [Transcription key](ai-setup.md#transcription-key)).
 
 To set up translation and study packs:
 
@@ -164,10 +165,10 @@ OpenAI-compatible base URL `https://api.ppio.com/openai/v1` and offers
 section and type the base URL yourself.
 
 PPIO and DeepSeek serve chat completions only; they have **no ASR**. Pair either
-one with **Local** transcription (recommended) or with a separate OpenAI key in
-the **Voice → Transcription → API** card. A successful save also refreshes the
-card summary with the provider, base URL, masked key and the note that the key
-lives in the proxy's memory only.
+one with **Local** transcription (recommended) or with a separate Alibaba Cloud
+key in the **Voice → Transcription → API** card. A successful save also refreshes
+the card summary with the provider, base URL, masked key and the note that the
+key lives in the proxy's memory only.
 
 **Test connection** uses the *saved* credentials, so save the card first. It
 sends a one-token chat completion and reports **OK** with the provider's reply,
@@ -318,8 +319,8 @@ If a call fails, read the status code:
 - **401/404** during **Test connection** is the provider rejecting the key
   (`401`) or the model/base URL (`404`). Check the key, the model id and, for
   Generic, the base URL.
-- **503** `transcription_unavailable` means server transcription has no
-  OpenAI key; use Local transcription or configure the ASR API card.
+- **503** `transcription_unavailable` means server transcription has no API
+  key; use Local transcription or configure the ASR API card.
 
 ## Troubleshooting
 
@@ -333,7 +334,7 @@ If a call fails, read the status code:
 | Settings shows `Save failed: Unexpected token '<', "<!doctype "... is not valid JSON`, or any proxy call on the development server returns HTML | The web app is sending proxy requests to the web server instead of the proxy | Start or restart the development server with `npm run dev:up` (or `npm run dev:restart`) and hard-reload the page (Ctrl+Shift+R). In development the app uses `http://localhost:8787` when `EXPO_PUBLIC_API_BASE_URL` is not set; to use another proxy origin, set `EXPO_PUBLIC_API_BASE_URL` in `.env` and restart. The container needs no setting because the web app and the proxy share one origin. |
 | Test connection returns `401 provider_error` | The provider rejected the API key | Paste a valid key, press **Save**, then **Test connection** again. |
 | Test connection returns `404` or "model not found" | Unknown model id or wrong base URL | Pick a model id the provider exposes; for Generic, check the base URL ends at the OpenAI-compatible root (`…/v1`). |
-| Transcription returns `503 transcription_unavailable` | Server transcription has no OpenAI key | Switch **Voice → Transcription** to **Local**, or add an OpenAI key in the ASR API card. |
+| Transcription returns `503 transcription_unavailable` | Server transcription has no API key | Switch **Voice → Transcription** to **Local**, or add an Alibaba Cloud API key in the ASR API card. |
 | Recording is slow on a phone | In-browser Whisper is limited by the device | Use **Balanced** (`whisper-base`) or switch translation and study packs to **Cloud AI** on a stronger network. |
 | Container exits or `/health` fails | Port or startup problem | Inspect `podman logs bingyan-host` and `podman inspect --format '{{.State.Health.Status}}' bingyan-host`. |
 

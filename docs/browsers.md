@@ -57,10 +57,11 @@ update this page with the result.
 - **iOS Safari worker/AudioWorklet limitations are expected.** Local Whisper
   relies on an AudioWorklet and worker-based inference; iOS Safari has tighter
   worker, memory and audio constraints, so phone demos should use Cloud AI.
-- **Server ASR uses its own OpenAI credentials.** With **Voice → Transcription →
-  API**, `POST /v1/transcribe` uses the separate Transcription API key and base
-  URL, independent of the chat provider, so any chat provider can be paired with
-  OpenAI transcription.
+- **Cloud transcription uses its own Alibaba Cloud (Bailian) credentials set in
+  Voice → Transcription → API, independent of the chat provider.** With
+  **Voice → Transcription → API**, `POST /v1/transcribe` uses the separate
+  Transcription API key and base URL, so any chat provider can be paired with
+  Alibaba Cloud Qwen3-ASR transcription.
 - **API transcription is independent of browser support.** The server path posts
   segments to the proxy and does not use the browser's speech stack.
 

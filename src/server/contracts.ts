@@ -17,12 +17,13 @@ export type SourceLang = "zh" | "en";
 /** Languages the proxy can translate into. */
 export type TargetLang = "en" | "es" | "zh";
 
-/** Audio containers accepted by POST /v1/transcribe. */
+/** Audio formats accepted by POST /v1/transcribe: containers and raw PCM. */
 export const ALLOWED_AUDIO_MIME_TYPES = [
   "audio/webm",
   "audio/mp4",
   "audio/ogg",
   "audio/wav",
+  "audio/pcm",
 ] as const;
 
 /** One of the MIME types accepted by POST /v1/transcribe. */
@@ -36,9 +37,113 @@ export function isAllowedAudioMimeType(value: string): value is AudioMimeType {
   return (ALLOWED_AUDIO_MIME_TYPES as readonly string[]).includes(value);
 }
 
+/** The media type of a raw PCM body: 16-bit little-endian mono samples. */
+export const PCM_MIME_TYPE = "audio/pcm";
+
+/** The only sample rate, in hertz, that a raw PCM body may be recorded at. */
+export const PCM_SAMPLE_RATE_HZ = 16_000;
+
+/** The Content-Type of a transcribe body, split up for validation. */
+export interface AudioContentType {
+  /** The lower-cased media type without parameters, for example `audio/pcm`. */
+  readonly mimeType: string;
+  /** The value of the `rate` parameter, or undefined when there is none. */
+  readonly rate: string | undefined;
+}
+
+/** Reads the `rate` parameter from the parameter list of a Content-Type. */
+function readRateParameter(parameters: string): string | undefined {
+  for (const parameter of parameters.split(";")) {
+    const equals = parameter.indexOf("=");
+    if (
+      equals === -1 ||
+      parameter.slice(0, equals).trim().toLowerCase() !== "rate"
+    ) {
+      continue;
+    }
+    // A quoted value, as in `rate="16000"`, means the same as a bare one.
+    return parameter
+      .slice(equals + 1)
+      .trim()
+      .replace(/^"([^"]*)"$/, "$1");
+  }
+  return undefined;
+}
+
+/**
+ * Splits the Content-Type of a transcribe body into its media type and its
+ * `rate` parameter.
+ *
+ * HTTP treats a media type and a parameter name case-insensitively, so both
+ * are lower-cased. Parameters other than `rate` are ignored.
+ */
+export function parseAudioContentType(value: string): AudioContentType {
+  const separator = value.indexOf(";");
+  const mimeType = (
+    separator === -1 ? value : value.slice(0, separator)
+  ).trim().toLowerCase();
+  return {
+    mimeType,
+    rate:
+      separator === -1
+        ? undefined
+        : readRateParameter(value.slice(separator + 1)),
+  };
+}
+
+/**
+ * Why a raw PCM body cannot be accepted, or undefined when it can.
+ *
+ * Raw PCM is only supported at 16000 Hz, and a body must hold whole 16-bit
+ * samples, so its length in bytes must be even.
+ */
+export function pcmUploadError(
+  contentType: AudioContentType,
+  audioBytes: number,
+): string | undefined {
+  if (
+    contentType.rate !== undefined &&
+    contentType.rate !== String(PCM_SAMPLE_RATE_HZ)
+  ) {
+    return `content-type: only raw PCM at ${PCM_SAMPLE_RATE_HZ} Hz is supported`;
+  }
+  if (audioBytes % 2 !== 0) {
+    return "audio: PCM samples take two bytes each, so the body length must be even";
+  }
+  return undefined;
+}
+
+/**
+ * Which API the proxy calls to transcribe audio.
+ *
+ * `"openai"` is the OpenAI-compatible `POST /audio/transcriptions` multipart
+ * endpoint. `"qwen-asr"` is Alibaba Cloud Model Studio (Bailian) Qwen3-ASR,
+ * which listens on an OpenAI-compatible chat-completions endpoint and takes
+ * the audio as a base64 data URI. Its realtime model is the exception: it
+ * transcribes raw PCM over WebSocket.
+ */
+export type TranscriptionApi = "openai" | "qwen-asr";
+
+/** Every value the `transcriptionApi` setting accepts. */
+export const ALLOWED_TRANSCRIPTION_APIS: readonly TranscriptionApi[] = [
+  "openai",
+  "qwen-asr",
+];
+
+/** Returns true when `value` is an accepted `transcriptionApi` setting. */
+export function isTranscriptionApi(
+  value: unknown,
+): value is TranscriptionApi {
+  return (
+    typeof value === "string" &&
+    (ALLOWED_TRANSCRIPTION_APIS as readonly string[]).includes(value)
+  );
+}
+
 /** Request body for POST /v1/transcribe, assembled from headers and raw bytes. */
 export interface TranscribeRequestBody {
   readonly audio: Buffer;
+  /** The Content-Type header of the body, parameters included. */
   readonly mimeType: string;
   readonly language: string;
   readonly consent: boolean;

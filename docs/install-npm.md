@@ -18,8 +18,8 @@ Cloud study packs and cloud translation need an API key: [AI setup](ai-setup.md)
 1. Clone the repository and enter its folder.
 
    ```bash
-   git clone https://github.com/Echeq/RecordIt-Bingyan-Competition2026.git
-   cd RecordIt-Bingyan-Competition2026
+   git clone https://github.com/Echeq/RecordIt.git
+   cd RecordIt
    ```
 
 2. Install the dependencies.

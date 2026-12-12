@@ -6,7 +6,7 @@ below runs from the repository root.
 ## Setup
 
 ```sh
-git clone https://github.com/Echeq/RecordIt-Bingyan-Competition2026.git && cd RecordIt-Bingyan-Competition2026
+git clone https://github.com/Echeq/RecordIt.git && cd RecordIt
 nvm use
 npm ci
 cp .env.example .env

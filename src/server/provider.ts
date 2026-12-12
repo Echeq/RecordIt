@@ -20,11 +20,18 @@ import {
  * The provider owns the API key and never exposes it to callers. Output is
  * forced to JSON and validated with the shared LecturePack validator; any
  * malformed response becomes a typed 502 instead of crashing the server.
+ *
+ * Audio is transcribed either through the OpenAI-compatible audio endpoint
+ * or, when the saved settings select it, through Alibaba Cloud Qwen3-ASR with
+ * its native DashScope protocol, its OpenAI-compatible one or, for the
+ * realtime model, its WebSocket endpoint.
  */
 
 import type { CredentialStore } from "./credentials";
 import {
   ApiError,
+  PCM_MIME_TYPE,
+  PCM_SAMPLE_RATE_HZ,
   type TranslateRequestBody,
   type TranslationItem,
 } from "./contracts";
@@ -212,6 +219,35 @@ const TEST_TIMEOUT_MS = CREDENTIAL_TIMEOUT_MS;
 /** Longest provider error message echoed back to Settings. */
 const MAX_PROVIDER_MESSAGE_LENGTH = 300;
 
+/** Size of the RIFF/WAVE header `wavHeader` builds, in bytes. */
+const WAV_HEADER_BYTES = 44;
+
+/**
+ * Builds the RIFF/WAVE header of a mono 16-bit PCM file that holds
+ * `dataBytes` of samples recorded at `sampleRate`.
+ */
+function wavHeader(dataBytes: number, sampleRate: number): Buffer {
+  const channels = 1;
+  const bitsPerSample = 16;
+  const bytesPerSample = bitsPerSample / 8;
+  const header = Buffer.alloc(WAV_HEADER_BYTES);
+
+  header.write("RIFF", 0, "ascii");
+  header.writeUInt32LE(36 + dataBytes, 4);
+  header.write("WAVE", 8, "ascii");
+  header.write("fmt ", 12, "ascii");
+  header.writeUInt32LE(16, 16); // PCM fmt chunk size
+  header.writeUInt16LE(1, 20); // PCM format
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * channels * bytesPerSample, 28);
+  header.writeUInt16LE(channels * bytesPerSample, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write("data", 36, "ascii");
+  header.writeUInt32LE(dataBytes, 40);
+  return header;
+}
+
 /**
  * Builds a tiny silent mono 16-bit PCM WAV in memory.
  *
@@ -222,29 +258,23 @@ export function createSilentWav(
   durationSeconds = 0.25,
   sampleRate = 16_000,
 ): Buffer {
-  const channels = 1;
-  const bitsPerSample = 16;
-  const bytesPerSample = bitsPerSample / 8;
   const frameCount = Math.max(1, Math.round(sampleRate * durationSeconds));
-  const dataBytes = frameCount * channels * bytesPerSample;
-  const buffer = Buffer.alloc(44 + dataBytes);
-
-  buffer.write("RIFF", 0, "ascii");
-  buffer.writeUInt32LE(36 + dataBytes, 4);
-  buffer.write("WAVE", 8, "ascii");
-  buffer.write("fmt ", 12, "ascii");
-  buffer.writeUInt32LE(16, 16); // PCM fmt chunk size
-  buffer.writeUInt16LE(1, 20); // PCM format
-  buffer.writeUInt16LE(channels, 22);
-  buffer.writeUInt32LE(sampleRate, 24);
-  buffer.writeUInt32LE(sampleRate * channels * bytesPerSample, 28);
-  buffer.writeUInt16LE(channels * bytesPerSample, 32);
-  buffer.writeUInt16LE(bitsPerSample, 34);
-  buffer.write("data", 36, "ascii");
-  buffer.writeUInt32LE(dataBytes, 40);
+  // One 16-bit sample on the single channel per frame.
+  const dataBytes = frameCount * 2;
+  const buffer = Buffer.alloc(WAV_HEADER_BYTES + dataBytes);
+  wavHeader(dataBytes, sampleRate).copy(buffer);
   // The sample area stays zero-filled: silence.
 
   return buffer;
+}
+
+/**
+ * Wraps raw 16-bit little-endian mono PCM in a WAV file by prepending its
+ * 44-byte RIFF/WAVE header. The samples are copied, so the file owns its
+ * bytes.
+ */
+export function pcmToWav(pcm: Buffer, sampleRate = 16_000): Buffer {
+  return Buffer.concat([wavHeader(pcm.length, sampleRate), pcm]);
 }
 
 /** Fetches with the credential-test deadline wired to an AbortController. */
@@ -271,14 +301,26 @@ function errorName(error: unknown): string {
   return "";
 }
 
-/** Maps a transport failure onto a typed 502 without echoing the key. */
-function providerUnreachable(message: string, error: unknown): ApiError {
+/** The typed 502 of a request that ran out of time. */
+function providerTimeout(message: string, timeoutMs: number): ApiError {
+  return new ApiError(
+    502,
+    "provider_timeout",
+    `${message} The request timed out after ${timeoutMs / 1000} seconds.`,
+  );
+}
+
+/**
+ * Maps a transport failure onto a typed 502 without echoing the key.
+ * `timeoutMs` is the deadline the caller gave its request.
+ */
+function providerUnreachable(
+  message: string,
+  error: unknown,
+  timeoutMs: number = TEST_TIMEOUT_MS,
+): ApiError {
   if (errorName(error) === "AbortError") {
-    return new ApiError(
-      502,
-      "provider_timeout",
-      `${message} The request timed out after 10 seconds.`,
-    );
+    return providerTimeout(message, timeoutMs);
   }
   return new ApiError(502, "provider_unavailable", message);
 }
@@ -301,8 +343,13 @@ function readProviderMessage(payload: unknown): string | undefined {
   return undefined;
 }
 
-/** Extracts the provider's own failure message, capped and fallback-safe. */
-async function providerFailureMessage(response: Response): Promise<string> {
+/**
+ * The provider's own failure message, or undefined when its error body
+ * carries none.
+ */
+async function providerFailureDetail(
+  response: Response,
+): Promise<string | undefined> {
   let raw = "";
   try {
     raw = await response.text();
@@ -310,17 +357,21 @@ async function providerFailureMessage(response: Response): Promise<string> {
     raw = "";
   }
 
-  let message: string | undefined;
-  if (raw.trim().length > 0) {
-    try {
-      message = readProviderMessage(JSON.parse(raw));
-    } catch {
-      message = raw.trim();
-    }
+  if (raw.trim().length === 0) {
+    return undefined;
   }
-  if (message === undefined) {
-    message = `The provider returned HTTP ${response.status}.`;
+  try {
+    return readProviderMessage(JSON.parse(raw));
+  } catch {
+    return raw.trim();
   }
+}
+
+/** Extracts the provider's own failure message, capped and fallback-safe. */
+async function providerFailureMessage(response: Response): Promise<string> {
+  const message =
+    (await providerFailureDetail(response)) ??
+    `The provider returned HTTP ${response.status}.`;
   return message.slice(0, MAX_PROVIDER_MESSAGE_LENGTH);
 }
 
@@ -333,6 +384,671 @@ function redact(message: string, secrets: readonly string[]): string {
     }
   }
   return output;
+}
+
+/** Deadline for one Qwen3-ASR request, connecting, sending and reading. */
+const QWEN_ASR_TIMEOUT_MS = 20_000;
+
+/** Longest audio Alibaba Cloud accepts from Qwen3-ASR once base64-encoded. */
+const QWEN_ASR_MAX_BASE64_BYTES = 10 * 1024 * 1024;
+
+/** Base URL suffix that selects the native DashScope protocol. */
+const DASHSCOPE_SUFFIX = "/api/v1";
+
+/** Base URL suffix that selects the OpenAI-compatible protocol. */
+const COMPATIBLE_MODE_SUFFIX = "/compatible-mode/v1";
+
+/**
+ * The two protocols Alibaba Cloud exposes Qwen3-ASR through. The end of the
+ * configured base URL decides which one a request uses.
+ */
+type QwenAsrProtocol = "dashscope" | "openai-compatible";
+
+/** The protocol and base URL one Qwen3-ASR request is sent to. */
+interface QwenAsrEndpoint {
+  readonly protocol: QwenAsrProtocol;
+  /** The configured base URL without trailing slashes. */
+  readonly baseUrl: string;
+}
+
+/**
+ * Where a Qwen3-ASR request goes, and which secrets must never appear in an
+ * error message. It is resolved from the saved credentials on every request,
+ * so a runtime change takes effect without a restart.
+ */
+interface QwenAsrTarget {
+  /** The transcription key, or the chat key when no transcription key is set. */
+  readonly apiKey: string;
+  /** The transcription base URL, or the chat base URL when it is unset. */
+  readonly baseUrl: string;
+  /** A Qwen3-ASR model, for example `qwen3-asr-flash`. */
+  readonly model: string;
+  /** Both saved keys, redacted from any provider message. */
+  readonly secrets: readonly string[];
+}
+
+/** One audio clip and how it is described to the provider. */
+interface AudioClip {
+  readonly audio: Buffer;
+  readonly mimeType: string;
+  readonly language: "zh" | "en";
+}
+
+/**
+ * Resolves the protocol a Qwen3-ASR base URL selects.
+ *
+ * A base URL ending in `/api/v1` selects the native DashScope protocol, for
+ * the generic `https://dashscope.aliyuncs.com/api/v1` and for the
+ * workspace-specific hosts of the same form. One ending in
+ * `/compatible-mode/v1` selects the OpenAI-compatible protocol. Any other
+ * ending is a configuration error.
+ */
+function qwenAsrEndpoint(baseUrl: string): QwenAsrEndpoint {
+  const trimmed = baseUrl.replace(/\/+$/, "");
+  if (trimmed.endsWith(DASHSCOPE_SUFFIX)) {
+    return { protocol: "dashscope", baseUrl: trimmed };
+  }
+  if (trimmed.endsWith(COMPATIBLE_MODE_SUFFIX)) {
+    return { protocol: "openai-compatible", baseUrl: trimmed };
+  }
+  throw new ApiError(
+    502,
+    "transcription_provider_error",
+    "The transcription base URL for Qwen3-ASR must end in /api/v1 or /compatible-mode/v1.",
+  );
+}
+
+/**
+ * Builds the JSON request one protocol expects. Both carry the audio as a
+ * base64 data URI and the request language in `asr_options`.
+ */
+function qwenAsrRequest(
+  clip: AudioClip,
+  target: QwenAsrTarget,
+  endpoint: QwenAsrEndpoint,
+): { readonly url: string; readonly init: RequestInit } {
+  const authorization = `Bearer ${target.apiKey}`;
+  const data = `data:${clip.mimeType};base64,${clip.audio.toString("base64")}`;
+  const asrOptions = { language: clip.language, enable_itn: true };
+
+  if (endpoint.protocol === "dashscope") {
+    return {
+      url: `${endpoint.baseUrl}/services/aigc/multimodal-generation/generation`,
+      init: {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization,
+          // Ask for one JSON answer instead of a stream of server events.
+          "x-dashscope-sse": "disable",
+        },
+        body: JSON.stringify({
+          model: target.model,
+          input: {
+            messages: [{ role: "user", content: [{ audio: data }] }],
+          },
+          parameters: {
+            result_format: "message",
+            asr_options: asrOptions,
+          },
+        }),
+      },
+    };
+  }
+  return {
+    url: `${endpoint.baseUrl}/chat/completions`,
+    init: {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization },
+      body: JSON.stringify({
+        model: target.model,
+        messages: [
+          {
+            role: "user",
+            content: [{ type: "input_audio", input_audio: { data } }],
+          },
+        ],
+        stream: false,
+        asr_options: asrOptions,
+      }),
+    },
+  };
+}
+
+/**
+ * Sends one audio clip to Alibaba Cloud Qwen3-ASR and returns the raw answer.
+ * A request that cannot be completed becomes a typed 502.
+ */
+async function requestQwenAsr(
+  clip: AudioClip,
+  target: QwenAsrTarget,
+  endpoint: QwenAsrEndpoint,
+): Promise<Response> {
+  const { url, init } = qwenAsrRequest(clip, target, endpoint);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      signal: AbortSignal.timeout(QWEN_ASR_TIMEOUT_MS),
+    });
+  } catch (error) {
+    throw providerUnreachable(
+      "The transcription provider could not be reached.",
+      error,
+      QWEN_ASR_TIMEOUT_MS,
+    );
+  }
+  return response;
+}
+
+/**
+ * Reads the transcript from a native DashScope answer:
+ * `output.choices[0].message.content[0].text`.
+ */
+function readDashScopeTranscript(payload: unknown): string {
+  const output = isPlainObject(payload) ? payload.output : undefined;
+  const choices = isPlainObject(output) ? output.choices : undefined;
+  const first: unknown = Array.isArray(choices) ? choices[0] : undefined;
+  if (!isPlainObject(first)) {
+    throw new ApiError(
+      502,
+      "invalid_provider_response",
+      "The transcription provider returned no completion choices.",
+    );
+  }
+  const content = isPlainObject(first.message)
+    ? first.message.content
+    : undefined;
+  const part: unknown = Array.isArray(content) ? content[0] : undefined;
+  const text = isPlainObject(part) ? part.text : undefined;
+  if (typeof text !== "string" || text.trim().length === 0) {
+    throw new ApiError(
+      502,
+      "invalid_provider_response",
+      "The transcription provider returned empty completion content.",
+    );
+  }
+  return text;
+}
+
+/** Transcribes one clip with Qwen3-ASR, mapping every failure to a typed error. */
+async function transcribeWithQwenAsr(
+  clip: AudioClip,
+  target: QwenAsrTarget,
+): Promise<{ text: string }> {
+  const endpoint = qwenAsrEndpoint(target.baseUrl);
+
+  // Base64 writes four characters for every three audio bytes and grows the
+  // clip by a third. Stop before encoding or sending anything when the
+  // result would not fit the provider's limit.
+  if (4 * Math.ceil(clip.audio.length / 3) > QWEN_ASR_MAX_BASE64_BYTES) {
+    throw new ApiError(
+      413,
+      "payload_too_large",
+      "Audio for Qwen3-ASR must stay under 7 MB before encoding.",
+    );
+  }
+
+  const response = await requestQwenAsr(clip, target, endpoint);
+
+  if (!response.ok) {
+    const detail = (await providerFailureDetail(response))?.slice(
+      0,
+      MAX_PROVIDER_MESSAGE_LENGTH,
+    );
+    const message =
+      detail === undefined
+        ? `The transcription provider returned HTTP ${response.status}.`
+        : `The transcription provider returned HTTP ${response.status}: ${detail}`;
+    throw new ApiError(502, "provider_error", redact(message, target.secrets));
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new ApiError(
+      502,
+      "invalid_provider_response",
+      "The transcription provider returned a response that is not valid JSON.",
+    );
+  }
+
+  return {
+    text:
+      endpoint.protocol === "dashscope"
+        ? readDashScopeTranscript(payload)
+        : extractContent(payload),
+  };
+}
+
+/** Verifies the Qwen3-ASR credentials by sending a short silence. */
+async function testQwenAsrCredentials(
+  target: QwenAsrTarget,
+): Promise<CredentialTestResult> {
+  const endpoint = qwenAsrEndpoint(target.baseUrl);
+  const response = await requestQwenAsr(
+    { audio: createSilentWav(), mimeType: "audio/wav", language: "zh" },
+    target,
+    endpoint,
+  );
+
+  if (!response.ok) {
+    const detail = await providerFailureMessage(response);
+    throw new ApiError(502, "provider_error", redact(detail, target.secrets));
+  }
+
+  return {
+    ok: true,
+    detail: "Transcription endpoint responded.",
+    model: target.model,
+    baseUrl: target.baseUrl,
+  };
+}
+
+/** The Qwen3-ASR model that transcribes over WebSocket instead of HTTP. */
+const QWEN_REALTIME_MODEL = "qwen3-asr-flash-realtime";
+
+/**
+ * Path of the realtime WebSocket endpoint. It listens on the host of the
+ * transcription base URL, whatever protocol suffix that URL ends in.
+ */
+const QWEN_REALTIME_PATH = "/api-ws/v1/realtime";
+
+/**
+ * PCM bytes sent in one `input_audio_buffer.append` event: one second of
+ * 16 kHz 16-bit mono audio, far below the 15 MiB the endpoint allows per
+ * event.
+ */
+const QWEN_REALTIME_CHUNK_BYTES = 32_000;
+
+/** Returns true when a Qwen3-ASR model transcribes over WebSocket. */
+function isQwenRealtimeModel(model: string): boolean {
+  return model === QWEN_REALTIME_MODEL;
+}
+
+/** The fields of a WebSocket event that a realtime session reads. */
+export interface RealtimeSocketEvent {
+  /** The text of a message event. */
+  readonly data?: unknown;
+  /** The close code of a close event. */
+  readonly code?: unknown;
+}
+
+/**
+ * The part of the WebSocket client API a realtime session uses.
+ *
+ * Node's built-in client satisfies it. It is declared here because this
+ * project also loads the DOM `WebSocket` type, which does not know the
+ * connection headers Node's client accepts.
+ */
+export interface RealtimeSocket {
+  addEventListener(
+    type: "open" | "message" | "error" | "close",
+    listener: (event: RealtimeSocketEvent) => void,
+  ): void;
+  /** Queues one text message. Allowed once the connection is open. */
+  send(data: string): void;
+  /** Starts closing the connection. */
+  close(code?: number, reason?: string): void;
+}
+
+/** Opens the authenticated WebSocket connection of one realtime session. */
+export type RealtimeSocketFactory = (
+  url: string,
+  headers: Readonly<Record<string, string>>,
+) => RealtimeSocket;
+
+/** The connection options of Node's WebSocket client that the proxy sets. */
+interface RealtimeSocketOptions {
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+/** The part of the global WebSocket constructor that the proxy calls. */
+interface RealtimeSocketConstructor {
+  new (url: string, options: RealtimeSocketOptions): RealtimeSocket;
+}
+
+/** Failure of a realtime session that the provider gave no reason for. */
+const REALTIME_UNREACHABLE_MESSAGE =
+  "The transcription provider could not be reached.";
+
+/** Why a realtime session ended early: the provider dropped its connection. */
+const REALTIME_CLOSED_MESSAGE =
+  "The transcription provider closed the connection before finishing the session";
+
+/** Connects with the WebSocket client built into Node.js 22.4 and newer. */
+function connectRealtimeSocket(
+  url: string,
+  headers: Readonly<Record<string, string>>,
+): RealtimeSocket {
+  const Client = globalThis.WebSocket as unknown as RealtimeSocketConstructor;
+  return new Client(url, { headers });
+}
+
+/** The WebSocket client in use. Only tests replace it. */
+let realtimeSocketFactory: RealtimeSocketFactory = connectRealtimeSocket;
+
+/**
+ * Replaces the WebSocket client of the realtime transcription, and restores
+ * the built-in client when called without an argument. Only tests call it.
+ */
+export function setRealtimeSocketFactory(
+  factory: RealtimeSocketFactory | undefined,
+): void {
+  realtimeSocketFactory = factory ?? connectRealtimeSocket;
+}
+
+/**
+ * The WebSocket endpoint of the realtime model for a Qwen3-ASR base URL.
+ *
+ * Returns undefined when the base URL is not an absolute http(s) URL.
+ */
+function qwenRealtimeUrl(baseUrl: string): string | undefined {
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return undefined;
+  }
+  const scheme = parsed.protocol === "https:" ? "wss:" : "ws:";
+  const model = encodeURIComponent(QWEN_REALTIME_MODEL);
+  return `${scheme}//${parsed.host}${QWEN_REALTIME_PATH}?model=${model}`;
+}
+
+/** Numbers the client events of the proxy, so every event_id is unique. */
+let realtimeEventCounter = 0;
+
+/**
+ * The client events of one manual-mode session, in order: the session
+ * settings, the audio in one-second pieces, the commit that asks for the
+ * transcription of the whole buffer, and the finish that ends the session.
+ */
+function qwenRealtimeEvents(pcm: Buffer, language: "zh" | "en"): string[] {
+  const event = (type: string, fields: Record<string, unknown>): string =>
+    JSON.stringify({
+      event_id: `proxy_${++realtimeEventCounter}`,
+      type,
+      ...fields,
+    });
+
+  const events = [
+    event("session.update", {
+      session: {
+        modalities: ["text"],
+        input_audio_format: "pcm",
+        sample_rate: PCM_SAMPLE_RATE_HZ,
+        input_audio_transcription: { language },
+        // Manual mode: nothing is transcribed until the buffer is committed.
+        turn_detection: null,
+      },
+    }),
+  ];
+  for (
+    let offset = 0;
+    offset < pcm.length;
+    offset += QWEN_REALTIME_CHUNK_BYTES
+  ) {
+    events.push(
+      event("input_audio_buffer.append", {
+        audio: pcm
+          .subarray(offset, offset + QWEN_REALTIME_CHUNK_BYTES)
+          .toString("base64"),
+      }),
+    );
+  }
+  events.push(event("input_audio_buffer.commit", {}));
+  events.push(event("session.finish", {}));
+  return events;
+}
+
+/**
+ * Reads one server event for a running session.
+ *
+ * Returns `"finished"` when the session is over, and the error to fail with
+ * when the server reports one. The transcript of every completed recognition
+ * is appended to `transcripts`. Any other message is ignored: the endpoint
+ * also announces the session, and an unknown event type must not end it.
+ */
+function applyRealtimeEvent(
+  data: unknown,
+  transcripts: string[],
+  secrets: readonly string[],
+): ApiError | "finished" | undefined {
+  if (typeof data !== "string") {
+    return undefined;
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(data);
+  } catch {
+    return undefined;
+  }
+  if (!isPlainObject(payload)) {
+    return undefined;
+  }
+  if (payload.type === "session.finished") {
+    return "finished";
+  }
+  if (
+    payload.type === "conversation.item.input_audio_transcription.completed"
+  ) {
+    const transcript = payload.transcript;
+    if (typeof transcript === "string" && transcript.trim().length > 0) {
+      transcripts.push(transcript.trim());
+    }
+    return undefined;
+  }
+  if (payload.type === "error") {
+    const message =
+      readProviderMessage(payload) ??
+      "The transcription provider reported an error without a message.";
+    return new ApiError(
+      502,
+      "provider_error",
+      redact(
+        `The transcription provider returned an error: ${message}`,
+        secrets,
+      ).slice(0, MAX_PROVIDER_MESSAGE_LENGTH),
+    );
+  }
+  return undefined;
+}
+
+/**
+ * Runs one realtime session on a fresh WebSocket connection.
+ *
+ * `events` are sent as soon as the connection is open. The promise resolves
+ * with the transcripts joined by a space, an empty string for silence, once
+ * the server finishes the session. It rejects with a typed 502 when the
+ * server reports an error, the connection fails or closes before the session
+ * finishes, or the session misses its deadline.
+ */
+function runRealtimeSession(
+  url: string,
+  headers: Readonly<Record<string, string>>,
+  events: readonly string[],
+  secrets: readonly string[],
+): Promise<{ text: string }> {
+  let socket: RealtimeSocket;
+  try {
+    socket = realtimeSocketFactory(url, headers);
+  } catch (error) {
+    return Promise.reject(
+      providerUnreachable(
+        REALTIME_UNREACHABLE_MESSAGE,
+        error,
+        QWEN_ASR_TIMEOUT_MS,
+      ),
+    );
+  }
+
+  return new Promise((resolve, reject) => {
+    const transcripts: string[] = [];
+    // The server, the connection and the deadline can all end the session.
+    // The first one to do so decides its outcome.
+    let settled = false;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+
+    const settle = (error: ApiError | undefined): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(deadline);
+      // Releases a connection the session no longer needs, or gave up on.
+      socket.close();
+      if (error === undefined) {
+        resolve({ text: transcripts.join(" ") });
+      } else {
+        reject(error);
+      }
+    };
+
+    deadline = setTimeout(() => {
+      settle(
+        providerTimeout(REALTIME_UNREACHABLE_MESSAGE, QWEN_ASR_TIMEOUT_MS),
+      );
+    }, QWEN_ASR_TIMEOUT_MS);
+
+    socket.addEventListener("open", () => {
+      try {
+        for (const event of events) {
+          socket.send(event);
+        }
+      } catch (error) {
+        settle(
+          providerUnreachable(
+            REALTIME_UNREACHABLE_MESSAGE,
+            error,
+            QWEN_ASR_TIMEOUT_MS,
+          ),
+        );
+      }
+    });
+
+    // An ignored event leaves the session running; only a finished session
+    // settles it without an error.
+    socket.addEventListener("message", (event) => {
+      const outcome = applyRealtimeEvent(event.data, transcripts, secrets);
+      if (outcome === "finished") {
+        settle(undefined);
+      } else if (outcome !== undefined) {
+        settle(outcome);
+      }
+    });
+
+    // A failed connection is reported as an error event, then a close event.
+    socket.addEventListener("error", () => {
+      settle(providerUnreachable(REALTIME_UNREACHABLE_MESSAGE, undefined));
+    });
+
+    socket.addEventListener("close", (event) => {
+      const code =
+        typeof event.code === "number" ? ` (close code ${event.code})` : "";
+      settle(
+        new ApiError(
+          502,
+          "provider_unavailable",
+          `${REALTIME_CLOSED_MESSAGE}${code}.`,
+        ),
+      );
+    });
+  });
+}
+
+/**
+ * Transcribes raw PCM with Qwen3-ASR-Realtime over WebSocket.
+ *
+ * The whole clip is appended to the session's buffer, committed once and
+ * followed by `session.finish`, so the server transcribes it as one
+ * utterance and then ends the session.
+ */
+async function transcribeQwenRealtime(
+  clip: AudioClip,
+  target: QwenAsrTarget,
+): Promise<{ text: string }> {
+  if (clip.mimeType !== PCM_MIME_TYPE) {
+    throw new ApiError(
+      400,
+      "validation_error",
+      "Realtime transcription only accepts raw PCM audio, sent as audio/pcm.",
+    );
+  }
+  // Checks the protocol suffix of the base URL before anything is sent.
+  const endpoint = qwenAsrEndpoint(target.baseUrl);
+  const url = qwenRealtimeUrl(endpoint.baseUrl);
+  if (url === undefined) {
+    throw new ApiError(
+      502,
+      "transcription_provider_error",
+      "The transcription base URL for Qwen3-ASR must be an absolute URL.",
+    );
+  }
+  if (typeof globalThis.WebSocket !== "function") {
+    throw new ApiError(
+      503,
+      "transcription_unavailable",
+      "Realtime transcription needs Node.js 22.4 or newer.",
+    );
+  }
+
+  return runRealtimeSession(
+    url,
+    {
+      authorization: `Bearer ${target.apiKey}`,
+      "openai-beta": "realtime=v1",
+    },
+    qwenRealtimeEvents(clip.audio, clip.language),
+    target.secrets,
+  );
+}
+
+/**
+ * Verifies the Qwen3-ASR-Realtime credentials with a short silence.
+ *
+ * The session succeeds when the server finishes it, whether or not it
+ * transcribed anything: silence normally yields no transcript.
+ */
+async function testQwenRealtimeCredentials(
+  target: QwenAsrTarget,
+): Promise<CredentialTestResult> {
+  // The samples of the silent WAV start right after its 44-byte header.
+  await transcribeQwenRealtime(
+    {
+      audio: createSilentWav().subarray(WAV_HEADER_BYTES),
+      mimeType: PCM_MIME_TYPE,
+      language: "zh",
+    },
+    target,
+  );
+  return {
+    ok: true,
+    detail: "Transcription endpoint responded.",
+    model: target.model,
+    baseUrl: target.baseUrl,
+  };
+}
+
+/**
+ * Prepares one clip for an HTTP transcription.
+ *
+ * Raw PCM has no header, so an endpoint cannot tell its format from the
+ * bytes alone. It is wrapped in a WAV file, which every HTTP path already
+ * accepts.
+ */
+function httpClip(
+  audio: Buffer,
+  mimeType: string,
+  language: "zh" | "en",
+): AudioClip {
+  if (mimeType !== PCM_MIME_TYPE) {
+    return { audio, mimeType, language };
+  }
+  return { audio: pcmToWav(audio), mimeType: "audio/wav", language };
 }
 
 /** Live OpenAI-compatible provider. */
@@ -691,12 +1407,28 @@ export class OpenAiProvider implements Provider {
         ? credentials.transcriptionBaseUrl
         : credentials.baseUrl;
 
+    if (credentials.transcriptionApi === "qwen-asr") {
+      const target: QwenAsrTarget = {
+        apiKey,
+        baseUrl,
+        model: credentials.transcribeModel,
+        secrets: [credentials.apiKey, credentials.transcriptionApiKey],
+      };
+      if (isQwenRealtimeModel(target.model)) {
+        return transcribeQwenRealtime({ audio, mimeType, language }, target);
+      }
+      return transcribeWithQwenAsr(httpClip(audio, mimeType, language), target);
+    }
+
+    // Raw PCM becomes a WAV file, so this endpoint keeps receiving audio it
+    // can identify.
+    const clip = httpClip(audio, mimeType, language);
     const form = new FormData();
     // Copy into a fresh Uint8Array so the Blob owns an ArrayBuffer-backed view.
-    const audioPart = new Uint8Array(audio);
+    const audioPart = new Uint8Array(clip.audio);
     form.append(
       "file",
-      new Blob([audioPart], { type: mimeType }),
+      new Blob([audioPart], { type: clip.mimeType }),
       "segment.webm",
     );
     form.append("model", credentials.transcribeModel);
@@ -754,7 +1486,8 @@ export class OpenAiProvider implements Provider {
   /**
    * Verifies the saved credentials against the provider.
    *
-   * Chat sends one "ping" completion; transcription uploads a tiny silent WAV.
+   * Chat sends one "ping" completion; transcription uploads a tiny silent WAV,
+   * or streams its samples to the realtime endpoint when that model is saved.
    * Neither probe returns the key, and provider error text is redacted.
    */
   async testCredentials(
@@ -834,6 +1567,23 @@ export class OpenAiProvider implements Provider {
       credentials.transcriptionBaseUrl.length > 0
         ? credentials.transcriptionBaseUrl
         : credentials.baseUrl;
+
+    if (credentials.transcriptionApi === "qwen-asr") {
+      const target: QwenAsrTarget = {
+        apiKey,
+        baseUrl,
+        model: credentials.transcribeModel,
+        secrets: [
+          apiKey,
+          credentials.apiKey,
+          credentials.transcriptionApiKey,
+        ],
+      };
+      if (isQwenRealtimeModel(target.model)) {
+        return testQwenRealtimeCredentials(target);
+      }
+      return testQwenAsrCredentials(target);
+    }
 
     const form = new FormData();
     // Copy into a fresh Uint8Array so the Blob owns an ArrayBuffer-backed view.

@@ -64,37 +64,47 @@ The Settings field stores only the base URL; a stored `.../openai` or legacy
 
 ## Transcription key
 
-**Voice → Transcription → API** is a separate card (the ASR API card). It owns
-its own **OpenAI API key**, **Transcription model** and **Admin token** for
-server-side speech to text. Its base URL is under the card's **Advanced**
-toggle and is auto-filled. The card is independent of the chat provider, so a
-DeepSeek or PPIO chat key can be paired with a separate OpenAI transcription
-key, and changing one card never touches the other.
+The **Voice → Transcription → API** card holds the key for cloud speech
+recognition: Alibaba Cloud Model Studio (百炼, Bailian) transcribes the recorded
+audio with its Qwen models (Qwen3-ASR). Setting it up takes two values, like
+the **Translation + Study Pack** card: the Alibaba Cloud API key and the admin
+token of the companion proxy.
 
-The card offers three transcription models:
+1. Create an API key at
+   [bailian.console.aliyun.com](https://bailian.console.aliyun.com).
+2. In RecordIt, open **Tools → RecordIt → Settings**.
+3. In the **Voice → Transcription → API** card, paste the API key and the admin
+   token and press **Save**. The base URL
+   `https://dashscope.aliyuncs.com/api/v1` and the model `qwen3-asr-flash` are
+   filled in automatically.
+4. Press **Test connection**.
+5. Choose **API** for **Voice → Transcription**.
 
-| Transcription model | What it is | Cost |
+The card offers these model tabs:
+
+| Model | How it is sent | Price per hour |
 | --- | --- | --- |
-| `whisper-1` | OpenAI's original speech-to-text model | Paid per audio minute |
-| `gpt-4o-transcribe` | OpenAI's newer, more accurate model | Paid per audio minute |
-| Custom | Any OpenAI-compatible `/audio/transcriptions` model id | Provider-dependent |
+| `qwen3-asr-flash` (default) | Each 5-second clip is sent as one request | About CNY 0.79 |
+| `qwen3-asr-flash-realtime` | The realtime service; the app still sends the audio in 5-second clips | About CNY 1.19 |
+| Custom | Another model id that Alibaba Cloud Bailian accepts | Depends on the model |
 
-Local is free and runs on the device. OpenAI API transcription is **paid per
-audio minute**, billed to the separate OpenAI key entered in the ASR API card;
-the key is never shared with the chat provider. The card defaults its base URL
-to `https://api.openai.com/v1`, and because transcription no longer depends on
-the chat provider, any chat provider (OpenAI, DeepSeek, PPIO or Generic) can
-be combined with API transcription.
+The base URL is under the card's **Advanced** toggle. If the Bailian console
+shows the account a workspace-specific address (it then contains the workspace
+id and still ends in `/api/v1`), use that address instead; the browser remembers
+it.
 
-- In API mode, each 5 s audio segment goes to the proxy's
-  `POST /v1/transcribe` and then to the transcription provider.
-- API transcription requires the **Use cloud transcription** consent, because
-  the audio segments leave the device.
-- Without a key, the proxy still starts and `/health` works, but cloud
-  transcription returns `503 transcription_unavailable`.
-- You can also give the key to the container when it starts
-  (`OPENAI_API_KEY`, with `STUB_MODE=false`). See
-  [docs/container.md](container.md). Never commit a real key.
+Prices come from Alibaba Cloud's public price page (December 2026, China
+region): `qwen3-asr-flash` costs CNY 0.00022 per second (about CNY 0.79 per
+hour) and `qwen3-asr-flash-realtime` CNY 0.00033 per second (about CNY 1.19
+per hour). Free quotas are shown on that page; check the console for current
+conditions.
+
+The RecordIt team has not yet tested cloud transcription with a real Alibaba
+Cloud key.
+
+The proxy also still accepts an OpenAI-compatible transcription service for
+advanced users (its base URL goes under the card's **Advanced** toggle; the
+service is not offered in the card).
 
 ## Good to know
 
@@ -130,9 +140,10 @@ be combined with API transcription.
   or the provider's own error message. It needs a saved key, so save the card
   first.
 - For **Translation + Study Pack** the probe sends a one-token chat
-  completion. For **Voice → Transcription → API** it uploads a 0.25 s silent
-  WAV to the transcription endpoint, which verifies the OpenAI key, base URL
-  and model without sending real audio.
+  completion. For **Voice → Transcription → API** it sends a 0.25 s silent
+  clip, which verifies the Alibaba Cloud key, base URL and model without
+  sending real audio: as a WAV data URI with `qwen3-asr-flash`, or as silent
+  PCM over the realtime WebSocket with `qwen3-asr-flash-realtime`.
 - A probe stops after 10 seconds. A provider rejection, such as an invalid
   key, a wrong base URL or an unknown model, comes back as a readable error.
 
@@ -144,8 +155,8 @@ allowed:
 1. **Voice → Transcription**. **Local** runs in-browser Whisper (Balanced
    `base` or Accurate `small` model) with no key and no audio upload. **API**
    posts short segments to the companion proxy's server transcription
-   endpoint (`POST /v1/transcribe`), using the separate OpenAI credentials
-   set in the ASR API card.
+   endpoint (`POST /v1/transcribe`), using the separate Alibaba Cloud key
+   and Qwen model set in the ASR API card.
 2. **Translation + Study Pack**. **Local** uses ML Kit on native and the local
    extractive study-pack provider; on the web translation is native-only, so
    switch this group to API. **API** calls the configured provider's chat
@@ -155,8 +166,8 @@ allowed:
 | --- | --- | --- | --- |
 | Local | Local | In-browser Whisper (native: on-device ASR) | Native ML Kit + local extractive pack (web: native-only) |
 | Local | API | In-browser Whisper (native: on-device ASR) | Proxy + provider chat API |
-| API | Local | Server Whisper (`POST /v1/transcribe` on the proxy) | Native ML Kit + local extractive pack (web: native-only) |
-| API | API | Server Whisper (`POST /v1/transcribe` on the proxy) | Proxy + provider chat API |
+| API | Local | Alibaba Cloud Qwen3-ASR (`POST /v1/transcribe` on the proxy) | Native ML Kit + local extractive pack (web: native-only) |
+| API | API | Alibaba Cloud Qwen3-ASR (`POST /v1/transcribe` on the proxy) | Proxy + provider chat API |
 
 ### Consent rules
 
