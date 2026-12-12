@@ -109,11 +109,11 @@ export function webWhisperOptions(
  * An explicit `EXPO_PUBLIC_WEB_ASR` value of `"browser"`, `"server"` or
  * `"whisper"` wins. Otherwise `local` uses the in-browser Whisper adapter
  * (Transformers.js, no API key) and `api` uses the companion proxy's
- * `/v1/transcribe` endpoint. The API path is experimental: only OpenAI has
- * been tested; PPIO, DeepSeek and generic OpenAI-compatible providers are
- * unverified. The provider is kept in the signature so callers and older
- * probes keep working, but the explicit ASR choice now decides. Kept pure so
- * the mapping is unit-testable.
+ * `/v1/transcribe` endpoint. The API path goes through the companion proxy
+ * with the configured cloud transcription service (Qwen3-ASR by default;
+ * still unverified with a real key). The provider is kept in the signature
+ * so callers and older probes keep working, but the explicit ASR choice now
+ * decides. Kept pure so the mapping is unit-testable.
  */
 export function selectWebAsrMode(
   asrMode: AsrPipelineMode,
@@ -439,9 +439,10 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
 
   // The two pipeline choices are independent. On web, local ASR uses the
   // in-browser Whisper adapter (no API key; audio never leaves the device)
-  // and API ASR posts short segments to the companion proxy. The API path is
-  // experimental: only OpenAI has been tested. `EXPO_PUBLIC_WEB_ASR` can
-  // still pin any backend explicitly.
+  // and API ASR posts short segments to the companion proxy. The API path
+  // uses the companion proxy with the configured cloud transcription service
+  // (Qwen3-ASR by default; still unverified with a real key).
+  // `EXPO_PUBLIC_WEB_ASR` can still pin any backend explicitly.
   const webAsrMode = selectWebAsrMode(
     settings.asrMode,
     aiProvider,
@@ -490,7 +491,7 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
           source: "cloud",
           adapter: asrFeature.createWebServerAsrAdapter({ baseUrl }),
           reason:
-            "Web records short segments and transcribes them through the companion proxy (experimental; only OpenAI tested).",
+            "Cloud transcription through the companion proxy (Qwen3-ASR by default).",
         }
     : resolveNativeSelection();
   const transcript = createTranscriptFeed(selection.adapter, selection.reason, source);
@@ -573,7 +574,7 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
         ? localWhisperLabel
         : webAsrMode === "browser"
         ? "Browser speech"
-        : "Web server transcription (API, experimental)"
+        : "Cloud transcription (Qwen3-ASR)"
       : selection.supported
         ? `${source.toUpperCase()} → ${target.toUpperCase()} on-device ASR (${selection.kind})${nativeFallbackReason !== undefined ? " · cloud ASR is web-only" : ""}`
         : `${source.toUpperCase()} → ${target.toUpperCase()} ASR unavailable`,

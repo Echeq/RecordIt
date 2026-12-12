@@ -66,8 +66,8 @@ RecordIt > Settings stores two independent choices in
 
 - `asrMode`: `local` (default) transcribes on-device — in-browser Whisper on
   the web, the platform ASR engine on native. `api` posts short segments to the
-  companion proxy's `/v1/transcribe` (web only; experimental, only OpenAI has
-  been tested).
+  companion proxy's `/v1/transcribe` (web only; cloud transcription, Qwen3-ASR
+  by default).
 - `translationMode`: `local` (default) requests on-device ML Kit plus the local
   extractive pack; `api` routes translation and study packs through the proxy's
   provider chat endpoint, the pack only with the `summary_cloud` scope granted.

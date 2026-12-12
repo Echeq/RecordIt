@@ -16,6 +16,9 @@ import {
   errorBody,
   isAllowedAudioMimeType,
   MAX_TRANSCRIBE_AUDIO_BYTES,
+  parseAudioContentType,
+  pcmUploadError,
+  PCM_MIME_TYPE,
   validateStudyPackBody,
   validateStudyPackMergeBody,
   validateTranslateBody,
@@ -169,7 +172,9 @@ export async function handleTranslate(
  *
  * Raw audio arrives from the transport layer, which has already enforced the
  * 10 MB read limit. Consent, language, emptiness, size and MIME type are
- * validated here so the provider only ever sees an accepted payload.
+ * validated here so the provider only ever sees an accepted payload. Raw PCM
+ * must also be 16 kHz and hold whole samples; the audio itself is passed on
+ * unchanged and the provider decides how each transcription API handles it.
  */
 export async function handleTranscribe(
   input: TranscribeRequestBody,
@@ -212,19 +217,33 @@ export async function handleTranscribe(
     };
   }
 
-  if (!isAllowedAudioMimeType(input.mimeType)) {
+  const contentType = parseAudioContentType(input.mimeType);
+
+  if (!isAllowedAudioMimeType(contentType.mimeType)) {
     return {
       status: 400,
       body: errorBody("validation_error", "Invalid transcribe request.", [
-        "content-type: expected audio/webm, audio/mp4, audio/ogg or audio/wav",
+        "content-type: expected audio/webm, audio/mp4, audio/ogg, audio/wav or audio/pcm",
       ]),
     };
+  }
+
+  if (contentType.mimeType === PCM_MIME_TYPE) {
+    const problem = pcmUploadError(contentType, input.audio.length);
+    if (problem !== undefined) {
+      return {
+        status: 400,
+        body: errorBody("validation_error", "Invalid transcribe request.", [
+          problem,
+        ]),
+      };
+    }
   }
 
   try {
     const result = await deps.provider.transcribe(
       input.audio,
-      input.mimeType,
+      contentType.mimeType,
       input.language,
     );
     const body: TranscribeResponseBody = { text: result.text };

@@ -44,12 +44,24 @@ Full guide: [With npm](docs/install-npm.md).
 
 You need Podman or Docker.
 
+Ready-made image (no build, no Node.js):
+
+```sh
+docker run -d --name recordit -p 8080:8080 ghcr.io/echeq/recordit:latest
+podman run -d --name recordit -p 8080:8080 ghcr.io/echeq/recordit:latest
+```
+
+Open http://localhost:8080.
+
+The image is published by the project's "Publish image" workflow on GitHub; until
+the first publication, build it yourself with the commands below.
+
+Build it yourself:
+
 ```sh
 podman build --format docker -f Containerfile -t bingyan-recordit:distroless .
 podman run -d --name bingyan-host -p 8080:8080 bingyan-recordit:distroless
 ```
-
-Open http://localhost:8080.
 
 Full guide: [With Podman or Docker](docs/install-podman.md).
 

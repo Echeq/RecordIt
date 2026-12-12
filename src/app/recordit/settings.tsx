@@ -21,14 +21,17 @@ import {
 import {
   ADMIN_TOKEN_INCORRECT_MESSAGE,
   DEFAULT_AI_SETTINGS,
-  DEFAULT_TRANSCRIPTION_BASE_URL,
   MASKED_KEY_DISPLAY,
   PPIO_BASE_URL,
   PPIO_CHAT_MODEL_PRESETS,
+  QWEN_ASR_BASE_URL,
+  QWEN_ASR_MODEL,
+  QWEN_ASR_REALTIME_MODEL,
   SETTINGS_TOKEN_HINT,
   SETTINGS_TOKEN_REQUIRED_MESSAGE,
   clearAiSettings,
   clearTranscriptionApi,
+  defaultTranscriptionBaseUrl,
   fetchSettingsStatus,
   getSettingsToken,
   isPpioBaseUrl,
@@ -83,8 +86,7 @@ interface PipelineOption {
 /**
  * Voice → Transcription choices.
  *
- * API transcription is explicitly experimental: only OpenAI has been tested;
- * PPIO, DeepSeek and generic OpenAI-compatible providers are unverified.
+ * API transcription uses Alibaba Cloud Qwen3-ASR through the companion proxy.
  */
 const ASR_OPTIONS: readonly PipelineOption[] = [
   {
@@ -96,7 +98,7 @@ const ASR_OPTIONS: readonly PipelineOption[] = [
     id: "api",
     title: "API",
     body: "Server transcription through the companion proxy.",
-    sublabel: "Experimental — only OpenAI tested",
+    sublabel: "Qwen3-ASR through the companion proxy.",
   },
 ];
 
@@ -237,15 +239,74 @@ function providerChoiceOf(settings: AiSettings): ProviderChoice {
   return settings.baseUrl === DEEPSEEK_BASE_URL ? "deepseek" : "generic";
 }
 
-/** Builds the form from stored settings; the key inputs always start blank. */
+/**
+ * Server transcription models offered by the API card.
+ *
+ * Cloud transcription uses Alibaba Cloud Qwen3-ASR only, so the OpenAI ids
+ * are no longer offered: a stored one opens the card on the default Qwen
+ * model, while a genuinely custom id stays on the Custom tab.
+ */
+const TRANSCRIBE_MODELS = [QWEN_ASR_MODEL, QWEN_ASR_REALTIME_MODEL] as const;
+
+/** OpenAI transcription models stored before the switch to Qwen3-ASR. */
+const RETIRED_TRANSCRIBE_MODELS: readonly string[] = [
+  "whisper-1",
+  "gpt-4o-transcribe",
+];
+
+/** Segmented-tab items for the transcription model selector. */
+const TRANSCRIBE_MODEL_TABS: readonly {
+  readonly key: string;
+  readonly label: string;
+}[] = [
+  ...TRANSCRIBE_MODELS.map((model) => ({ key: model, label: model })),
+  { key: "custom", label: "Custom" },
+];
+
+/** One-line description under the model tabs; it covers both Qwen models. */
+const TRANSCRIBE_MODEL_HELP =
+  "qwen3-asr-flash sends each 5-second clip in one request. qwen3-asr-flash-realtime uses the realtime service.";
+
+/** Same line for the Custom tab, which has no preset to describe. */
+const TRANSCRIBE_CUSTOM_HELP = "Use a model id Alibaba Cloud Bailian accepts.";
+
+/** Hint under the Custom transcription model input. */
+const TRANSCRIBE_CUSTOM_HINT = "Model id Alibaba Cloud Bailian accepts.";
+
+/** Where to get a key, and which base URLs the Qwen3-ASR endpoint accepts. */
+const TRANSCRIBE_CAPTION =
+  "Create an API key at bailian.console.aliyun.com. If your console shows a workspace address, paste it as the base URL; it must end in /api/v1 or /compatible-mode/v1.";
+
+/** True for a model that the selector can show without the Custom input. */
+function isPresetTranscribeModel(value: string): boolean {
+  return (TRANSCRIBE_MODELS as readonly string[]).includes(value);
+}
+
+/** Maps a stored model onto the tabs the card offers today. */
+function offeredTranscribeModel(stored: string): string {
+  return RETIRED_TRANSCRIBE_MODELS.includes(stored.trim())
+    ? QWEN_ASR_MODEL
+    : stored;
+}
+
+/**
+ * Builds the form from stored settings; the key inputs always start blank.
+ *
+ * The card only offers Qwen3-ASR, so settings stored with the old
+ * OpenAI-compatible defaults open on the Qwen endpoint. Nothing is written
+ * back until the user presses Save.
+ */
 function draftFromSettings(settings: AiSettings): AiDraft {
   return {
     apiKey: "",
     baseUrl: settings.baseUrl,
     chatModel: settings.chatModel,
-    transcribeModel: settings.transcribeModel,
+    transcribeModel: offeredTranscribeModel(settings.transcribeModel),
     transcriptionApiKey: "",
-    transcriptionBaseUrl: settings.transcriptionBaseUrl,
+    transcriptionBaseUrl:
+      settings.transcriptionApi === "qwen-asr"
+        ? settings.transcriptionBaseUrl
+        : QWEN_ASR_BASE_URL,
     provider: settings.provider,
     remember: settings.remember,
   };
@@ -321,33 +382,6 @@ const LOCAL_MODEL_TABS: readonly {
 
 const LOCAL_MODEL_NOTE =
   "Applies to the next recording. Stored on this device.";
-
-/** Server transcription models offered by the API card. */
-const TRANSCRIBE_MODELS = ["whisper-1", "gpt-4o-transcribe"] as const;
-
-type KnownTranscribeModel = (typeof TRANSCRIBE_MODELS)[number];
-
-/** Segmented-tab items for the API transcription model selector. */
-const TRANSCRIBE_MODEL_TABS: readonly {
-  readonly key: string;
-  readonly label: string;
-}[] = [
-  ...TRANSCRIBE_MODELS.map((model) => ({ key: model, label: model })),
-  { key: "custom", label: "Custom" },
-];
-
-/** One-line description of the selected transcription model. */
-const TRANSCRIBE_MODEL_HELP: Record<string, string> = {
-  "whisper-1": "OpenAI · paid per audio minute.",
-  "gpt-4o-transcribe":
-    "OpenAI · newer and more accurate · paid per audio minute.",
-  custom: "Use the audio endpoint of an OpenAI-compatible provider.",
-};
-
-/** True for a model that the selector can show without the Custom input. */
-function isKnownTranscribeModel(value: string): value is KnownTranscribeModel {
-  return (TRANSCRIBE_MODELS as readonly string[]).includes(value);
-}
 
 /** Two-line hint under the Admin token field. */
 const ADMIN_TOKEN_HINT = `Required to change the key. Find it in the proxy logs:\n${SETTINGS_TOKEN_HINT}`;
@@ -564,11 +598,11 @@ export default function RecordItSettingsScreen() {
   // Custom transcription is not a model id of its own: it reveals the free-text
   // field and preserves whatever the user last typed there.
   const [customTranscribe, setCustomTranscribe] = useState<boolean>(
-    () => !isKnownTranscribeModel(draft.transcribeModel),
+    () => !isPresetTranscribeModel(draft.transcribeModel),
   );
   const [customTranscribeModel, setCustomTranscribeModel] = useState<string>(
     () =>
-      isKnownTranscribeModel(draft.transcribeModel)
+      isPresetTranscribeModel(draft.transcribeModel)
         ? ""
         : draft.transcribeModel,
   );
@@ -804,7 +838,7 @@ export default function RecordItSettingsScreen() {
         }
         return;
       }
-      if (!isKnownTranscribeModel(choice)) {
+      if (!isPresetTranscribeModel(choice)) {
         return;
       }
       setCustomTranscribe(false);
@@ -848,7 +882,7 @@ export default function RecordItSettingsScreen() {
         if (transcriptionApiKey.length === 0) {
           setSave({
             kind: "failed",
-            message: "Enter an OpenAI API key before saving transcription.",
+            message: "Enter an Alibaba Cloud API key before saving transcription.",
           });
           return;
         }
@@ -875,6 +909,7 @@ export default function RecordItSettingsScreen() {
         transcribeModel: draft.transcribeModel,
         transcriptionApiKey,
         transcriptionBaseUrl: draft.transcriptionBaseUrl,
+        transcriptionApi: "qwen-asr",
         provider: draft.provider,
         remember: draft.remember,
       });
@@ -977,20 +1012,24 @@ export default function RecordItSettingsScreen() {
       transcribeModel: storedAi.transcribeModel,
       transcriptionApiKey: storedAi.transcriptionApiKey,
       transcriptionBaseUrl: storedAi.transcriptionBaseUrl,
+      transcriptionApi: storedAi.transcriptionApi,
       provider: storedAi.provider,
       remember: storedAi.remember,
     };
     const result = await clearTranscriptionApi(current);
 
     if (result.kind === "cleared") {
+      // The key and the custom endpoint go and the form returns to the Qwen3
+      // ASR endpoint, the only one the card offers.
+      const clearedBaseUrl = defaultTranscriptionBaseUrl("qwen-asr");
       setStoredAi({
         ...current,
         transcriptionApiKey: "",
-        transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+        transcriptionBaseUrl: clearedBaseUrl,
       });
       updateDraft({
         transcriptionApiKey: "",
-        transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+        transcriptionBaseUrl: clearedBaseUrl,
       });
       setEditingAsrKey(false);
       const refreshed = await fetchSettingsStatus();
@@ -1002,7 +1041,7 @@ export default function RecordItSettingsScreen() {
           transcription: {
             ...refreshed.status.transcription,
             configured: false,
-            baseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+            baseUrl: clearedBaseUrl,
           },
         });
         setStatusError(null);
@@ -1040,6 +1079,7 @@ export default function RecordItSettingsScreen() {
     storedAi.transcribeModel,
     storedAi.transcriptionApiKey,
     storedAi.transcriptionBaseUrl,
+    storedAi.transcriptionApi,
     updateDraft,
   ]);
 
@@ -1229,7 +1269,7 @@ export default function RecordItSettingsScreen() {
                 configured={asrKeyPresent}
                 editing={editingAsrKey}
                 inputTestID="asr-api-key"
-                label="OpenAI API key"
+                label="Alibaba Cloud API key"
                 onCancel={onCancelAsrKey}
                 onChangeText={(value) =>
                   updateDraft({ transcriptionApiKey: value })
@@ -1246,7 +1286,7 @@ export default function RecordItSettingsScreen() {
                     style={styles.optionSublabel}
                     testID="asr-api-sublabel"
                   >
-                    Experimental — only OpenAI tested
+                    Qwen3-ASR through the companion proxy
                   </Text>
                 </View>
                 <SegmentedTabs
@@ -1258,13 +1298,16 @@ export default function RecordItSettingsScreen() {
                   value={customTranscribe ? "custom" : draft.transcribeModel}
                 />
                 <Text style={styles.fieldHint} testID="ai-transcribe-model-help">
-                  {TRANSCRIBE_MODEL_HELP[
-                    customTranscribe ? "custom" : draft.transcribeModel
-                  ] ?? TRANSCRIBE_MODEL_HELP.custom}
+                  {customTranscribe
+                    ? TRANSCRIBE_CUSTOM_HELP
+                    : TRANSCRIBE_MODEL_HELP}
+                </Text>
+                <Text style={styles.caption} testID="asr-api-caption">
+                  {TRANSCRIBE_CAPTION}
                 </Text>
                 {customTranscribe ? (
                   <AiField
-                    hint="Model id the endpoint accepts for /audio/transcriptions."
+                    hint={TRANSCRIBE_CUSTOM_HINT}
                     label="Custom model"
                     onChangeText={onChangeCustomTranscribeModel}
                     placeholder="e.g. whisper-large-v3"
@@ -1369,7 +1412,7 @@ export default function RecordItSettingsScreen() {
                       style={styles.summaryValue}
                       testID="asr-summary-provider"
                     >
-                      OpenAI
+                      Alibaba Cloud Bailian
                     </Text>
                   </View>
                   <View style={styles.summaryRow}>

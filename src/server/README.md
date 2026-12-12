@@ -34,6 +34,12 @@ storage.
 | `SETTINGS_TOKEN` | generated | Admin token required by `POST`/`DELETE /v1/settings`. When unset, an 8-character token is generated and logged once at startup; when set, the value is used and never logged. |
 | `STUDY_PACK_SKILL_DIR` | empty | Optional directory that contains the `study-pack` Skill folder. When unset, the proxy reads `.opencode/skills/study-pack` from the repository or `/app/server/skills/study-pack` inside the container. |
 
+The app's Settings card (**Voice → Transcription → API**) uses Alibaba Cloud
+Qwen3-ASR instead (`qwen3-asr-flash` by default) and sends
+`transcriptionApi: "qwen-asr"`; `transcribeModel` is then the Qwen model, and
+the `whisper-1` default above applies only to the OpenAI-compatible
+transcription service.
+
 Keys live only in the server process environment. Nothing logs key values or
 transcript text. The generated settings token is the one exception: it is
 printed once at startup so the operator can enter it in the **Admin token**
@@ -86,12 +92,13 @@ One translation per input segment, in input order.
 
 ### `POST /v1/transcribe`
 
-Server-side speech-to-text through the OpenAI transcription API. The request
-body is the raw audio, not JSON, and it is capped at **10 MB**.
+Server-side speech-to-text through the configured transcription API
+(OpenAI-compatible by default, or Alibaba Cloud Qwen3-ASR). The request body
+is the raw audio, not JSON.
 
 | Header | Required | Value |
 | --- | --- | --- |
-| `content-type` | yes | `audio/webm`, `audio/mp4`, `audio/ogg` or `audio/wav` |
+| `content-type` | yes | `audio/webm`, `audio/mp4`, `audio/ogg`, `audio/wav` or `audio/pcm;rate=16000` (raw 16-bit mono PCM at 16 kHz) |
 | `x-language` | yes | `zh` or `en` |
 | `x-consent` | yes | `true` (any other value is treated as no consent) |
 
@@ -109,11 +116,28 @@ curl -s -X POST localhost:8787/v1/transcribe \
 { "text": "今天讲线性代数" }
 ```
 
-The proxy calls `${OPENAI_BASE_URL}/audio/transcriptions` with the configured
-`OPENAI_TRANSCRIBE_MODEL`. The provider key stays in the server process. If
-`OPENAI_API_KEY` is missing the endpoint returns `503
-transcription_unavailable`; it never falls back to a local or client-side
-transcription.
+The request body is the audio (`audio/webm`, `audio/mp4`, `audio/ogg`,
+`audio/wav`, or `audio/pcm;rate=16000` for raw 16-bit mono PCM at 16 kHz).
+With the default transcription API the proxy forwards the clip to
+`{transcriptionBaseUrl}/audio/transcriptions`. With
+`transcriptionApi: "qwen-asr"` in the settings it calls Alibaba Cloud: for
+`qwen3-asr-flash` through
+`POST {transcriptionBaseUrl}/services/aigc/multimodal-generation/generation`
+when the base URL ends in `/api/v1` (or
+`POST {transcriptionBaseUrl}/chat/completions` when it ends in
+`/compatible-mode/v1`), and for `qwen3-asr-flash-realtime` through the
+WebSocket service
+`wss://{host}/api-ws/v1/realtime?model=qwen3-asr-flash-realtime` (PCM only;
+events `session.update`, `input_audio_buffer.append`,
+`input_audio_buffer.commit`, `session.finish`; the transcript is collected
+from `conversation.item.input_audio_transcription.completed`). Every request
+has a 20-second deadline; audio over 7 MB before encoding is refused with
+`413 payload_too_large`; a base URL with another ending gives
+`502 transcription_provider_error`.
+
+The provider key stays in the server process. If `OPENAI_API_KEY` is missing
+the endpoint returns `503 transcription_unavailable`; it never falls back to
+a local or client-side transcription.
 
 Privacy: audio is held in memory only for the duration of the request, is
 never written to disk, and is never logged. It is forwarded to the configured
@@ -287,11 +311,14 @@ the file.
 Runtime provider credentials. `GET` is public and returns only the status
 projection: `configured`, `baseUrl`, `chatModel`, `transcribeModel`,
 `provider`, `source`, and a nested `transcription: { configured, baseUrl }`
-summary. It never returns a key.
+summary. It never returns a key. The status also includes the selected
+`transcriptionApi` (`openai` or `qwen-asr`).
 
 `POST` accepts the chat credentials (`apiKey`, `baseUrl`, `chatModel`,
-`transcribeModel`, `provider`) and the independent transcription credentials
-`transcriptionApiKey` and `transcriptionBaseUrl`. An empty
+`transcribeModel`, `provider`), the independent transcription credentials
+`transcriptionApiKey` and `transcriptionBaseUrl`, and the optional
+`transcriptionApi` (`openai` or `qwen-asr`), which selects the API used by
+`POST /v1/transcribe`; without it the OpenAI-compatible API is used. An empty
 `transcriptionApiKey` clears it and falls back to the chat key; both keys stay
 in the proxy's memory only and are never echoed in a response.
 
@@ -304,9 +331,12 @@ in the proxy's memory only and are never echoed in a response.
   "provider": "generic",
   "transcribeModel": "whisper-1",
   "transcriptionApiKey": "sk-openai...",
-  "transcriptionBaseUrl": "https://api.openai.com/v1"
+  "transcriptionBaseUrl": "https://api.openai.com/v1",
+  "transcriptionApi": "openai"
 }
 ```
+
+The example shows the OpenAI-compatible service, for which `whisper-1` is the proxy default; the app's Settings card sends Alibaba Cloud Qwen3-ASR values instead: `transcriptionApi: "qwen-asr"`, `transcribeModel` set to the Qwen model (`qwen3-asr-flash` by default) and the matching key and base URL.
 
 `POST` and `DELETE` change credentials and require the admin token:
 
@@ -336,10 +366,14 @@ The body is tiny (`{ "target": "chat" }`) and requires the same
 
 - `chat` sends one `chat/completions` request with a `ping` message and
   `max_tokens: 1`, using the saved chat key, base URL and model.
-- `transcription` uploads a **0.25 s silent WAV** built in memory to
-  `${baseUrl}/audio/transcriptions` with the saved transcription key and model.
-  The silent probe checks the key, base URL and model without sending real
-  audio; some endpoints reject a zero-byte file, so it sends silence.
+- `transcription` sends a **0.25 s silent clip** built in memory, in one of
+  three ways: as a WAV to the OpenAI-compatible endpoint
+  (`${baseUrl}/audio/transcriptions`) with the saved transcription key and
+  model when the default transcription API is used, as a WAV data URI to
+  Alibaba Cloud with `qwen3-asr-flash`, or as silent PCM over the realtime
+  WebSocket with `qwen3-asr-flash-realtime`. The silent probe checks the key,
+  base URL and model without sending real audio; some endpoints reject a
+  zero-byte file, so it sends silence.
 
 `200` returns `{ "ok": true, "detail", "model", "baseUrl" }` and never a key.
 Both probes stop after **10 seconds**. A transport failure or timeout, and any
@@ -366,7 +400,7 @@ Errors use one envelope:
 | 401 | `settings_locked` | `POST`/`DELETE /v1/settings` or `POST /v1/settings/test` was called without a valid `x-settings-token`. |
 | 404 | `not_found` | Unknown path. |
 | 405 | `method_not_allowed` | Wrong verb for a known path. |
-| 413 | `payload_too_large` | JSON body exceeds 2 MB, or transcribe audio exceeds 10 MB. |
+| 413 | `payload_too_large` | JSON body exceeds 2 MB, transcribe audio exceeds 10 MB, or audio for Qwen over the HTTP models exceeds 7 MB before encoding. |
 | 502 | `provider_error` / `invalid_provider_response` / `provider_unavailable` | Live provider failed, or returned a study pack or merged pack that failed schema or citation validation (malformed output included). |
 | 503 | `transcription_unavailable` | `/v1/transcribe` was called without a server-side `OPENAI_API_KEY`. |
 | 500 | `internal_error` | Unexpected server failure. |

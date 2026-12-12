@@ -95,8 +95,9 @@ API key and the admin token, then press **Save**. The base URL and default chat
 model are filled automatically, and the model tabs show the exact model id.
 Each card keeps its base URL under an **Advanced** toggle, collapsed by default.
 **Voice → Transcription → API** configures server transcription with its own
-**OpenAI API key**, **Transcription model** and **Admin token**, independent of
-the chat provider.
+**Alibaba Cloud API key**, **Transcription model** (Qwen3-ASR,
+`qwen3-asr-flash` by default) and **Admin token**, independent of the chat
+provider; see [Transcription key](ai-setup.md#transcription-key).
 
 The **PPIO** pill auto-fills the OpenAI-compatible base URL
 `https://api.ppio.com/openai/v1` (the proxy appends `/chat/completions`, so the
@@ -118,19 +119,23 @@ The browser posts to the proxy's `POST /v1/settings`, so no
 **Clear** deletes the chat key with `DELETE /v1/settings`.
 
 `POST /v1/settings` accepts the transcription credentials as separate fields,
-`transcriptionApiKey` and `transcriptionBaseUrl`, alongside `apiKey`,
-`baseUrl`, `chatModel`, `transcribeModel` and `provider`. `GET /v1/settings`
-returns the status projection with a nested transcription summary and no key:
+`transcriptionApiKey`, `transcriptionBaseUrl` and `transcriptionApi`
+(`"openai"` or `"qwen-asr"`; the app's Settings card sends `"qwen-asr"`),
+alongside `apiKey`, `baseUrl`, `chatModel`, `transcribeModel` and `provider`.
+`GET /v1/settings` returns the status projection with a nested transcription
+summary, the selected `transcriptionApi` and no key. The example pairs an
+OpenAI chat provider with the card's default, Alibaba Cloud Qwen3-ASR:
 
 ```json
 {
   "configured": true,
   "baseUrl": "https://api.openai.com/v1",
   "chatModel": "gpt-4o-mini",
-  "transcribeModel": "whisper-1",
+  "transcribeModel": "qwen3-asr-flash",
   "provider": "openai",
   "source": "runtime",
-  "transcription": { "configured": true, "baseUrl": "https://api.openai.com/v1" }
+  "transcription": { "configured": true, "baseUrl": "https://dashscope.aliyuncs.com/api/v1" },
+  "transcriptionApi": "qwen-asr"
 }
 ```
 
@@ -156,11 +161,12 @@ form draft, so save the card first.
 
 - **Chat** sends one `chat/completions` request with a single `ping` message
   and `max_tokens: 1`, using the saved chat key, base URL and model.
-- **Transcription** uploads a **0.25 s silent WAV** generated in memory to
-  `${baseUrl}/audio/transcriptions` with the saved model. The silent probe
-  verifies the OpenAI key, base URL and model without uploading real audio;
-  some endpoints reject a zero-byte upload, which is why it sends silence
-  rather than an empty file.
+- **Transcription** uploads a **0.25 s silent WAV** generated in memory with
+  the saved model, to Alibaba Cloud Qwen3-ASR by default or to
+  `${baseUrl}/audio/transcriptions` for the OpenAI-compatible service. The
+  silent probe verifies the transcription key, base URL and model without
+  uploading real audio; some endpoints reject a zero-byte upload, which is why
+  it sends silence rather than an empty file.
 
 A successful probe returns the status projection and **never the key**:
 
@@ -295,30 +301,39 @@ and where translation and study packs run are chosen separately:
 | --- | --- | --- | --- |
 | Local | Local | In-browser Whisper (Transformers.js, in-page) | On-device ML Kit + local extractive pack (native only) |
 | Local | API | In-browser Whisper (Transformers.js, in-page) | Proxy + provider chat API |
-| API | Local | Server Whisper (`POST /v1/transcribe` on the proxy) | On-device ML Kit + local extractive pack (native only) |
-| API | API | Server Whisper (`POST /v1/transcribe` on the proxy) | Proxy + provider chat API |
+| API | Local | Cloud transcription through the proxy (`POST /v1/transcribe`) | On-device ML Kit + local extractive pack (native only) |
+| API | API | Cloud transcription through the proxy (`POST /v1/transcribe`) | Proxy + provider chat API |
 
-API transcription uses the **separate OpenAI credentials from the ASR API
-card** (Voice → Transcription → API): its own key, base URL and transcription
-model, independent of the chat provider. The chat provider pill controls
-translation and study packs only; `openai` and `generic` both serve chat
-completions, and a DeepSeek or PPIO chat key can be paired with an OpenAI
-transcription key. Local ASR paired with API translation shows the ASR label
-"Local Whisper (on-device) (translation via API)" so users know the audio stays
-local while transcript text leaves the device.
+API transcription uses the **separate credentials from the ASR API card**
+(Voice → Transcription → API): its own Alibaba Cloud API key, base URL and
+Qwen3-ASR transcription model, independent of the chat provider. The chat
+provider pill controls translation and study packs only; `openai` and
+`generic` both serve chat completions, and a DeepSeek or PPIO chat key can be
+paired with an Alibaba Cloud transcription key. Local ASR paired with API
+translation shows the ASR label "Local Whisper (on-device) (translation via
+API)" so users know the audio stays local while transcript text leaves the
+device.
 
-The ASR API card offers three server transcription models, all paid per audio
-minute to the OpenAI transcription key; Local stays free and on-device:
+The ASR API card offers these Alibaba Cloud Qwen3-ASR models, billed to the
+Alibaba Cloud key (see [Transcription key](ai-setup.md#transcription-key) for
+setup and prices); Local stays free and on-device:
 
 | API transcription model | Notes |
 | --- | --- |
-| `whisper-1` | OpenAI's original speech-to-text model |
-| `gpt-4o-transcribe` | OpenAI's newer, more accurate model |
-| Custom | Any model id an OpenAI-compatible provider exposes at `/audio/transcriptions` |
+| `qwen3-asr-flash` (default) | Each 5-second clip is sent as one request |
+| `qwen3-asr-flash-realtime` | The realtime service; the app still sends the audio in 5-second clips |
+| Custom | Another model id that Alibaba Cloud Bailian accepts |
 
-The card defaults its base URL to `https://api.openai.com/v1`. Because
-transcription has its own credentials, any chat provider (OpenAI, DeepSeek,
-PPIO or Generic) can be combined with API transcription.
+The card fills in the base URL `https://dashscope.aliyuncs.com/api/v1`
+automatically. Because transcription has its own credentials, any chat
+provider (OpenAI, DeepSeek, PPIO or Generic) can be combined with API
+transcription.
+
+For advanced users the proxy also still accepts an OpenAI-compatible
+transcription service, such as `whisper-1` or `gpt-4o-transcribe` at
+`/audio/transcriptions`. It is not offered in the card: it is configured with
+the `OPENAI_*` environment variables or with a direct `POST /v1/settings` that
+sends `transcriptionApi: "openai"`.
 
 ## Local Whisper (in-browser, default)
 
@@ -425,19 +440,29 @@ microphone is opened; if no engine source loads, the error is
 The web build records with `MediaRecorder` in **5 s segments** and posts each
 closed segment to `POST /v1/transcribe` with `content-type: audio/webm`,
 `x-language: zh` or `en`, and `x-consent: true`. The proxy owns the provider
-key and calls the OpenAI-compatible audio transcription endpoint; the browser
-never sees a secret. Segments are transcribed in recording order and have no
-interim text, so a final transcript row appears after each segment round trip,
-typically about **5-8 s** from the start of that segment.
+key and calls the transcription service configured for it: Alibaba Cloud
+Qwen3-ASR by default (key and model saved from the app's Settings card), or the
+OpenAI-compatible audio transcription endpoint configured through the
+environment. The browser never sees a secret. Segments are transcribed in
+recording order and have no interim text, so a final transcript row appears
+after each segment round trip, typically about **5-8 s** from the start of that
+segment.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `OPENAI_API_KEY` | empty | Optional startup key for server transcription; also enables live translation and study packs when `STUB_MODE=false`. Settings → AI API is the runtime alternative. |
-| `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Speech-to-text model used by `/v1/transcribe`. |
+| `OPENAI_API_KEY` | empty | Optional startup key for the OpenAI-compatible transcription service; also enables live translation and study packs when `STUB_MODE=false`. Settings → AI API is the runtime alternative. |
+| `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Speech-to-text model used by `/v1/transcribe` for the OpenAI-compatible service. |
 | `STUB_MODE` | `false` in the server, `true` in the image | Set to `false` together with a key for real translation and study packs. Stub mode never enables transcription. |
 
-Each uploaded segment is limited to **10 MB**; larger bodies are rejected by
-the proxy before any provider call. Without a key configured in Settings or
+The two transcription defaults above configure the OpenAI-compatible service.
+The app's default, Alibaba Cloud Qwen3-ASR, is configured in Settings →
+**Voice → Transcription → API** instead, with its own key and model, and
+values saved there take the place of the environment defaults. The RecordIt
+team has not yet tested cloud transcription with a real Alibaba Cloud key.
+
+Each uploaded segment is limited to **10 MB**, and to 7 MB before encoding for
+the Qwen3-ASR HTTP models; larger bodies are rejected by the proxy before any
+provider call. Without a key configured in Settings or
 via `OPENAI_API_KEY`, `POST /v1/transcribe` returns **503** with a typed error
 instead of a transcript:
 
@@ -451,8 +476,10 @@ cat /tmp/tr.json
 # {"error":{"code":"transcription_unavailable","message":"Server transcription requires an API key. Set it in the proxy settings."}}
 ```
 
-To enable server transcription, pass a key at run time (never bake it into the
-image or an `EXPO_PUBLIC_*` variable):
+To enable server transcription for the OpenAI-compatible service, pass a key
+at run time (never bake it into the image or an `EXPO_PUBLIC_*` variable). For
+the app's default, Alibaba Cloud Qwen3-ASR, no variable is needed: the key is
+saved in Settings → **Voice → Transcription → API**.
 
 ```sh
 podman run -d --name bingyan-host -p 8080:8080 \
@@ -462,9 +489,9 @@ podman run -d --name bingyan-host -p 8080:8080 \
 ```
 
 `STUB_MODE=false` is only needed for real translation and study packs;
-transcription itself reads `OPENAI_API_KEY` directly. The current host can
-stay running without a key (`/health` still reports stub mode) until the key
-is supplied.
+transcription itself reads `OPENAI_API_KEY` directly for the
+OpenAI-compatible service. The current host can stay running without a key
+(`/health` still reports stub mode) until the key is supplied.
 
 **Privacy:** each audio segment leaves the browser to the proxy container and
 then to the transcription provider. Record only with participant consent, and
@@ -587,7 +614,7 @@ podman cp tmp-inspect:/app/web ./tmp-web
 grep -R "Local Whisper" -n ./tmp-web/_expo/static/js | head
 grep -R "localModelPath" -n ./tmp-web/_expo/static/js | head
 grep -R '"/vendor/' -n ./tmp-web/_expo/static/js | head
-grep -R "Web server transcription" -n ./tmp-web/_expo/static/js | head
+grep -R "Cloud transcription (Qwen3-ASR)" -n ./tmp-web/_expo/static/js | head
 grep -R "x-consent" -n ./tmp-web/_expo/static/js | head
 podman rm tmp-inspect && rm -rf ./tmp-web
 ```
@@ -595,7 +622,7 @@ podman rm tmp-inspect && rm -rf ./tmp-web
 The greps hit the web bundle: `Local Whisper` is the default web ASR label,
 `localModelPath` and the `"/vendor/…"` literals prove the engine and model are
 pinned to the image's own origin (the loader still lists the public CDNs as
-last-resort fallbacks), `Web server transcription (Whisper)` is the cloud-mode
+last-resort fallbacks), `Cloud transcription (Qwen3-ASR)` is the cloud-mode
 label, and `x-consent` appears in the `/v1/transcribe` upload adapter.
 `getUserMedia` remains in the web recorder port.
 

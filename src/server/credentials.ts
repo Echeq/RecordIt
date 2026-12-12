@@ -6,7 +6,12 @@
  * live only in memory: they are never written to disk and never logged.
  */
 
-import { ApiError } from "./contracts";
+import {
+  ALLOWED_TRANSCRIPTION_APIS,
+  ApiError,
+  isTranscriptionApi,
+  type TranscriptionApi,
+} from "./contracts";
 
 /** Where the credentials currently in use came from. */
 export type CredentialSource = "env" | "runtime" | "none";
@@ -39,9 +44,15 @@ export interface RuntimeCredentials {
   readonly transcriptionApiKey: string;
   /**
    * Base URL used for audio transcription. Always an absolute http(s) URL:
-   * it defaults to `DEFAULT_TRANSCRIPTION_BASE_URL` when unset.
+   * it defaults to `DEFAULT_TRANSCRIPTION_BASE_URL` when unset. With
+   * `"qwen-asr"` it must be an Alibaba Cloud compatible-mode base URL.
    */
   readonly transcriptionBaseUrl: string;
+  /**
+   * Which API transcribes audio. Both kinds use the transcription key, base
+   * URL and model above; the environment only configures `"openai"`.
+   */
+  readonly transcriptionApi: TranscriptionApi;
   readonly provider: AiProviderKind;
   readonly source: CredentialSource;
 }
@@ -68,6 +79,8 @@ export interface CredentialUpdate {
   readonly transcribeModel?: string;
   readonly transcriptionApiKey?: string;
   readonly transcriptionBaseUrl?: string;
+  /** Optional; `"openai"` when omitted. */
+  readonly transcriptionApi?: TranscriptionApi;
   readonly provider?: AiProviderKind;
 }
 
@@ -85,6 +98,7 @@ export interface PublicCredentials {
     readonly configured: boolean;
     readonly baseUrl: string;
   };
+  readonly transcriptionApi: TranscriptionApi;
   readonly provider: AiProviderKind;
   readonly source: CredentialSource;
 }
@@ -110,6 +124,7 @@ const ALLOWED_UPDATE_FIELDS = [
   "transcribeModel",
   "transcriptionApiKey",
   "transcriptionBaseUrl",
+  "transcriptionApi",
   "provider",
 ] as const;
 
@@ -264,6 +279,23 @@ function readProvider(
   return value as AiProviderKind;
 }
 
+function readTranscriptionApi(
+  value: unknown,
+  fallback: TranscriptionApi,
+  errors: string[],
+): TranscriptionApi {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (!isTranscriptionApi(value)) {
+    errors.push(
+      `transcriptionApi: expected one of ${ALLOWED_TRANSCRIPTION_APIS.join(", ")}`,
+    );
+    return fallback;
+  }
+  return value;
+}
+
 function initialCredentials(initial: CredentialDefaults): RuntimeCredentials {
   const apiKey = (initial.apiKey ?? "").trim();
   const transcriptionApiKey = (initial.transcriptionApiKey ?? "").trim();
@@ -277,6 +309,9 @@ function initialCredentials(initial: CredentialDefaults): RuntimeCredentials {
     transcribeModel: initial.transcribeModel,
     transcriptionApiKey,
     transcriptionBaseUrl,
+    // The environment can only describe the OpenAI-compatible endpoint;
+    // Qwen3-ASR is selected through POST /v1/settings.
+    transcriptionApi: "openai",
     provider: initial.provider ?? "openai",
     source: apiKey.length > 0 ? "env" : "none",
   };
@@ -292,6 +327,7 @@ function toPublic(value: RuntimeCredentials): PublicCredentials {
       configured: value.transcriptionApiKey.length > 0,
       baseUrl: value.transcriptionBaseUrl,
     },
+    transcriptionApi: value.transcriptionApi,
     provider: value.provider,
     source: value.source,
   };
@@ -352,6 +388,11 @@ export function createCredentialStore(
         defaults.transcriptionBaseUrl ?? DEFAULT_TRANSCRIPTION_BASE_URL,
         errors,
       );
+      const transcriptionApi = readTranscriptionApi(
+        input.transcriptionApi,
+        defaults.transcriptionApi,
+        errors,
+      );
       const provider = readProvider(input.provider, defaults.provider ?? "openai", errors);
 
       if (errors.length > 0 || apiKey === undefined) {
@@ -367,6 +408,7 @@ export function createCredentialStore(
         transcribeModel,
         transcriptionApiKey,
         transcriptionBaseUrl,
+        transcriptionApi,
         provider,
         source: "runtime",
       };

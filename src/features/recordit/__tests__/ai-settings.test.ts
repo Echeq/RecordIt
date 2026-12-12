@@ -102,16 +102,20 @@ afterEach(() => {
 });
 
 describe("recordit AI settings", () => {
-  it("exposes OpenAI-compatible defaults", () => {
+  it("exposes Qwen3-ASR transcription defaults beside the OpenAI chat defaults", () => {
     const ai = freshAi();
 
+    expect(ai.QWEN_ASR_BASE_URL).toBe("https://dashscope.aliyuncs.com/api/v1");
+    expect(ai.QWEN_ASR_MODEL).toBe("qwen3-asr-flash");
+    expect(ai.QWEN_ASR_REALTIME_MODEL).toBe("qwen3-asr-flash-realtime");
     expect(ai.DEFAULT_AI_SETTINGS).toEqual({
       apiKey: "",
       baseUrl: "https://api.openai.com/v1",
       chatModel: "gpt-4o-mini",
-      transcribeModel: "whisper-1",
+      transcribeModel: "qwen3-asr-flash",
       transcriptionApiKey: "",
-      transcriptionBaseUrl: "https://api.openai.com/v1",
+      transcriptionBaseUrl: "https://dashscope.aliyuncs.com/api/v1",
+      transcriptionApi: "qwen-asr",
       provider: "openai",
       remember: true,
     });
@@ -161,6 +165,7 @@ describe("recordit AI settings", () => {
       transcribeModel: "whisper-large-v3",
       transcriptionApiKey: "sk-transcribe",
       transcriptionBaseUrl: "https://asr.example.test/v1",
+      transcriptionApi: "openai",
       provider: "openai",
       remember: true,
     });
@@ -181,6 +186,7 @@ describe("recordit AI settings", () => {
       transcribeModel: "whisper-large-v3",
       transcriptionApiKey: "sk-transcribe",
       transcriptionBaseUrl: "https://asr.example.test/v1",
+      transcriptionApi: "openai",
       provider: "openai",
       remember: true,
     });
@@ -198,6 +204,7 @@ describe("recordit AI settings", () => {
       transcribeModel: "whisper-1",
       transcriptionApiKey: "sk-openai",
       transcriptionBaseUrl: "https://api.openai.com/v1",
+      transcriptionApi: "openai",
       provider: "generic",
       remember: true,
     });
@@ -219,6 +226,7 @@ describe("recordit AI settings", () => {
       transcribeModel: "whisper-1",
       transcriptionApiKey: "",
       transcriptionBaseUrl: "https://api.openai.com/v1",
+      transcriptionApi: "openai",
       provider: "generic",
       remember: true,
     });
@@ -356,6 +364,7 @@ describe("recordit AI settings", () => {
       transcribeModel: "whisper-1",
       transcriptionApiKey: "",
       transcriptionBaseUrl: "https://api.openai.com/v1",
+      transcriptionApi: "openai",
       provider: "generic",
     });
     if (result.kind === "synced") {
@@ -663,6 +672,7 @@ describe("recordit AI settings", () => {
       transcribeModel: "whisper-1",
       transcriptionApiKey: "",
       transcriptionBaseUrl: "https://api.openai.com/v1",
+      transcriptionApi: "openai",
       provider: "openai",
       remember: false,
     });
@@ -820,6 +830,7 @@ describe("recordit AI settings", () => {
       transcribeModel: "whisper-1",
       transcriptionApiKey: "",
       transcriptionBaseUrl: "https://api.openai.com/v1",
+      transcriptionApi: "openai",
       provider: "generic",
     });
 
@@ -831,6 +842,7 @@ describe("recordit AI settings", () => {
       transcribeModel: "whisper-1",
       transcriptionApiKey: "",
       transcriptionBaseUrl: "https://api.openai.com/v1",
+      transcriptionApi: "openai",
       provider: "generic",
       remember: true,
     });
@@ -878,6 +890,274 @@ describe("recordit AI settings", () => {
 
     expect(result).toEqual({ kind: "locked" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe("transcription API", () => {
+    const QWEN_BASE_URL = "https://dashscope.aliyuncs.com/api/v1";
+    const QWEN_MODEL = "qwen3-asr-flash";
+
+    it("returns the OpenAI-compatible and Qwen3-ASR presets", () => {
+      const ai = freshAi();
+
+      expect(ai.QWEN_ASR_BASE_URL).toBe(QWEN_BASE_URL);
+      expect(ai.QWEN_ASR_MODEL).toBe("qwen3-asr-flash");
+      expect(ai.transcriptionApiPresets()).toEqual([
+        {
+          id: "openai",
+          label: "OpenAI-compatible",
+          baseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+          model: "whisper-1",
+        },
+        {
+          id: "qwen-asr",
+          label: "Alibaba Cloud Bailian (Qwen3-ASR)",
+          baseUrl: QWEN_BASE_URL,
+          model: "qwen3-asr-flash",
+        },
+      ]);
+    });
+
+    it("defaults to qwen-asr on a fresh install", () => {
+      const ai = freshAi();
+      const settings = ai.loadAiSettings();
+
+      expect(settings.transcriptionApi).toBe("qwen-asr");
+      expect(settings.transcriptionBaseUrl).toBe(QWEN_BASE_URL);
+      expect(settings.transcribeModel).toBe("qwen3-asr-flash");
+    });
+
+    it("loads settings stored without the field as openai", () => {
+      installStorage(
+        createStorage(
+          JSON.stringify({
+            apiKey: "sk-test",
+            baseUrl: "https://api.openai.com/v1",
+            chatModel: "gpt-4o-mini",
+            transcribeModel: "whisper-1",
+            transcriptionApiKey: "sk-transcribe",
+            transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+            provider: "openai",
+            remember: true,
+          }),
+        ),
+      );
+
+      expect(freshAi().loadAiSettings().transcriptionApi).toBe("openai");
+    });
+
+    it("keeps a stored OpenAI-compatible setup as it is", () => {
+      installStorage(
+        createStorage(
+          JSON.stringify({
+            apiKey: "sk-test",
+            transcriptionApiKey: "sk-transcribe",
+            transcribeModel: "whisper-1",
+            transcriptionApi: "openai",
+            provider: "openai",
+            remember: true,
+          }),
+        ),
+      );
+
+      // No endpoint was stored: the OpenAI one stays the fallback instead of
+      // the new Qwen default.
+      expect(freshAi().loadAiSettings()).toMatchObject({
+        transcriptionApiKey: "sk-transcribe",
+        transcriptionApi: "openai",
+        transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+        transcribeModel: "whisper-1",
+      });
+    });
+
+    it("falls back to openai for an unknown stored transcription API", () => {
+      installStorage(
+        createStorage(
+          JSON.stringify({
+            apiKey: "sk-test",
+            baseUrl: "https://api.openai.com/v1",
+            chatModel: "gpt-4o-mini",
+            transcribeModel: "whisper-1",
+            transcriptionApiKey: "sk-transcribe",
+            transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+            transcriptionApi: "palm",
+            provider: "openai",
+            remember: true,
+          }),
+        ),
+      );
+
+      expect(freshAi().loadAiSettings().transcriptionApi).toBe("openai");
+    });
+
+    it("round-trips qwen-asr through localStorage", () => {
+      const storage = createStorage();
+      installStorage(storage);
+      const ai = freshAi();
+
+      const saved = ai.saveAiSettings({
+        apiKey: "sk-chat",
+        baseUrl: "https://api.openai.com/v1",
+        chatModel: "gpt-4o-mini",
+        transcribeModel: "whisper-1",
+        transcriptionApiKey: "sk-qwen",
+        transcriptionBaseUrl: QWEN_BASE_URL,
+        transcriptionApi: "qwen-asr",
+        provider: "openai",
+        remember: true,
+      });
+
+      expect(saved.transcriptionApi).toBe("qwen-asr");
+      expect(JSON.parse(storage.getItem(STORAGE_KEY) ?? "{}")).toMatchObject({
+        transcriptionApi: "qwen-asr",
+      });
+      const settings = freshAi().loadAiSettings();
+      expect(settings.transcriptionApi).toBe("qwen-asr");
+      expect(settings.transcriptionBaseUrl).toBe(QWEN_BASE_URL);
+    });
+
+    it("keeps the transcription API when clearing the transcription key", async () => {
+      installStorage(
+        createStorage(
+          JSON.stringify({
+            apiKey: "sk-chat",
+            baseUrl: "https://api.openai.com/v1",
+            chatModel: "gpt-4o-mini",
+            transcribeModel: QWEN_MODEL,
+            transcriptionApiKey: "sk-qwen",
+            transcriptionBaseUrl: "https://asr.example.test/v1",
+            transcriptionApi: "qwen-asr",
+            provider: "openai",
+            remember: true,
+          }),
+        ),
+      );
+      const fetchMock = jest.fn(
+        async (_input: string, _init?: FetchCallInit) =>
+          jsonResponse({
+            configured: true,
+            transcriptionApi: "qwen-asr",
+            source: "runtime",
+          }),
+      );
+      (globalThis as { fetch?: unknown }).fetch = fetchMock;
+      const ai = freshAi();
+      ai.setSettingsToken("TEST2345");
+
+      const result = await ai.clearTranscriptionApi(ai.loadAiSettings());
+
+      expect(result.kind).toBe("cleared");
+      expect(JSON.parse(fetchMock.mock.calls[0][1]?.body ?? "{}")).toMatchObject(
+        {
+          transcriptionApiKey: "",
+          // The API choice and model survive; only the custom endpoint resets,
+          // to the default of the kept API rather than the OpenAI one.
+          transcriptionApi: "qwen-asr",
+          transcriptionBaseUrl: QWEN_BASE_URL,
+          transcribeModel: QWEN_MODEL,
+        },
+      );
+      expect(ai.loadAiSettings()).toMatchObject({
+        transcriptionApiKey: "",
+        transcriptionApi: "qwen-asr",
+        transcriptionBaseUrl: QWEN_BASE_URL,
+        transcribeModel: QWEN_MODEL,
+      });
+    });
+
+    it("POSTs the stored transcription API to /v1/settings", async () => {
+      installStorage(
+        createStorage(
+          JSON.stringify({
+            apiKey: "sk-test",
+            transcriptionApiKey: "sk-qwen",
+            transcriptionApi: "qwen-asr",
+            remember: true,
+          }),
+        ),
+      );
+      process.env.EXPO_PUBLIC_API_BASE_URL = "https://proxy.test/";
+      const fetchMock = jest.fn(
+        async (_input: string, _init?: FetchCallInit) =>
+          jsonResponse({ configured: true, source: "runtime" }),
+      );
+      (globalThis as { fetch?: unknown }).fetch = fetchMock;
+      const ai = freshAi();
+      ai.setSettingsToken("TEST2345");
+
+      const result = await ai.syncAiSettingsToProxy();
+
+      expect(result.kind).toBe("synced");
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe("https://proxy.test/v1/settings");
+      expect(init?.method).toBe("POST");
+      expect(JSON.parse(init?.body ?? "{}")).toMatchObject({
+        transcriptionApiKey: "sk-qwen",
+        transcriptionApi: "qwen-asr",
+        // Nothing else was stored, so the Qwen defaults fill in.
+        transcriptionBaseUrl: QWEN_BASE_URL,
+        transcribeModel: "qwen3-asr-flash",
+      });
+    });
+
+    it("reads the top-level transcription API from the proxy status", async () => {
+      process.env.EXPO_PUBLIC_API_BASE_URL = "https://proxy.test/";
+      const fetchMock = jest.fn(
+        async (_input: string, _init?: FetchCallInit) =>
+          jsonResponse({
+            configured: true,
+            transcriptionApi: "qwen-asr",
+            source: "runtime",
+          }),
+      );
+      (globalThis as { fetch?: unknown }).fetch = fetchMock;
+      const ai = freshAi();
+
+      const result = await ai.fetchSettingsStatus();
+
+      expect(result.kind).toBe("ok");
+      if (result.kind === "ok") {
+        expect(result.status.transcriptionApi).toBe("qwen-asr");
+      }
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe("https://proxy.test/v1/settings");
+      expect(init?.method).toBe("GET");
+    });
+
+    it("defaults the status transcription API to openai when absent", async () => {
+      const fetchMock = jest.fn(
+        async (_input: string, _init?: FetchCallInit) =>
+          jsonResponse({ configured: true, source: "runtime" }),
+      );
+      (globalThis as { fetch?: unknown }).fetch = fetchMock;
+      const ai = freshAi();
+
+      const result = await ai.fetchSettingsStatus();
+
+      expect(result.kind).toBe("ok");
+      if (result.kind === "ok") {
+        expect(result.status.transcriptionApi).toBe("openai");
+      }
+    });
+
+    it("falls back to openai for an unknown status transcription API", async () => {
+      const fetchMock = jest.fn(
+        async (_input: string, _init?: FetchCallInit) =>
+          jsonResponse({
+            configured: true,
+            transcriptionApi: "palm",
+            source: "runtime",
+          }),
+      );
+      (globalThis as { fetch?: unknown }).fetch = fetchMock;
+      const ai = freshAi();
+
+      const result = await ai.fetchSettingsStatus();
+
+      expect(result.kind).toBe("ok");
+      if (result.kind === "ok") {
+        expect(result.status.transcriptionApi).toBe("openai");
+      }
+    });
   });
 });
 
@@ -968,6 +1248,7 @@ describe("recordit local model choice", () => {
       transcribeModel: "whisper-1",
       transcriptionApiKey: "",
       transcriptionBaseUrl: "https://api.openai.com/v1",
+      transcriptionApi: "openai",
       provider: "openai",
     });
     expect("localModel" in body).toBe(false);

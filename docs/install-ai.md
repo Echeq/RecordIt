@@ -20,8 +20,8 @@ Set up RecordIt on this computer. Work step by step. If a step fails, stop and
 tell me what failed.
 
 1. Clone the repository and enter it:
-   git clone https://github.com/Echeq/RecordIt-Bingyan-Competition2026.git
-   cd RecordIt-Bingyan-Competition2026
+   git clone https://github.com/Echeq/RecordIt.git
+   cd RecordIt
 
 2. Detect my operating system: Linux, macOS or Windows.
 

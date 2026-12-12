@@ -6,6 +6,9 @@ import {
   ADMIN_TOKEN_INCORRECT_MESSAGE,
   DEFAULT_AI_SETTINGS,
   DEFAULT_TRANSCRIPTION_BASE_URL,
+  QWEN_ASR_BASE_URL,
+  QWEN_ASR_MODEL,
+  QWEN_ASR_REALTIME_MODEL,
   SETTINGS_TOKEN_REQUIRED_MESSAGE,
   clearSettingsToken,
   saveAiSettings,
@@ -32,6 +35,14 @@ jest.mock("expo-file-system", () => ({
 }));
 
 const LOCAL_MODEL_KEY = "recordit-local-model";
+
+/** Help text under the transcription model tabs. */
+const TRANSCRIBE_MODEL_HELP =
+  "qwen3-asr-flash sends each 5-second clip in one request. qwen3-asr-flash-realtime uses the realtime service.";
+
+/** Caption under the transcription model tabs. */
+const TRANSCRIBE_CAPTION =
+  "Create an API key at bailian.console.aliyun.com. If your console shows a workspace address, paste it as the base URL; it must end in /api/v1 or /compatible-mode/v1.";
 
 function createStorage(): Map<string, string> {
   return new Map<string, string>();
@@ -175,11 +186,12 @@ describe("RecordIt settings screen", () => {
     expect(view.getByTestId("asr-api-config")).toBeTruthy();
     expect(view.getByTestId("ai-transcribe-model-tabs")).toBeTruthy();
     expect(
-      view.getByTestId("tab-whisper-1").props.accessibilityState.selected,
+      view.getByTestId(`tab-${QWEN_ASR_MODEL}`).props.accessibilityState
+        .selected,
     ).toBe(true);
     expect(
-      view.getByTestId("tab-gpt-4o-transcribe").props.accessibilityState
-        .selected,
+      view.getByTestId(`tab-${QWEN_ASR_REALTIME_MODEL}`).props
+        .accessibilityState.selected,
     ).toBe(false);
     // The free-text field is hidden until Custom is chosen.
     expect(view.queryByTestId("ai-transcribe-model")).toBeNull();
@@ -188,6 +200,140 @@ describe("RecordIt settings screen", () => {
     // The API card for translation is still hidden while translation is local.
     expect(view.queryByTestId("translation-api-config")).toBeNull();
     expect(view.getByTestId("translation-local-note")).toBeTruthy();
+  });
+
+  it("offers only the Qwen3-ASR models and no transcription API pills", async () => {
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("asr-option-api"));
+
+    expect(view.queryByTestId("transcription-api-openai")).toBeNull();
+    expect(view.queryByTestId("transcription-api-qwen-asr")).toBeNull();
+    expect(view.getByText("Alibaba Cloud API key")).toBeTruthy();
+    expect(view.getByTestId("asr-api-sublabel").props.children).toBe(
+      "Qwen3-ASR through the companion proxy",
+    );
+    // qwen3-asr-flash is the default; the realtime model and Custom follow.
+    expect(
+      view.getByTestId(`tab-${QWEN_ASR_MODEL}`).props.accessibilityState
+        .selected,
+    ).toBe(true);
+    expect(view.getByTestId(`tab-${QWEN_ASR_REALTIME_MODEL}`)).toBeTruthy();
+    expect(view.getByTestId("tab-custom")).toBeTruthy();
+    expect(view.queryByTestId("tab-whisper-1")).toBeNull();
+    expect(view.queryByTestId("tab-gpt-4o-transcribe")).toBeNull();
+    expect(view.getByTestId("ai-transcribe-model-help").props.children).toBe(
+      TRANSCRIBE_MODEL_HELP,
+    );
+    expect(view.getByTestId("asr-api-caption").props.children).toBe(
+      TRANSCRIBE_CAPTION,
+    );
+    // A fresh install uses the native DashScope endpoint.
+    await fireEvent.press(view.getByTestId("asr-advanced-toggle"));
+    expect(view.getByTestId("asr-api-base-url").props.value).toBe(
+      QWEN_ASR_BASE_URL,
+    );
+  });
+
+  it.each([QWEN_ASR_MODEL, QWEN_ASR_REALTIME_MODEL])(
+    "saves the transcription card with %s through Alibaba Cloud Bailian",
+    async (model) => {
+      setSettingsToken("TEST2345");
+      const posts: Record<string, unknown>[] = [];
+      const fetchMock = jest.fn(
+        async (
+          _input: string,
+          init?: { readonly method?: string; readonly body?: string },
+        ) => {
+          if (init?.method === "POST") {
+            posts.push(
+              JSON.parse(init.body ?? "{}") as Record<string, unknown>,
+            );
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                configured: false,
+                transcribeModel: model,
+                provider: "openai",
+                transcriptionApi: "qwen-asr",
+                transcription: {
+                  configured: true,
+                  baseUrl: QWEN_ASR_BASE_URL,
+                },
+              }),
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ configured: false }),
+          };
+        },
+      );
+      (globalThis as { fetch?: unknown }).fetch = fetchMock;
+
+      const view = await render(<SettingsScreen />);
+      await fireEvent.press(view.getByTestId("asr-option-api"));
+      await fireEvent.press(view.getByTestId(`tab-${model}`));
+      expect(
+        view.getByTestId(`tab-${model}`).props.accessibilityState.selected,
+      ).toBe(true);
+
+      await fireEvent.changeText(view.getByTestId("asr-api-key"), "sk-qwen");
+      await fireEvent.press(view.getByTestId("asr-api-save"));
+
+      await waitFor(() => {
+        expect(posts.length).toBe(1);
+      });
+      const postCall = fetchMock.mock.calls.find(
+        ([, init]) => init?.method === "POST",
+      );
+      expect(postCall?.[0]).toBe("/v1/settings");
+      expect(posts[0]).toMatchObject({
+        transcriptionApiKey: "sk-qwen",
+        transcriptionApi: "qwen-asr",
+        transcriptionBaseUrl: "https://dashscope.aliyuncs.com/api/v1",
+        transcribeModel: model,
+      });
+    },
+  );
+
+  it("opens a stored OpenAI transcription setting on the qwen3-asr-flash tab", async () => {
+    saveAiSettings({
+      ...DEFAULT_AI_SETTINGS,
+      transcribeModel: "whisper-1",
+      transcriptionApi: "openai",
+      transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+    });
+    let view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("asr-option-api"));
+    expect(
+      view.getByTestId(`tab-${QWEN_ASR_MODEL}`).props.accessibilityState
+        .selected,
+    ).toBe(true);
+    expect(view.queryByTestId("ai-transcribe-model")).toBeNull();
+    // The form opens on the Qwen endpoint; opening the card writes nothing.
+    await fireEvent.press(view.getByTestId("asr-advanced-toggle"));
+    expect(view.getByTestId("asr-api-base-url").props.value).toBe(
+      QWEN_ASR_BASE_URL,
+    );
+    expect(
+      JSON.parse(values.get("recordit-ai-settings") ?? "{}"),
+    ).toMatchObject({
+      transcribeModel: "whisper-1",
+      transcriptionApi: "openai",
+    });
+
+    // A genuinely custom stored model stays on the Custom tab.
+    saveAiSettings({ ...DEFAULT_AI_SETTINGS, transcribeModel: "my-asr-model" });
+    view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByTestId("asr-option-api"));
+    expect(
+      view.getByTestId("tab-custom").props.accessibilityState.selected,
+    ).toBe(true);
+    expect(view.getByTestId("ai-transcribe-model").props.value).toBe(
+      "my-asr-model",
+    );
   });
 
   it("selecting Translation API shows the AI card and hides the local note", async () => {
@@ -518,7 +664,7 @@ describe("RecordIt settings screen", () => {
     });
   });
 
-  it("saves the selected gpt-4o-transcribe model", async () => {
+  it("saves the selected qwen3-asr-flash-realtime model from the chat card", async () => {
     saveAiSettings({
       ...DEFAULT_AI_SETTINGS,
       apiKey: "sk-test",
@@ -531,28 +677,25 @@ describe("RecordIt settings screen", () => {
     expect(view.getByTestId("ai-transcribe-model-tabs")).toBeTruthy();
     expect(
       view.getByTestId("ai-transcribe-model-help").props.children,
-    ).toBe("OpenAI · paid per audio minute.");
+    ).toBe(TRANSCRIBE_MODEL_HELP);
 
-    await fireEvent.press(view.getByTestId("tab-gpt-4o-transcribe"));
+    await fireEvent.press(view.getByTestId(`tab-${QWEN_ASR_REALTIME_MODEL}`));
     expect(
-      view.getByTestId("tab-gpt-4o-transcribe").props.accessibilityState
-        .selected,
+      view.getByTestId(`tab-${QWEN_ASR_REALTIME_MODEL}`).props
+        .accessibilityState.selected,
     ).toBe(true);
-    expect(
-      view.getByTestId("ai-transcribe-model-help").props.children,
-    ).toBe("OpenAI · newer and more accurate · paid per audio minute.");
 
     // Save lives in the Translation API card; both groups share the AI draft.
     await fireEvent.press(view.getByTestId("translation-option-api"));
     await fireEvent.press(view.getByTestId("ai-save"));
-    expect(
-      await view.findByText("Saved ✓"),
-    ).toBeTruthy();
+    expect(await view.findByText("Saved ✓")).toBeTruthy();
 
     const stored = JSON.parse(values.get("recordit-ai-settings") ?? "{}") as {
       transcribeModel?: string;
+      transcriptionApi?: string;
     };
-    expect(stored.transcribeModel).toBe("gpt-4o-transcribe");
+    expect(stored.transcribeModel).toBe(QWEN_ASR_REALTIME_MODEL);
+    expect(stored.transcriptionApi).toBe("qwen-asr");
   });
 
   it("reveals the Custom model input and keeps the typed value", async () => {
@@ -573,7 +716,7 @@ describe("RecordIt settings screen", () => {
 
     // Switching to a built-in option hides the input; returning to Custom
     // restores the typed id instead of overwriting it.
-    await fireEvent.press(view.getByTestId("tab-gpt-4o-transcribe"));
+    await fireEvent.press(view.getByTestId(`tab-${QWEN_ASR_REALTIME_MODEL}`));
     expect(view.queryByTestId("ai-transcribe-model")).toBeNull();
     await fireEvent.press(view.getByTestId("tab-custom"));
     expect(view.getByTestId("ai-transcribe-model").props.value).toBe(
@@ -960,6 +1103,7 @@ describe("RecordIt settings screen", () => {
       transcribeModel: "whisper-1",
       transcriptionApiKey: "sk-trans-5678",
       transcriptionBaseUrl: "https://asr.example.test/v1",
+      transcriptionApi: "openai",
       provider: "generic",
       remember: true,
     });
@@ -1039,12 +1183,14 @@ describe("RecordIt settings screen", () => {
       transcribeModel: "whisper-1",
       transcriptionApiKey: "",
       transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+      transcriptionApi: "openai",
       provider: "generic",
     });
-    // The ASR draft fields reset to the cleared/default values.
+    // The ASR draft fields reset: an empty key and the Qwen3-ASR endpoint,
+    // the only one the card offers.
     expect(view.getByTestId("asr-api-key").props.value).toBe("");
     expect(view.getByTestId("asr-api-base-url").props.value).toBe(
-      DEFAULT_TRANSCRIPTION_BASE_URL,
+      QWEN_ASR_BASE_URL,
     );
 
     // Chat fields are untouched, locally and in the posted payload.

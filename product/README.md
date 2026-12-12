@@ -107,7 +107,10 @@ is allowed:
 - **Voice → Transcription** — **Local** uses in-browser Whisper (the engine and
   models ship with the app origin; audio never leaves the device) or the
   platform engine on native. **API** sends short segments to the proxy's
-  `/v1/transcribe`; it is experimental and **only OpenAI has been tested**.
+  `/v1/transcribe`; cloud transcription uses Alibaba Cloud Qwen3-ASR
+  (`qwen3-asr-flash` by default, `qwen3-asr-flash-realtime` as a second option)
+  through the companion proxy, and it has not yet been tested with a real
+  Alibaba Cloud key.
 - **Translation + Study Pack** — **Local** uses ML Kit on native plus the local
   extractive pack; on the web translation is native-only, so switch this group
   to API. **API** calls an OpenAI-compatible chat provider

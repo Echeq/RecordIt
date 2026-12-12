@@ -71,8 +71,9 @@ describe("selectWebAsrMode", () => {
 
   it("maps API ASR to the web server transcription path", () => {
     expect(selectWebAsrMode("api", "openai", undefined)).toBe("server");
-    // API transcription is experimental for non-OpenAI providers, but the
-    // user's explicit pipeline choice still selects the proxy path.
+    // API transcription is cloud transcription through the companion proxy
+    // (Qwen3-ASR by default), and the user's explicit pipeline choice still
+    // selects the proxy path.
     expect(selectWebAsrMode("api", "generic", undefined)).toBe("server");
   });
 

@@ -438,10 +438,8 @@ async function route(
     const consentHeader = headerValue(req.headers["x-consent"])
       .trim()
       .toLowerCase();
-    const mimeType = headerValue(req.headers["content-type"])
-      .split(";")[0]
-      .trim()
-      .toLowerCase();
+    // Parameters stay in place: the handler validates the `rate` of raw PCM.
+    const contentType = headerValue(req.headers["content-type"]);
     const read = await readBinaryBody(req, MAX_TRANSCRIBE_AUDIO_BYTES);
     if (!read.ok) {
       sendJson(res, read.error.status, read.error.toBody());
@@ -450,7 +448,7 @@ async function route(
     const result = await handleTranscribe(
       {
         audio: read.value,
-        mimeType,
+        mimeType: contentType,
         language,
         consent: consentHeader === "true",
       },

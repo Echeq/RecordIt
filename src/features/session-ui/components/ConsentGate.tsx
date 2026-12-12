@@ -184,8 +184,9 @@ export function ConsentGate({
 
       {requiresCloudTranscription ? (
         <Text style={styles.webNote} testID="consent-cloud-transcription-note">
-          Cloud transcription is experimental — only OpenAI has been tested;
-          PPIO, DeepSeek and generic providers are unverified.
+          Cloud transcription uses the cloud service configured in Settings
+          (Qwen3-ASR by default); PPIO, DeepSeek and generic providers are
+          unverified.
         </Text>
       ) : null}
 

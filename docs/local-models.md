@@ -110,37 +110,41 @@ base URL on load.
 The **Voice → Transcription** group has two modes. They differ in where the
 model runs, what it costs, and which model ids are available.
 
-| | Local (in-browser Whisper) | API (provider server model) |
+| | Local (in-browser Whisper) | API (Alibaba Cloud Qwen3-ASR) |
 | --- | --- | --- |
-| Runs on | The user's device (WASM/WebGPU) | The companion proxy and the provider |
-| Cost | Free — no key, no per-minute billing | Paid per audio minute by the provider |
-| Models | `whisper-base` (Balanced) or `whisper-small` (Accurate) | `whisper-1`, `gpt-4o-transcribe`, or Custom (an OpenAI-compatible id) |
+| Runs on | The user's device (WASM/WebGPU) | The companion proxy and Alibaba Cloud Model Studio (Bailian) |
+| Cost | Free — no key, no per-minute billing | Paid per audio minute by Alibaba Cloud |
+| Models | `whisper-base` (Balanced) or `whisper-small` (Accurate) | `qwen3-asr-flash` (default), `qwen3-asr-flash-realtime`, or Custom |
 | Audio leaves the device | No | Yes — each 5 s segment is uploaded |
-| Credentials | None | Its own OpenAI key, base URL, model and admin token from **Voice → Transcription → API** |
+| Credentials | None | Its own Alibaba Cloud API key, model and admin token from **Voice → Transcription → API** |
 
 **API transcription model options:**
 
-- `whisper-1` — OpenAI's original speech-to-text model.
-- `gpt-4o-transcribe` — OpenAI's newer, more accurate model.
-- **Custom** — any model id that an OpenAI-compatible provider exposes at
-  `/audio/transcriptions`. The selector reveals a free-text field for the id.
+- `qwen3-asr-flash` — the default model. Each 5-second clip is sent to
+  Alibaba Cloud as one request.
+- `qwen3-asr-flash-realtime` — the realtime service. The app still sends the
+  audio in 5-second clips.
+- **Custom** — another model id that Alibaba Cloud Bailian accepts. The
+  selector reveals a free-text field for the id.
 
-API transcription has **its own OpenAI credentials**, set in the ASR API card
-under **Voice → Transcription → API**. They are independent of the chat
+API transcription has **its own Alibaba Cloud API key**, set in the ASR API
+card under **Voice → Transcription → API**. It is independent of the chat
 provider configured under **Translation + Study Pack → API**, so a DeepSeek or
-PPIO chat key can be paired with a separate OpenAI transcription key. Chat and
-transcription are two independent credential cards, each with its own **Save**
-button and status line; changing one never touches the other. The ASR API card
-also has **Test connection**, which verifies the saved OpenAI key and model
-against `/audio/transcriptions` with a silent probe.
+PPIO chat key can be paired with a separate Alibaba Cloud transcription key.
+Chat and transcription are two independent credential cards, each with its own
+**Save** button and status line; changing one never touches the other. The ASR
+API card also has **Test connection**, which verifies the saved Alibaba Cloud
+key and model with a 0.25 s silent clip. See
+[Transcription key](ai-setup.md#transcription-key) for the steps and prices.
 
 ### Where to put the API transcription key
 
 1. Open **RecordIt → Settings** and set **Voice → Transcription** to **API**.
    The ASR API card appears.
-2. Paste an **OpenAI API key** into the key field and pick a **Transcription
-   model** (`whisper-1`, `gpt-4o-transcribe` or **Custom**). The **Base URL**
-   is under the card's **Advanced** toggle and is auto-filled.
+2. Paste an **Alibaba Cloud API key** into the key field and pick a
+   **Transcription model** (`qwen3-asr-flash`, the default,
+   `qwen3-asr-flash-realtime` or **Custom**). The **Base URL** is under the
+   card's **Advanced** toggle and is auto-filled.
 3. Enter the **Admin token** from the proxy logs
    (`podman logs bingyan-host | grep "settings token"`) and press **Save**.
 4. The card shows **Transcription API: Configured** once the proxy accepts the
@@ -148,3 +152,9 @@ against `/audio/transcriptions` with a silent probe.
 
 The chat provider's key (under **Translation + Study Pack → API**) is separate
 and is not reused for transcription.
+
+The cloud transcription option in the app is **Alibaba Cloud Model Studio
+(Bailian, Qwen3-ASR)**. The proxy still accepts an OpenAI-compatible
+transcription service for advanced users, but the card does not offer it. The
+full setup, with prices, is described in
+[Transcription key](ai-setup.md#transcription-key).

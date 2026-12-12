@@ -229,3 +229,75 @@ describe("transcription credentials", () => {
     });
   });
 });
+
+describe("transcription API setting", () => {
+  it("defaults to openai from the environment and restores it on clear", () => {
+    const credentials = credentialStore();
+    expect(credentials.get().transcriptionApi).toBe("openai");
+    expect(credentials.publicView().transcriptionApi).toBe("openai");
+
+    credentials.set({ apiKey: "sk-chat", transcriptionApi: "qwen-asr" });
+    expect(credentials.get().transcriptionApi).toBe("qwen-asr");
+
+    credentials.clear();
+
+    expect(credentials.get().transcriptionApi).toBe("openai");
+    expect(credentials.publicView().transcriptionApi).toBe("openai");
+  });
+
+  it("accepts qwen-asr and exposes it as a top-level field of the status", () => {
+    const credentials = credentialStore();
+
+    const updated = credentials.set({
+      apiKey: "sk-chat",
+      transcriptionApiKey: "sk-dashscope",
+      transcriptionApi: "qwen-asr",
+    });
+
+    expect(updated.transcriptionApi).toBe("qwen-asr");
+    const view = credentials.publicView();
+    expect(view.transcriptionApi).toBe("qwen-asr");
+    // The transcription summary itself keeps its shape.
+    expect(view.transcription).toEqual({
+      configured: true,
+      baseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+    });
+    expect(JSON.stringify(view)).not.toContain("sk-dashscope");
+    expect(JSON.stringify(view)).not.toContain("sk-chat");
+  });
+
+  it("keeps openai when an update omits the field", () => {
+    const credentials = credentialStore();
+    credentials.set({ apiKey: "sk-chat", transcriptionApi: "qwen-asr" });
+
+    credentials.set({ apiKey: "sk-chat" });
+
+    expect(credentials.get().transcriptionApi).toBe("openai");
+    expect(credentials.publicView().transcriptionApi).toBe("openai");
+  });
+
+  it("rejects an unknown value with 400 invalid_credentials and keeps the store", () => {
+    const credentials = credentialStore();
+    credentials.set({ apiKey: "sk-chat", transcriptionApi: "qwen-asr" });
+
+    let caught: unknown;
+    try {
+      credentials.set({
+        apiKey: "sk-chat",
+        transcriptionApi: "whisper",
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(ApiError);
+    const apiError = caught as ApiError;
+    expect(apiError.status).toBe(400);
+    expect(apiError.code).toBe("invalid_credentials");
+    expect(apiError.details).toEqual([
+      "transcriptionApi: expected one of openai, qwen-asr",
+    ]);
+    // The rejected update must not change the store.
+    expect(credentials.get().transcriptionApi).toBe("qwen-asr");
+  });
+});
