@@ -423,7 +423,7 @@ export default function SavedSessionScreen() {
             )}
           </View>
         )}
-        <View style={[styles.body,tab === "pack" && {flex:0}]}>
+        <View style={[styles.body, tab === "pack" && styles.bodyPack]}>
           {tab === "transcript" ? (
             <View style={styles.transcript}>
               <PrimaryButton
@@ -583,6 +583,10 @@ const styles = StyleSheet.create({
   body: {
     flex: 1,
   },
+  // The pack tab is as tall as its content: a web-safe basis instead of
+  // flex:0, which react-native-web compiles to flex-basis:0% and lets the
+  // empty-state text spill into the footer.
+  bodyPack: { flexGrow: 0, flexShrink: 0, flexBasis: "auto" },
   transcript: {
     flex: 1,
     paddingHorizontal: layout.screenPadding,
@@ -601,6 +605,7 @@ const styles = StyleSheet.create({
   emptyText: {
     ...typography.body,
     color: colors.textSecondary,
+    paddingBottom: spacing.lg,
     paddingHorizontal: layout.screenPadding,
     paddingTop: spacing.md,
   },

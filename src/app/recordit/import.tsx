@@ -5,12 +5,18 @@ import { GenerationStatus } from "@/features/study-pack-ui/components/Generation
 import type { GenerationProgress } from "@/domain/generation-policy";
 import { apiBaseUrl } from "@/features/recordit/ai-settings";
 import { getSavedRepositories } from "@/features/study-pack-ui/saved-repositories";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import {
   Screen,
-  Card} from "@/ui";
+  Card,
+  colors,
+  layout,
+  radii,
+  spacing,
+} from "@/ui";
 import {
   getBrowserRepositories,
   hasPersistentBrowserStorage,
@@ -182,8 +188,20 @@ export default function ImportTranscriptScreen() {
   return (
     <Screen scroll contentContainerStyle={styles.page}>
       <View style={styles.header}>
-        <Text accessibilityRole="header" style={styles.title}>{tr("Import transcript")}</Text>
-        <Text style={styles.introduction}>{tr("Turn your classroom transcript into a study pack.")}</Text>
+        <Pressable
+          accessibilityLabel={tr("Back to RecordIt")}
+          accessibilityRole="button"
+          hitSlop={layout.hitSlop}
+          onPress={() => router.back()}
+          style={({ pressed }) => [styles.back, pressed && styles.pressed]}
+          testID="import-back"
+        >
+          <Ionicons name="chevron-back" size={24} color={colors.coral} />
+        </Pressable>
+        <View style={styles.titleBlock}>
+          <Text accessibilityRole="header" style={styles.title}>{tr("Import transcript")}</Text>
+          <Text style={styles.introduction}>{tr("Turn your classroom transcript into a study pack.")}</Text>
+        </View>
       </View>
       <View style={styles.section} testID="import-generation-section">
         <Text accessibilityRole="header" style={styles.heading}>{tr("Study Pack generation")}</Text>
@@ -244,7 +262,26 @@ export default function ImportTranscriptScreen() {
 }
 const styles = StyleSheet.create({
   page: { flexGrow: 1, width: "100%", maxWidth: 960, alignSelf: "center", paddingBottom: 32, gap: 24 },
-  header: { paddingTop: 16, paddingBottom: 4, gap: 12 },
+  header: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: spacing.sm,
+    paddingBottom: 4,
+    paddingTop: 16,
+  },
+  back: {
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderRadius: radii.pill,
+    height: 40,
+    justifyContent: "center",
+    marginTop: spacing.sm,
+    width: 40,
+  },
+  pressed: {
+    opacity: 0.7,
+  },
+  titleBlock: { flex: 1, gap: spacing.md },
   title: { color: teachingTheme.accent, fontSize: 36, lineHeight: 44, fontWeight: "700" },
   introduction: { ...teachingBody, fontSize: 20, lineHeight: 30, color: "#4B5563" },
   section: { backgroundColor: "#FFFFFF", borderRadius: 20, padding: 22, gap: 14 },
