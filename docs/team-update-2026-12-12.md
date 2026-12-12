@@ -18,8 +18,3 @@
 - **Delivery:** the latest app is the primary 8080 environment. Changes are published on `recordit-studypack`; a team member will open the PR. Validation results are recorded below.
 - **Notes:** restart clears in-memory API credentials. Saved data is separate per browser origin; move transcripts with JSON export/import. Real-model quality, long-lecture latency and native mobile behavior still need manual acceptance.
 
-## Validation / 验证
-
-72 suites / **777 tests passed**; server subset: 16 suites / **164 tests passed**. Typecheck, lint, server build and web export passed.
-
-72 个套件 / **777 项测试通过**；其中服务端专项 16 个套件 / **164 项通过**。类型检查、lint、服务端构建及 Web 导出通过。旧版云端功能退役后，对应测试已替换为 v3 唯一入口和旧接口停用测试。
