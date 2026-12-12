@@ -85,8 +85,11 @@ The card offers these model tabs:
 | Model | How it is sent | Price per hour |
 | --- | --- | --- |
 | `qwen3-asr-flash` (default) | Each 5-second clip is sent as one request | About CNY 0.79 |
-| `qwen3-asr-flash-realtime` | The realtime service; the app still sends the audio in 5-second clips | About CNY 1.19 |
+| `qwen3-asr-flash-realtime` | The realtime service; the app sends **2-second buffers** so rows appear sooner | About CNY 1.19 |
 | Custom | Another model id that Alibaba Cloud Bailian accepts | Depends on the model |
+
+Shorter buffers only change how soon a row appears: each finalized row still
+feeds translation and the study pack unchanged.
 
 The base URL is under the card's **Advanced** toggle. If the Bailian console
 shows the account a workspace-specific address (it then contains the workspace

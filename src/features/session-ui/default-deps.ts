@@ -17,7 +17,9 @@ import type {
 import {
   apiBaseUrl,
   fetchSettingsStatus,
+  loadAiSettings,
   loadLocalModelChoice,
+  QWEN_ASR_REALTIME_MODEL,
   syncAiSettingsToProxy,
   vendoredModelId,
   type LocalModelChoice,
@@ -101,6 +103,15 @@ export function webWhisperOptions(
   segmentMs = 5_000,
 ): WebWhisperAdapterOptions {
   return { modelId: vendoredModelId(choice), segmentMs };
+}
+
+/** Web server-ASR buffer for the realtime model: shorter rows, same finals. */
+export const REALTIME_ASR_SEGMENT_MS = 2_000;
+export const DEFAULT_SERVER_ASR_SEGMENT_MS = 5_000;
+export function webServerAsrSegmentMs(transcribeModel: string): number {
+  return transcribeModel === QWEN_ASR_REALTIME_MODEL
+    ? REALTIME_ASR_SEGMENT_MS
+    : DEFAULT_SERVER_ASR_SEGMENT_MS;
 }
 
 /**
@@ -494,9 +505,14 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
             kind: "web",
             supported: true,
             source: "cloud",
-            adapter: asrFeature.createWebServerAsrAdapter({ baseUrl }),
+            adapter: asrFeature.createWebServerAsrAdapter({
+              baseUrl,
+              segmentMs: webServerAsrSegmentMs(
+                loadAiSettings().transcribeModel,
+              ),
+            }),
             reason:
-              "Web records short segments and transcribes them through the companion proxy (experimental; only OpenAI tested).",
+              "Web records short segments and transcribes them through the companion proxy (Qwen3-ASR over the proxy; experimental).",
           }
     : resolveNativeSelection();
   const transcript = createTranscriptFeed(

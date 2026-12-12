@@ -452,7 +452,9 @@ Alibaba Cloud Qwen3-ASR: `qwen3-asr-flash` over HTTP or
 base URL and the separate ASR key in Settings → **Voice → Transcription →
 API**; the browser never sees a secret. Buffers are transcribed in recording
 order with no interim text, so a transcript row appears after each round trip,
-typically **5-8 s** after that buffer closes.
+typically **5-8 s** after that buffer closes. The realtime model uses **2 s
+buffers** so rows appear sooner, while each finalized row still feeds
+translation and the study pack unchanged.
 
 | Model | Transport | Endpoint |
 | --- | --- | --- |

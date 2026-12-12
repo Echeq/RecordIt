@@ -7,6 +7,7 @@ import {
   parseAiProvider,
   selectTranslationMode,
   selectWebAsrMode,
+  webServerAsrSegmentMs,
   webWhisperOptions,
 } from "../default-deps";
 
@@ -60,6 +61,18 @@ describe("webWhisperOptions", () => {
       modelId: "Xenova/whisper-small",
       segmentMs: 4_000,
     });
+  });
+});
+
+describe("webServerAsrSegmentMs", () => {
+  it("uses a 2 s buffer for the realtime model", () => {
+    expect(webServerAsrSegmentMs("qwen3-asr-flash-realtime")).toBe(2_000);
+  });
+
+  it("keeps the 5 s buffer for the default, legacy and empty models", () => {
+    expect(webServerAsrSegmentMs("qwen3-asr-flash")).toBe(5_000);
+    expect(webServerAsrSegmentMs("whisper-1")).toBe(5_000);
+    expect(webServerAsrSegmentMs("")).toBe(5_000);
   });
 });
 
