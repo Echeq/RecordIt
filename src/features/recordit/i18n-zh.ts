@@ -384,5 +384,6 @@ export const zh: Record<string,string> = {
   "ZH: ": "中文：",
   "EN: ": "英文：",
   "ES: ": "西班牙文：",
-  "Cloud AI uses transcript text with your permission. Leave this off for On-device Basic. You can choose again on the saved course page.": "获得授权后，云端 AI 使用转录文字生成学习包。取消此项则使用本地基础整理；保存课程后也可重新选择。"
+  "Cloud AI uses transcript text with your permission. Leave this off for On-device Basic. You can choose again on the saved course page.": "获得授权后，云端 AI 使用转录文字生成学习包。取消此项则使用本地基础整理；保存课程后也可重新选择。",
+  "You haven't followed github.com/ECHEQ/": "你还没有关注 github.com/ECHEQ/"
 };
