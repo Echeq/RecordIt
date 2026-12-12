@@ -16,6 +16,9 @@ phone testing, verification and troubleshooting.
   recording is not wired yet; the Demo replay produces a pack).
 - **Local Whisper in the browser** for transcription: free, no API key, and no
   audio upload. Both Balanced and Accurate models ship inside the image.
+- **Optional API transcription** with **Alibaba Cloud Qwen3-ASR**
+  (`qwen3-asr-flash` or `qwen3-asr-flash-realtime`), using its own DashScope key
+  in **Voice → Transcription → API**. Local Whisper stays the default.
 - **Cloud AI** for translation and study packs through a provider you configure
   (PPIO, DeepSeek, OpenAI or a Generic OpenAI-compatible endpoint). Cloud AI is
   the recommended path for phone demos.
@@ -46,6 +49,11 @@ Network access is needed while building the image (npm registry, Docker Hub,
 no Hugging Face access for Local mode.
 
 ## Quick start (container, recommended for a demo)
+
+The fastest path is the published image
+`ghcr.io/echeq/recordit:latest`; see
+[Run the published image](install-podman.md#run-the-published-image). The
+commands below build from source so the image matches your checkout.
 
 Run these commands from a clean directory:
 
@@ -146,8 +154,8 @@ under `.run/` and are gitignored; `.env` values are never printed. See
 
 Transcription stays **Local** (free, in-browser Whisper) by default. To use
 cloud speech-to-text instead, choose **Voice → Transcription → API**; API
-transcription uses **Alibaba Cloud Qwen3-ASR** and needs its own Alibaba Cloud
-API key (see [Transcription key](ai-setup.md#transcription-key)).
+transcription uses **Alibaba Cloud Qwen3-ASR** and needs its own DashScope API
+key (see [Transcription key](ai-setup.md#transcription-key)).
 
 To set up translation and study packs:
 
@@ -165,8 +173,8 @@ OpenAI-compatible base URL `https://api.ppio.com/openai/v1` and offers
 section and type the base URL yourself.
 
 PPIO and DeepSeek serve chat completions only; they have **no ASR**. Pair either
-one with **Local** transcription (recommended) or with a separate Alibaba Cloud
-key in the **Voice → Transcription → API** card. A successful save also refreshes
+one with **Local** transcription (recommended) or with a separate DashScope key
+in the **Voice → Transcription → API** card. A successful save also refreshes
 the card summary with the provider, base URL, masked key and the note that the
 key lives in the proxy's memory only.
 

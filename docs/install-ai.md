@@ -7,7 +7,8 @@ then installs and starts RecordIt at `http://localhost:8080` for you.
 
 - An **AI coding agent** that can run commands on your computer, for example
   OpenCode, Claude Code, Cursor or a similar tool.
-- **Git**.
+- **Git** for the npm path, or **Podman** for the container path. The published
+  image needs no clone and no build.
 
 ## Steps
 
@@ -19,47 +20,50 @@ then installs and starts RecordIt at `http://localhost:8080` for you.
 Set up RecordIt on this computer. Work step by step. If a step fails, stop and
 tell me what failed.
 
-1. Clone the repository and enter it:
-   git clone https://github.com/Echeq/RecordIt.git
-   cd RecordIt
+1. Detect my operating system: Linux, macOS or Windows.
 
-2. Detect my operating system: Linux, macOS or Windows.
-
-3. Use the npm path unless I ask for the container path.
+2. Use the npm path unless I ask for the container path.
    - npm path: needs Git, Node.js 22 (the version in .nvmrc) and npm.
-   - Container path: needs Git and Podman. Node.js is not needed. Use Podman,
-     not Docker: the RecordIt team has not tested Docker.
+   - Container path: needs Podman. Node.js is not needed. Use Podman, not
+     Docker: the RecordIt team has not tested Docker.
 
-4. Check what is missing. Install only what is missing, with the system's own
+3. Check what is missing. Install only what is missing, with the system's own
    package manager. Ask me before you install anything.
 
-5. Start the app, and leave it running when you are done.
+4. Start the app, and leave it running when you are done.
    - npm path:
+     git clone https://github.com/Echeq/RecordIt.git
+     cd RecordIt
      npm ci
      npm run web:standalone:serve
      The first run downloads the speech models (about 350 MB) and takes a few
      minutes. If the model download from huggingface.co is blocked, run this
-     instead of the second command:
+     instead of the last command:
      HF_ENDPOINT=https://hf-mirror.com npm run web:standalone:serve
-   - Container path:
+   - Container path (published image, the fast path; no clone and no build):
+     podman run -d --name bingyan-host -p 8080:8080 ghcr.io/echeq/recordit:latest
+     If I ask you to build from source instead, clone the repository and run:
      podman build --format docker -f Containerfile -t bingyan-recordit:distroless .
      podman run -d --name bingyan-host -p 8080:8080 bingyan-recordit:distroless
      If the model download from huggingface.co is blocked, add this option to
      the build command: --build-arg HF_ENDPOINT=https://hf-mirror.com
 
-6. Wait until GET http://localhost:8080/health answers JSON with "ok":true.
+5. Wait until GET http://localhost:8080/health answers JSON with "ok":true.
 
-7. Report to me:
+6. Report to me:
    - the address to open: http://localhost:8080
    - for the container path, the admin token from the container log:
      podman logs bingyan-host | grep "settings token" | tail -1
 
-8. Then tell me the three first steps in the app:
-   - Tools → RecordIt → Settings: save an API key with the admin token.
+7. Then tell me the three first steps in the app:
+   - Tools → RecordIt → Settings: in Translation + Study Pack, save a chat
+     provider key (OpenAI, DeepSeek, PPIO or Generic) with the admin token.
+     For cloud speech-to-text, also save the separate Alibaba Cloud DashScope
+     key in Voice → Transcription → API, then choose API there.
    - Record now: record a lecture.
    - Saved: find the session.
 
-9. Never print or store API keys. If one is needed, ask me to paste it into
+8. Never print or store API keys. If one is needed, ask me to paste it into
    the Settings screen of the app.
 ```
 

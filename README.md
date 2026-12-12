@@ -6,7 +6,8 @@ concise homework/exam reminders and worked classroom examples. Chinese and
 English output, an English/Chinese interface, transcript imports, Saved courses,
 mobile layouts and PDF export are included. Offline Basic quotes source text
 when explicitly selected. Local speech recognition keeps audio on the device;
-optional API transcription sends audio to the configured provider.
+optional API transcription sends audio to Alibaba Cloud Qwen3-ASR with its own
+DashScope key.
 
 ## Index
 
