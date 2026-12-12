@@ -3,9 +3,10 @@
 This document maps the implemented codebase: where each concern lives, how data
 moves through it, how to run it, and how to verify the live path on hardware.
 
-Browser support is documented in [`docs/browsers.md`](../docs/browsers.md): only
-Brave (Chromium) desktop on Linux is tested, and every other browser is
-untested until it passes the promotion checklist.
+Browser support is documented in [`docs/browsers.md`](../docs/browsers.md):
+Brave (Chromium), Google Chrome and Chromium on Windows desktop, and Brave
+(Chromium) on Linux desktop, are tested; every other browser is untested until
+it passes the promotion checklist.
 
 ## Architecture map
 
@@ -231,7 +232,7 @@ and iOS toolchains; this repository does not run them from its scripts.
 | ASR unavailable | Unsupported OS, missing engine, or denied microphone/speech permission | Check the selector result and permissions; offer demo replay. Do not fabricate a transcript. |
 | `transcription_unavailable` (503) | The web proxy has no `OPENAI_API_KEY`, so server-side Whisper is disabled | Restart the container with `-e OPENAI_API_KEY=<your-key>`. `STUB_MODE=true` does not enable transcription; keep the key in the server process and never expose it as `EXPO_PUBLIC_*`. |
 | `settings_locked` (401) | `POST`/`DELETE /v1/settings` was called without a valid admin token (or with a wrong one) | Read the token from `podman logs bingyan-host \| grep "settings token"` (`grep "settings token" .run/logs/server.log` on the development server, or use `SETTINGS_TOKEN`), then enter it in **Settings → AI API → Admin token**. `GET /v1/settings` stays public and returns status only, never the key. |
-| Browser support caveat | The demo is opened in a browser outside the tested surface, so failures may be browser-specific | Only Brave (Chromium) desktop on Linux is tested; Chrome, Edge, Firefox, Safari, mobile browsers and others are untested. Run the five-step checklist in [`docs/browsers.md`](../docs/browsers.md) before claiming support, and prefer the tested browser for a demo. |
+| Browser support caveat | The demo is opened in a browser outside the tested surface, so failures may be browser-specific | Brave (Chromium), Google Chrome and Chromium on Windows desktop, and Brave (Chromium) on Linux desktop, are tested; Edge, Firefox, Safari, mobile browsers and others are untested. Run the five-step checklist in [`docs/browsers.md`](../docs/browsers.md) before claiming support, and prefer a tested browser for a demo. |
 | Transcription provider error (the provider's own message) | Server-side transcription uses the separate **Transcription API** OpenAI key and base URL from **Settings → Voice → Transcription → API** (the ASR card), not the chat provider. PPIO and DeepSeek expose no audio transcription endpoint, so a transcription request against them fails with the provider's own response | Set a separate OpenAI key and base URL in the ASR API card, or keep transcription on Local. The chat provider only serves translation and study packs, so a missing audio route surfaces as the provider's own error instead of a synthetic `transcription_unsupported_provider` code. |
 | "Loading transcription engine…" caption stays visible | The in-browser Whisper pipeline is still starting after the recorder began: engine script, model fetch (a dev-server build downloads ~40-100 MB once) and the WebGPU→WASM probe all run before the first segment | Recording already started, so capture is not lost; wait for the caption to clear and segments to appear. If it never clears, check the vendor URLs return 200 (container: `/vendor/transformers.min.js`, `/vendor/models/<model-id>/config.json`) or CDN reachability, and see the `Could not load the local Whisper engine` row. The caption also clears on stop; a session stopped before the engine is ready simply ends with no transcript rows. |
 | `Transcription: network request failed` in the browser | Cloud mode is selected but the proxy container is stopped, not reachable on the page origin, or the provider request failed | Confirm `GET /health` on the same origin, then check the container logs and that `OPENAI_API_KEY` reaches the server. Do not fall back to browser Web Speech; a transcript failure should surface as a typed error. |

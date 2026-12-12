@@ -8,7 +8,13 @@ be described as supported. Everything else is untested.
 
 | Browser | Platform | Version | Local Whisper | Microphone | Loading / start / pause / stop | Cloud proxy (stub) | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Brave (Chromium) | Linux desktop | Recent Brave (Chromium) desktop; exact version not recorded | Verified | Verified | Verified | Verified | The only browser exercised end to end. Served from the local distroless container on `http://localhost:8080`. |
+| Brave (Chromium) | Linux desktop | Recent Brave (Chromium) desktop; exact version not recorded | Verified | Verified | Verified | Verified | Linux desktop check. Served from the local distroless container on `http://localhost:8080`. |
+| Brave (Chromium) | Windows desktop | Exact version not recorded | Verified | Verified | Verified | Verified | Windows desktop check on 2026-12-12; no issues found. |
+| Google Chrome | Windows desktop | Exact version not recorded | Verified | Verified | Verified | Verified | Windows desktop check on 2026-12-12; no issues found. |
+| Chromium | Windows desktop | Exact version not recorded | Verified | Verified | Verified | Verified | Windows desktop check on 2026-12-12; no issues found. |
+
+All four rows were exercised end to end, on Linux (Brave) and Windows (Brave,
+Google Chrome, Chromium); exact browser versions were not recorded.
 
 "Cloud proxy (stub)" means the browser reached the companion proxy and the
 settings/translation stub path responded. It is not a claim about every provider
@@ -19,7 +25,6 @@ or about real provider latency.
 The following browsers have **not** been tested. They may work, but these are
 untested surfaces: do not claim support for them.
 
-- Google Chrome desktop
 - Microsoft Edge
 - Firefox desktop
 - Safari on macOS

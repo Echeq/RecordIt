@@ -75,9 +75,10 @@ IndexedDB a session lives only for the tab. Jobs are not stored, and a pack
 from demo replay stays in memory only. Transcription quality and latency
 depend on the configured Whisper model and the provider round trip, not on
 the browser's speech service; Chrome-family browsers are still the reliable
-choice for `MediaRecorder`. Only Brave (Chromium) desktop on Linux has been
-tested — see [browsers.md](browsers.md) for the tested surface, the untested
-list and the checklist to promote a browser.
+choice for `MediaRecorder`. Brave (Chromium), Google Chrome and Chromium on
+Windows desktop, and Brave (Chromium) on Linux desktop, have been tested — see
+[browsers.md](browsers.md) for the tested surface, the untested list and the
+checklist to promote a browser.
 
 Those native paths require an Expo development build on a supported device.
 Build the Android app with `npm run build:android` or the iOS app with
