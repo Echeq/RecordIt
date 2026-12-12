@@ -7,7 +7,7 @@
  * chat request, so no key and no network are involved.
  */
 
-import { afterEach, describe, expect, it } from "@jest/globals";
+import { describe, expect, it } from "@jest/globals";
 
 import { LECTURE_PACK_V2_FIXTURE } from "../../domain/__tests__/fixtures/lecture-pack-v2";
 import {
@@ -17,32 +17,13 @@ import {
   type LecturePackV2Note,
 } from "../../domain/lecturepack-v2";
 import {
-  DEFAULT_OPENAI_BASE_URL,
-  DEFAULT_OPENAI_MODEL,
-  DEFAULT_OPENAI_TRANSCRIBE_MODEL,
-} from "../config";
-import {
   ApiError,
-  type ApiErrorBody,
   type StudyPackMergeRequestBody,
   type StudyPackSessionInput,
   validateStudyPackMergeBody,
 } from "../contracts";
-import {
-  createCredentialStore,
-  type CredentialStore,
-} from "../credentials";
-import {
-  handleStudyPackMerge,
-  type HandlerDeps,
-  type HandlerResult,
-} from "../handlers";
-import { OpenAiProvider, type Provider } from "../provider";
 import { stubMergePacks } from "../stub";
-import { loadStudyPackSkill } from "../study-pack-skill";
 
-const KEY = "sk-study-pack-merge-secret-789";
-const CHAT_MODEL = "merge-model-x";
 
 /** Segments of the lecture that the first partial pack cites. */
 const PART_ONE_SEGMENTS: readonly string[] = ["seg-1", "seg-2"];
@@ -130,7 +111,9 @@ const PART_ONE: LecturePackV2 = {
       PART_ONE_SEGMENTS,
     ),
     exams: [],
-    highlighted: [note("part-1-highlight-1", "Stressed in part one.", ["seg-2"])],
+    highlighted: [
+      note("part-1-highlight-1", "Stressed in part one.", ["seg-2"]),
+    ],
   },
   classContent: {
     topic: "Part one topic",
@@ -266,96 +249,6 @@ function thrownBy(fn: () => unknown): ApiError {
   throw new Error("Expected the call to throw.");
 }
 
-/** One chat message exactly as the provider sent it. */
-interface SentMessage {
-  readonly role: string;
-  readonly content: string;
-}
-
-/** The parts of a recorded chat request that the assertions read. */
-interface SentRequest {
-  readonly authorization: string;
-  readonly model: unknown;
-  readonly messages: readonly SentMessage[];
-}
-
-function credentials(): CredentialStore {
-  const store = createCredentialStore({
-    apiKey: undefined,
-    baseUrl: DEFAULT_OPENAI_BASE_URL,
-    chatModel: DEFAULT_OPENAI_MODEL,
-    transcribeModel: DEFAULT_OPENAI_TRANSCRIBE_MODEL,
-  });
-  store.set({
-    apiKey: KEY,
-    baseUrl: "https://chat.example.com/v1",
-    chatModel: CHAT_MODEL,
-  });
-  return store;
-}
-
-function okResponse(content: string): Response {
-  return {
-    ok: true,
-    status: 200,
-    json: async () => ({
-      choices: [{ message: { content } }],
-    }),
-    text: async () => "",
-  } as unknown as Response;
-}
-
-/**
- * The fixture as a model answer, with `overrides` applied.
- *
- * The fixture cites every id from `seg-1` to `seg-4`, and the two partial
- * packs cite exactly those four between them, so it is a valid merge answer.
- */
-function answer(overrides: Record<string, unknown> = {}): string {
-  return JSON.stringify({ ...LECTURE_PACK_V2_FIXTURE, ...overrides });
-}
-
-/**
- * Replaces `fetch` with a fake that records every chat request and answers
- * each one with `modelAnswer`. Returns the recorded requests.
- */
-function fakeChat(modelAnswer: string): SentRequest[] {
-  const requests: SentRequest[] = [];
-  (globalThis as { fetch: unknown }).fetch = async (
-    _input: string | URL | Request,
-    init?: RequestInit,
-  ): Promise<Response> => {
-    const body = JSON.parse(String(init?.body)) as {
-      model: unknown;
-      messages: SentMessage[];
-    };
-    requests.push({
-      authorization: new Headers(init?.headers).get("authorization") ?? "",
-      model: body.model,
-      messages: body.messages,
-    });
-    return okResponse(modelAnswer);
-  };
-  return requests;
-}
-
-/** Returns the error `promise` rejects with; fails the test when it resolves. */
-async function rejectionOfCall(promise: Promise<unknown>): Promise<ApiError> {
-  try {
-    await promise;
-  } catch (error) {
-    expect(error).toBeInstanceOf(ApiError);
-    return error as ApiError;
-  }
-  throw new Error("Expected the provider to reject.");
-}
-
-const originalFetch = globalThis.fetch;
-
-afterEach(() => {
-  (globalThis as { fetch: unknown }).fetch = originalFetch;
-});
-
 describe("stubMergePacks", () => {
   it("merges two packs in lecture order into one schema-valid pack", () => {
     const merged = stubMergePacks(request());
@@ -425,9 +318,9 @@ describe("stubMergePacks", () => {
     );
 
     expect(merged.classContent.summary).toHaveLength(4000);
-    expect(
-      merged.classContent.summary.startsWith(`${"a".repeat(3000)} `),
-    ).toBe(true);
+    expect(merged.classContent.summary.startsWith(`${"a".repeat(3000)} `)).toBe(
+      true,
+    );
   });
 
   it("skips blank topics and summaries and falls back to a neutral topic", () => {
@@ -478,7 +371,9 @@ describe("stubMergePacks", () => {
       "The merged stub study pack failed schema validation.",
     );
     expect(error.details).toEqual(
-      expect.arrayContaining([expect.stringContaining("classContent.keyPoints")]),
+      expect.arrayContaining([
+        expect.stringContaining("classContent.keyPoints"),
+      ]),
     );
   });
 });
@@ -586,213 +481,3 @@ describe("validateStudyPackMergeBody", () => {
 });
 
 /** A provider method the merge handler must never call. */
-function neverCalled(name: string): () => Promise<never> {
-  return async () => {
-    throw new Error(`The merge handler must not call ${name}.`);
-  };
-}
-
-/**
- * Handler dependencies for `mode`. In live mode the provider answers
- * `mergeStudyPacks` with the pack `answer` returns.
- *
- * The handlers read the mode from `getMode` only; the credential store is
- * injected because the interface requires one and is never read here.
- */
-function handlerDeps(
-  mode: "stub" | "live",
-  answer?: (input: StudyPackMergeRequestBody) => LecturePackV2,
-): HandlerDeps {
-  const provider: Provider = {
-    translate: neverCalled("translate"),
-    studyPack: neverCalled("studyPack"),
-    mergeStudyPacks: async (input) => {
-      if (answer === undefined) {
-        throw new Error("Stub mode must not call mergeStudyPacks.");
-      }
-      return answer(input);
-    },
-    transcribe: neverCalled("transcribe"),
-    testCredentials: neverCalled("testCredentials"),
-  };
-  return { credentials: credentials(), getMode: () => mode, provider };
-}
-
-/** The error envelope of a rejected handler result. */
-function errorOf(result: HandlerResult): ApiErrorBody["error"] {
-  return (result.body as ApiErrorBody).error;
-}
-
-describe("handleStudyPackMerge", () => {
-  it("returns 200 and a schema-valid stub pack for a valid body", async () => {
-    const result = await handleStudyPackMerge(body(), handlerDeps("stub"));
-
-    expect(result.status).toBe(200);
-    const pack = result.body as LecturePackV2;
-    expect(
-      validateLecturePackV2(pack, citedIds([PART_ONE, PART_TWO])),
-    ).toEqual({ ok: true, value: pack });
-    // The deterministic stub merge: no provider was involved.
-    expect(pack).toEqual(stubMergePacks(request()));
-  });
-
-  it("refuses a body without consent with 403 consent_required", async () => {
-    const withoutConsent = body();
-    delete withoutConsent.consent;
-
-    const result = await handleStudyPackMerge(
-      withoutConsent,
-      handlerDeps("stub"),
-    );
-
-    expect(result.status).toBe(403);
-    expect(errorOf(result)).toMatchObject({
-      code: "consent_required",
-      message: "Cloud summary consent is required.",
-    });
-  });
-
-  it("refuses an invalid body with 400 validation_error", async () => {
-    const result = await handleStudyPackMerge(
-      { ...body(), packs: [] },
-      handlerDeps("stub"),
-    );
-
-    expect(result.status).toBe(400);
-    expect(errorOf(result)).toMatchObject({
-      code: "validation_error",
-      message: "Invalid study-pack merge request body.",
-    });
-    expect(errorOf(result).details).toContain(
-      "packs: expected between 1 and 50 entries",
-    );
-  });
-
-  it("returns the pack of the live provider when it cites known segments", async () => {
-    const merged = stubMergePacks(request());
-
-    const result = await handleStudyPackMerge(
-      body(),
-      handlerDeps("live", () => merged),
-    );
-
-    expect(result.status).toBe(200);
-    expect(result.body).toEqual(merged);
-  });
-
-  it("rejects a live provider pack citing an unknown segment with 502", async () => {
-    // Typed like a pack, but one entry cites a segment no partial pack cites.
-    const unknown: LecturePackV2 = {
-      ...PART_ONE,
-      important: {
-        ...PART_ONE.important,
-        homework: [
-          note("live-unknown-1", "Cites a segment no partial pack cites.", [
-            "seg-999",
-          ]),
-          ...PART_ONE.important.homework,
-        ],
-      },
-    };
-
-    const result = await handleStudyPackMerge(
-      body(),
-      handlerDeps("live", () => unknown),
-    );
-
-    expect(result.status).toBe(502);
-    expect(errorOf(result)).toMatchObject({
-      code: "invalid_provider_response",
-      message: "The merged study pack failed schema validation.",
-    });
-    expect(errorOf(result).details).toEqual(
-      expect.arrayContaining([expect.stringContaining("unknown segment")]),
-    );
-  });
-});
-
-describe("OpenAiProvider.mergeStudyPacks", () => {
-  it("sends the skill's merge instructions as the system message", async () => {
-    const requests = fakeChat(answer());
-
-    await new OpenAiProvider(credentials()).mergeStudyPacks(request());
-
-    expect(requests).toHaveLength(1);
-    const messages = requests[0].messages;
-    expect(messages).toHaveLength(2);
-    expect(messages[0].role).toBe("system");
-    expect(messages[0].content).toBe(loadStudyPackSkill().merge);
-  });
-
-  it("sends the partial packs as plain JSON data in the user message", async () => {
-    const requests = fakeChat(answer());
-
-    await new OpenAiProvider(credentials()).mergeStudyPacks(request());
-
-    const messages = requests[0].messages;
-    expect(messages[1].role).toBe("user");
-    const payload = JSON.parse(messages[1].content) as Record<string, unknown>;
-    expect(Object.keys(payload).sort()).toEqual(["packs", "session"]);
-    expect(payload.packs).toEqual([PART_ONE, PART_TWO]);
-    expect(payload.session).toEqual({ ...SESSION, sourceLanguage: "zh" });
-
-    // The key authenticates the request and never travels in a message.
-    expect(requests[0].authorization).toBe(`Bearer ${KEY}`);
-    for (const message of messages) {
-      expect(message.content).not.toContain(KEY);
-    }
-  });
-
-  it("rejects an answer that cites a segment no partial pack cites", async () => {
-    fakeChat(
-      answer({
-        important: {
-          ...LECTURE_PACK_V2_FIXTURE.important,
-          homework: [
-            {
-              ...LECTURE_PACK_V2_FIXTURE.important.homework[0],
-              segmentIds: ["seg-999"],
-            },
-          ],
-        },
-      }),
-    );
-
-    const error = await rejectionOfCall(
-      new OpenAiProvider(credentials()).mergeStudyPacks(request()),
-    );
-
-    expect(error).toBeInstanceOf(ApiError);
-    expect(error.status).toBe(502);
-    expect(error.code).toBe("invalid_provider_response");
-    expect(error.message).toBe("The merged study pack failed schema validation.");
-    expect(error.details).toEqual(
-      expect.arrayContaining([expect.stringContaining("unknown segment")]),
-    );
-  });
-
-  it("resolves with its own provenance, whatever the model answered with", async () => {
-    const store = credentials();
-    const requests = fakeChat(
-      answer({
-        provenance: {
-          generator: "local_extractive",
-          model: "model-claimed-by-the-answer",
-          generatedAt: 0,
-        },
-      }),
-    );
-
-    const merged = await new OpenAiProvider(store).mergeStudyPacks(request());
-
-    // No single partial pack cites every segment the answer cites; only the
-    // union of their citations makes the answer valid.
-    expect(
-      validateLecturePackV2(merged, citedIds([PART_ONE, PART_TWO])),
-    ).toEqual({ ok: true, value: merged });
-    expect(requests[0].model).toBe(CHAT_MODEL);
-    expect(merged.provenance.generator).toBe("cloud");
-    expect(merged.provenance.model).toBe(CHAT_MODEL);
-    expect(merged.provenance.generatedAt).toBeGreaterThan(0);
-  });
-});

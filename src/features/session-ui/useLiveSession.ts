@@ -1,3 +1,4 @@
+import type { GenerationProgress } from "@/domain/generation-policy";
 /**
  * Live-session hook.
  *
@@ -13,10 +14,7 @@ import type { LecturePackGenerator } from "@/domain/lecturepack-v2";
 import type { RawSegment } from "@/features/asr";
 import type { RecorderStatus } from "@/features/recorder";
 import { StudyPackPipelineError } from "@/features/study-pack";
-import type {
-  TargetLang,
-  TranslationMode,
-} from "@/features/translation";
+import type { TargetLang, TranslationMode } from "@/features/translation";
 import type { ConsentScope, Segment } from "@/domain/types";
 
 import type { LiveSessionDeps, SegmentStoreLike } from "./ports";
@@ -45,7 +43,8 @@ const RECORDER_STOP_TIMEOUT_MS = 5_000;
  * a slow device (e.g. phone over an HTTPS tunnel).
  */
 const RECORDER_START_TIMEOUT_MS = 10_000;
-const RECORDER_START_TIMEOUT_MESSAGE = "Recording start timed out on this device.";
+const RECORDER_START_TIMEOUT_MESSAGE =
+  "Recording start timed out on this device.";
 /** Retryable-error hint appended once to the timeout message. */
 const RECORDER_START_TIMEOUT_HINT =
   " Try again, or use Cloud AI in Settings if your device is low-end.";
@@ -131,9 +130,16 @@ export function useLiveSession(
   const [cloudConsent, setCloudConsent] = useState(false);
   const [degraded, setDegraded] = useState<DegradedReason | undefined>();
   const [error, setError] = useState<string | undefined>();
-  const [translationError, setTranslationError] = useState<string | undefined>();
+  const [translationError, setTranslationError] = useState<
+    string | undefined
+  >();
   const [asrUnavailable, setAsrUnavailable] = useState(false);
   const [transcriptionLoading, setTranscriptionLoading] = useState(false);
+  const packController = useRef<AbortController | null>(null);
+  const [packProgress, setPackProgress] = useState<
+    GenerationProgress | undefined
+  >();
+  useEffect(() => () => packController.current?.abort(), []);
   const [packStatus, setPackStatus] = useState<StudyPackStatus>("idle");
   const [packError, setPackError] = useState<string | undefined>();
   const [packGenerator, setPackGenerator] = useState<
@@ -219,8 +225,7 @@ export function useLiveSession(
         } else if (translationStatus === "degraded") {
           setDegraded("translation_model_missing");
         }
-        const providerMessage =
-          translator.getLastError?.() ?? messageOf(cause);
+        const providerMessage = translator.getLastError?.() ?? messageOf(cause);
         setTranslationError(`Translation failed: ${providerMessage}`);
         setRows((current) =>
           current.map((row) =>
@@ -312,10 +317,7 @@ export function useLiveSession(
         setDegraded("translation_model_missing");
         return;
       }
-      if (
-        translationStatus === "on_device" ||
-        translationStatus === "cloud"
-      ) {
+      if (translationStatus === "on_device" || translationStatus === "cloud") {
         setDegraded((current) =>
           current === "translation_model_missing" ||
           current === "cloud_consent_denied"
@@ -586,6 +588,7 @@ export function useLiveSession(
   }, []);
 
   const generatePack = useCallback(async (): Promise<void> => {
+    if (packController.current) return;
     const active = depsRef.current;
     if (!active) {
       return;
@@ -602,6 +605,8 @@ export function useLiveSession(
     // a new recording or a deleted session) may still finish, but its result
     // is then ignored, and `isCurrent` keeps the port from registering a pack
     // that no longer belongs to the session on screen.
+    packController.current = new AbortController();
+    setPackProgress(undefined);
     const run = packRunRef.current + 1;
     packRunRef.current = run;
     const sessionId = sessionIdRef.current;
@@ -616,6 +621,8 @@ export function useLiveSession(
       const { generator } = await studyPack.generate({
         sessionId,
         isCurrent: () => packRunRef.current === run,
+        signal: packController.current?.signal,
+        onState: setPackProgress,
       });
       if (packRunRef.current === run) {
         setPackGenerator(generator);
@@ -631,6 +638,8 @@ export function useLiveSession(
           ? PACK_NO_TRANSCRIPT_MESSAGE
           : `Study pack failed: ${messageOf(cause)}`,
       );
+    } finally {
+      packController.current = null;
     }
   }, []);
 
@@ -714,6 +723,7 @@ export function useLiveSession(
   }, [generatePack]);
 
   const deleteSession = useCallback(async (): Promise<void> => {
+    packController.current?.abort();
     const active = depsRef.current;
     if (!active) {
       return;
@@ -788,6 +798,7 @@ export function useLiveSession(
       toggleLang,
       setMode,
       generatePack,
+      cancelPack: () => packController.current?.abort(),
       deleteSession,
     }),
     [
@@ -799,6 +810,7 @@ export function useLiveSession(
       toggleLang,
       setMode,
       generatePack,
+
       deleteSession,
     ],
   );
@@ -826,6 +838,7 @@ export function useLiveSession(
     packStatus,
     packError,
     packGenerator,
+    packProgress,
     actions,
   };
 }

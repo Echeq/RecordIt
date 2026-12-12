@@ -1,6 +1,18 @@
-import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
 import { Platform } from "react-native";
-import { fireEvent, render, waitFor } from "@testing-library/react-native";
+import {
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react-native";
 import SettingsScreen from "@/app/recordit/settings";
 import {
   ADMIN_TOKEN_INCORRECT_MESSAGE,
@@ -90,13 +102,11 @@ describe("RecordIt settings screen", () => {
     // The AI store is module-level memory too: reset it between cases.
     saveAiSettings({ ...DEFAULT_AI_SETTINGS });
     // Keep the status probe off the network: the proxy is unreachable in Jest.
-    (globalThis as { fetch?: unknown }).fetch = jest.fn(
-      async () => ({
-        ok: true,
-        status: 200,
-        json: async () => ({ configured: false }),
-      }),
-    );
+    (globalThis as { fetch?: unknown }).fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ configured: false }),
+    }));
   });
 
   afterEach(() => {
@@ -137,13 +147,12 @@ describe("RecordIt settings screen", () => {
     expect(view.getByTestId("local-model")).toBeTruthy();
     expect(view.getByText("Balanced (base, ~50 MB)")).toBeTruthy();
     expect(view.getByText("Accurate (small, ~250 MB)")).toBeTruthy();
-    expect(
-      view.getByTestId("local-model-note").props.children,
-    ).toBe("Applies to the next recording. Stored on this device.");
+    expect(view.getByTestId("local-model-note").props.children).toBe(
+      "Applies to the next recording. Stored on this device.",
+    );
 
-    // Translation + Study Pack starts on Local: only the native-only note,
-    // never the AI API card. On web the Local card is marked unavailable and
-    // the group shows the switch-to-API banner.
+    // Cloud provider configuration remains available with local translation.
+    // Translation mode and Study Pack mode are independent.
     expect(
       view.getByTestId("translation-option-local").props.accessibilityState
         .selected,
@@ -159,9 +168,9 @@ describe("RecordIt settings screen", () => {
       ),
     ).toBeTruthy();
     expect(view.getByTestId("translation-local-note")).toBeTruthy();
-    expect(view.queryByTestId("translation-api-config")).toBeNull();
-    expect(view.queryByTestId("ai-provider")).toBeNull();
-    expect(view.queryByTestId("ai-admin-token")).toBeNull();
+    expect(view.getByTestId("translation-api-config")).toBeTruthy();
+    expect(view.getByTestId("ai-provider")).toBeTruthy();
+    expect(view.getByTestId("ai-admin-token")).toBeTruthy();
   });
 
   it("selecting ASR API shows the transcription model selector and hides the local config", async () => {
@@ -185,8 +194,8 @@ describe("RecordIt settings screen", () => {
     expect(view.queryByTestId("ai-transcribe-model")).toBeNull();
     expect(view.queryByTestId("asr-local-config")).toBeNull();
     expect(view.queryByTestId("local-model")).toBeNull();
-    // The API card for translation is still hidden while translation is local.
-    expect(view.queryByTestId("translation-api-config")).toBeNull();
+    // The cloud provider remains configurable with local translation.
+    expect(view.getByTestId("translation-api-config")).toBeTruthy();
     expect(view.getByTestId("translation-local-note")).toBeTruthy();
   });
 
@@ -245,7 +254,9 @@ describe("RecordIt settings screen", () => {
       view.getByText("zai-org/autoglm-phone-9b-multilingual"),
     ).toBeTruthy();
     expect(view.getByText("tencent/hy4-flash")).toBeTruthy();
-    expect(view.queryByText(/Ultra cheap|Cheap \+ fast|Standard fast/)).toBeNull();
+    expect(
+      view.queryByText(/Ultra cheap|Cheap \+ fast|Standard fast/),
+    ).toBeNull();
     // Selecting the provider fills the base URL and default model.
     expect(view.queryByTestId("ai-base-url")).toBeNull();
     await fireEvent.press(view.getByTestId("chat-advanced-toggle"));
@@ -292,7 +303,7 @@ describe("RecordIt settings screen", () => {
         return {
           ok: true,
           status: 200,
-          json: async () => ({ configured: false }),
+          json: async () => ({ configured: posts.length > 0 }),
         };
       },
     );
@@ -356,15 +367,15 @@ describe("RecordIt settings screen", () => {
         "This looks like an embedding/rerank model, not a chat model. Use a chat model such as zai-org/glm-5.3-flash.",
       ),
     ).toBeTruthy();
-    expect(
-      view.getByTestId("ai-save").props.accessibilityState.disabled,
-    ).toBe(true);
+    expect(view.getByTestId("ai-save").props.accessibilityState.disabled).toBe(
+      true,
+    );
 
     await fireEvent.press(view.getByTestId("tab-gpt-4o-mini"));
     expect(view.queryByTestId("ai-chat-model-warning")).toBeNull();
-    expect(
-      view.getByTestId("ai-save").props.accessibilityState.disabled,
-    ).toBe(false);
+    expect(view.getByTestId("ai-save").props.accessibilityState.disabled).toBe(
+      false,
+    );
   });
 
   it("keeps local-model and admin-token drafts across combination switches", async () => {
@@ -385,11 +396,11 @@ describe("RecordIt settings screen", () => {
       view.getByTestId("tab-small").props.accessibilityState.selected,
     ).toBe(true);
 
-    // Type an admin token in the Translation API card, then hide it.
+    // Type an admin token, then change the independent translation mode.
     await fireEvent.press(view.getByTestId("translation-option-api"));
     await fireEvent.changeText(view.getByTestId("ai-admin-token"), "secret");
     await fireEvent.press(view.getByTestId("translation-option-local"));
-    expect(view.queryByTestId("ai-admin-token")).toBeNull();
+    expect(view.getByTestId("ai-admin-token")).toBeTruthy();
 
     // Back to API: the screen-level draft is intact.
     await fireEvent.press(view.getByTestId("translation-option-api"));
@@ -404,9 +415,9 @@ describe("RecordIt settings screen", () => {
     expect(
       view.getByTestId("tab-small").props.accessibilityState.selected,
     ).toBe(true);
-    expect(
-      view.getByTestId("tab-base").props.accessibilityState.selected,
-    ).toBe(false);
+    expect(view.getByTestId("tab-base").props.accessibilityState.selected).toBe(
+      false,
+    );
     expect(values.get(LOCAL_MODEL_KEY)).toBe(JSON.stringify("small"));
 
     // A fresh load picks the persisted choice back up.
@@ -432,7 +443,7 @@ describe("RecordIt settings screen", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     await fireEvent.press(view.getByTestId("translation-option-local"));
-    expect(view.queryByTestId("translation-api-config")).toBeNull();
+    expect(view.getByTestId("translation-api-config")).toBeTruthy();
 
     await fireEvent.press(view.getByTestId("translation-option-api"));
     expect(view.getByTestId("translation-api-config")).toBeTruthy();
@@ -507,9 +518,7 @@ describe("RecordIt settings screen", () => {
 
     await fireEvent.press(view.getByTestId("ai-save"));
 
-    expect(
-      await view.findByText(ADMIN_TOKEN_INCORRECT_MESSAGE),
-    ).toBeTruthy();
+    expect(await view.findByText(ADMIN_TOKEN_INCORRECT_MESSAGE)).toBeTruthy();
     const postCall = fetchMock.mock.calls.find(
       ([, init]) => init?.method === "POST",
     );
@@ -529,25 +538,23 @@ describe("RecordIt settings screen", () => {
 
     await fireEvent.press(view.getByTestId("asr-option-api"));
     expect(view.getByTestId("ai-transcribe-model-tabs")).toBeTruthy();
-    expect(
-      view.getByTestId("ai-transcribe-model-help").props.children,
-    ).toBe("OpenAI · paid per audio minute.");
+    expect(view.getByTestId("ai-transcribe-model-help").props.children).toBe(
+      "OpenAI · paid per audio minute.",
+    );
 
     await fireEvent.press(view.getByTestId("tab-gpt-4o-transcribe"));
     expect(
       view.getByTestId("tab-gpt-4o-transcribe").props.accessibilityState
         .selected,
     ).toBe(true);
-    expect(
-      view.getByTestId("ai-transcribe-model-help").props.children,
-    ).toBe("OpenAI · newer and more accurate · paid per audio minute.");
+    expect(view.getByTestId("ai-transcribe-model-help").props.children).toBe(
+      "OpenAI · newer and more accurate · paid per audio minute.",
+    );
 
     // Save lives in the Translation API card; both groups share the AI draft.
     await fireEvent.press(view.getByTestId("translation-option-api"));
     await fireEvent.press(view.getByTestId("ai-save"));
-    expect(
-      await view.findByText("Saved ✓"),
-    ).toBeTruthy();
+    expect(await view.findByText("Saved ✓")).toBeTruthy();
 
     const stored = JSON.parse(values.get("recordit-ai-settings") ?? "{}") as {
       transcribeModel?: string;
@@ -561,7 +568,11 @@ describe("RecordIt settings screen", () => {
     await fireEvent.press(view.getByTestId("asr-option-api"));
     expect(view.queryByTestId("ai-transcribe-model")).toBeNull();
 
-    await fireEvent.press(view.getByTestId("tab-custom"));
+    await fireEvent.press(
+      within(view.getByTestId("ai-transcribe-model-tabs")).getByTestId(
+        "tab-custom",
+      ),
+    );
     expect(view.getByTestId("ai-transcribe-model")).toBeTruthy();
     await fireEvent.changeText(
       view.getByTestId("ai-transcribe-model"),
@@ -575,7 +586,11 @@ describe("RecordIt settings screen", () => {
     // restores the typed id instead of overwriting it.
     await fireEvent.press(view.getByTestId("tab-gpt-4o-transcribe"));
     expect(view.queryByTestId("ai-transcribe-model")).toBeNull();
-    await fireEvent.press(view.getByTestId("tab-custom"));
+    await fireEvent.press(
+      within(view.getByTestId("ai-transcribe-model-tabs")).getByTestId(
+        "tab-custom",
+      ),
+    );
     expect(view.getByTestId("ai-transcribe-model").props.value).toBe(
       "whisper-large-v3",
     );
@@ -585,10 +600,7 @@ describe("RecordIt settings screen", () => {
     setSettingsToken("TEST2345");
     let saved = false;
     const fetchMock = jest.fn(
-      async (
-        _input: string,
-        init?: { readonly method?: string },
-      ) => {
+      async (_input: string, init?: { readonly method?: string }) => {
         if (init?.method === "POST") {
           saved = true;
           return {
@@ -623,10 +635,7 @@ describe("RecordIt settings screen", () => {
 
     const view = await render(<SettingsScreen />);
     await fireEvent.press(view.getByTestId("translation-option-api"));
-    await fireEvent.changeText(
-      view.getByTestId("ai-api-key"),
-      "sk-1234abcd",
-    );
+    await fireEvent.changeText(view.getByTestId("ai-api-key"), "sk-1234abcd");
     await fireEvent.press(view.getByTestId("ai-save"));
 
     expect(await view.findByText("Saved ✓")).toBeTruthy();
@@ -802,7 +811,8 @@ describe("RecordIt settings screen", () => {
 
     expect(await view.findByText("OK: Chat model responded.")).toBeTruthy();
     const testCall = fetchMock.mock.calls.find(
-      ([input, init]) => input === "/v1/settings/test" && init?.method === "POST",
+      ([input, init]) =>
+        input === "/v1/settings/test" && init?.method === "POST",
     );
     expect(JSON.parse(testCall?.[1]?.body ?? "{}")).toEqual({ target: "chat" });
   });
@@ -877,7 +887,8 @@ describe("RecordIt settings screen", () => {
       await view.findByText("The model `whisper-1` does not exist."),
     ).toBeTruthy();
     const testCall = fetchMock.mock.calls.find(
-      ([input, init]) => input === "/v1/settings/test" && init?.method === "POST",
+      ([input, init]) =>
+        input === "/v1/settings/test" && init?.method === "POST",
     );
     expect(JSON.parse(testCall?.[1]?.body ?? "{}")).toEqual({
       target: "transcription",
@@ -1022,13 +1033,13 @@ describe("RecordIt settings screen", () => {
     await fireEvent.press(view.getByTestId("asr-option-api"));
     expect(view.getByTestId("asr-api-clear")).toBeTruthy();
     await fireEvent.press(view.getByTestId("asr-advanced-toggle"));
-    expect(
-      await view.findByText("Transcription API: Configured"),
-    ).toBeTruthy();
+    expect(await view.findByText("Transcription API: Configured")).toBeTruthy();
 
     await fireEvent.press(view.getByTestId("asr-api-clear"));
 
-    expect(await view.findByText("Cleared")).toBeTruthy();
+    expect((await view.findByTestId("asr-api-feedback")).props.children).toBe(
+      "Cleared",
+    );
     expect(
       await view.findByText("Transcription API: Not configured"),
     ).toBeTruthy();
@@ -1052,7 +1063,7 @@ describe("RecordIt settings screen", () => {
       values.get("recordit-ai-settings") ?? "{}",
     ) as Record<string, unknown>;
     expect(stored).toMatchObject({
-      apiKey: "sk-chat-1234",
+      apiKey: "",
       baseUrl: "https://api.example.test/v1",
       chatModel: "chat-model-x",
       provider: "generic",

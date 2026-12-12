@@ -1,0 +1,177 @@
+{
+  "schemaVersion": "RecordIt Transcript JSON v1",
+  "session": {
+    "id": "humanities-media-literacy",
+    "title": "Media Literacy: Claims, Context and Evidence (Synthetic Class)",
+    "startedAt": 0,
+    "endedAt": 1800000,
+    "durationMs": 1800000,
+    "platform": "web",
+    "asrEngine": "synthetic-fixture",
+    "sourceLanguage": "en",
+    "targetLanguage": "zh",
+    "studyPackLanguage": "zh"
+  },
+  "segments": [
+    {
+      "id": "humanities-media-literacy-01",
+      "index": 0,
+      "startMs": 0,
+      "endMs": 90000,
+      "zh": "Welcome to this media literacy class. Today we will practise checking a claim before sharing it. Every campus name, message and interview in our examples is invented for teaching. We are not investigating a real student or reporting an actual emergency. Our goal is to separate what a message shows from what its caption asks us to believe.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-02",
+      "index": 1,
+      "startMs": 90000,
+      "endMs": 180000,
+      "zh": "A useful first distinction is between a claim and evidence for that claim. A post can make a confident assertion without giving us enough information to check it. Confidence, popularity and the number of times a message is repeated are not substitutes for evidence. We will ask a narrower question: what would we need to know before accepting this particular assertion?",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-03",
+      "index": 2,
+      "startMs": 180000,
+      "endMs": 270000,
+      "zh": "Media literacy involves examining how information is produced, presented and interpreted. In this class, checking does not mean automatically distrusting every institution or believing every outsider. It means asking specific questions about the source, date, context and support for a statement, and being willing to leave a question unresolved when the evidence is incomplete.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-04",
+      "index": 3,
+      "startMs": 270000,
+      "endMs": 360000,
+      "zh": "Here is our first fictional case. A social media account shares a photograph of an empty campus cafeteria with the caption: the university has permanently closed this building today. The photograph alone shows an empty room at some moment. It does not, by itself, establish the date, location or reason that the room was empty.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-05",
+      "index": 4,
+      "startMs": 360000,
+      "endMs": 450000,
+      "zh": "Step one is to write the exact claim we are checking: this particular cafeteria has permanently closed today. Step two is to separate visible details from additional assertions in the caption. Empty tables may be visible. Permanent closure is an explanation that requires other support. Be careful not to replace one unsupported story with another story that merely sounds reassuring.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-06",
+      "index": 5,
+      "startMs": 450000,
+      "endMs": 540000,
+      "zh": "Step three is to look for the original context. In the fictional source packet supplied for this exercise, the same image appears in an older facilities update about a room being cleaned. That earlier appearance weakens the claim that the image documents a new permanent closure. It does not automatically tell us whether the cafeteria is open right now; that remains a separate question.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-07",
+      "index": 6,
+      "startMs": 540000,
+      "endMs": 630000,
+      "zh": "Step four is to seek current information relevant to the remaining question, such as a dated notice from the responsible service and other checkable evidence. Our packet does not include a current opening-hours notice. The correct classroom conclusion is therefore limited: the reused photograph does not establish today's alleged permanent closure. Do not invent a new notice or an opening time to make the answer feel complete.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-08",
+      "index": 7,
+      "startMs": 630000,
+      "endMs": 720000,
+      "zh": "Someone asks whether the person who posted the picture must have intended to deceive. We do not have enough evidence to determine that. A false or misleading message can be shared for different reasons. Discuss the content and what the available material supports; do not treat an inaccurate caption as proof that we can read the author's intentions.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-09",
+      "index": 8,
+      "startMs": 720000,
+      "endMs": 810000,
+      "zh": "Now consider emotional framing. A message may ask you to share immediately before someone deletes the evidence. That urgency is a reason to pause and inspect the claim, but emotional language alone does not prove that the underlying event is false. We still need to investigate the evidence rather than classify truth by tone.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-10",
+      "index": 9,
+      "startMs": 810000,
+      "endMs": 900000,
+      "zh": "Our second fictional case involves a short interview clip. The edited clip contains a speaker saying: I did not support the proposal. The longer transcript in the exercise packet continues: in its first version, but I support the revised proposal now. The selected sentence exists, yet the omission changes what the audience is likely to understand about the speaker's current position.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-11",
+      "index": 10,
+      "startMs": 900000,
+      "endMs": 990000,
+      "zh": "To analyse this clip, first identify the question being answered and the time reference. Next compare the selected sentence with the surrounding statement. Finally explain the difference without inventing motives. We can say that the edit removes a qualification relevant to the speaker's present position. We cannot infer who edited it, or why, from this packet alone.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-12",
+      "index": 11,
+      "startMs": 990000,
+      "endMs": 1080000,
+      "zh": "The lesson is not that every short clip is dishonest. All summaries select material. The question is whether the selection preserves qualifications that matter for the claim being made. A useful summary can be shorter while still explaining that the speaker rejected an earlier version and later supported a revision.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-13",
+      "index": 12,
+      "startMs": 1080000,
+      "endMs": 1170000,
+      "zh": "Let us apply the same approach to an AI-generated answer. Fluent prose and a neatly formatted reference list are not enough to verify a statement. A source needs to exist, be identifiable and support the specific assertion attributed to it. Finding a real source with a similar title is not the same as checking what that source actually says.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-14",
+      "index": 13,
+      "startMs": 1170000,
+      "endMs": 1260000,
+      "zh": "In our third mini-case, an assistant cites a campus policy with no author, date or accessible text. The exercise packet gives no way to verify that citation. The appropriate response is to mark the claim as unverified and identify the missing information. Do not supply a plausible policy number, invented quotation or made-up publication link just because the format expects a reference.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-15",
+      "index": 14,
+      "startMs": 1260000,
+      "endMs": 1350000,
+      "zh": "A second habit is to distinguish independent evidence from repetition. Five websites can repeat one unverified message. Counting those pages as five independent confirmations would exaggerate the support. Trace where each account obtained its information, and explain when several reports rely on the same original source.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-16",
+      "index": 15,
+      "startMs": 1350000,
+      "endMs": 1440000,
+      "zh": "Please discuss the cafeteria case in pairs for two minutes. Write one sentence stating what is supported and one sentence stating what remains unknown. This is an ungraded classroom exercise. You do not need to upload your notes, and it is not a second homework assignment.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-17",
+      "index": 16,
+      "startMs": 1440000,
+      "endMs": 1530000,
+      "zh": "The formal homework is a 400 to 600 word analysis of one fictional claim from today's packet. Include the exact claim, a checkable evidence trail, an explanation of context and a paragraph on what remains uncertain. I initially wrote Wednesday at 6 p.m. on the slide; please wait for the corrected deadline in the next announcement.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-18",
+      "index": 17,
+      "startMs": 1530000,
+      "endMs": 1620000,
+      "zh": "The corrected deadline is Friday at 6 p.m., submitted as a PDF through the course platform. Wednesday's deadline is cancelled. Use only the provided fictional packet; do not contact real people or publish accusations online. One submission per student is required. The rubric rewards accurate qualification and clear evidence, not the number of claims labelled false.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-19",
+      "index": 18,
+      "startMs": 1620000,
+      "endMs": 1710000,
+      "zh": "No examination date has been announced. A question about missing context would make a useful exam-style question, but that comment is not an announcement of a quiz. We also have not specified a percentage weight for this homework today, so do not infer one from a previous course or invent a grading number.",
+      "confidence": 0.96
+    },
+    {
+      "id": "humanities-media-literacy-20",
+      "index": 19,
+      "startMs": 1710000,
+      "endMs": 1800000,
+      "zh": "To close, remember our sequence: specify the claim, separate observation from interpretation, trace source and context, seek relevant support, and state the limits of the conclusion. The cafeteria photograph, edited interview and unverifiable AI citation are three different classroom cases. None requires a mathematical formula, and none should be turned into a real incident report.",
+      "confidence": 0.96
+    }
+  ]
+}

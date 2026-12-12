@@ -1,3 +1,5 @@
+import { LargeTitle, PrimaryButton, SegmentedTabs, InterfaceLanguageCard } from "@/features/recordit/components";
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import {
@@ -59,18 +61,14 @@ import {
   type TranslationPipelineMode,
 } from "@/features/recordit/settings";
 import {
-  LargeTitle,
-  Pill,
-  PrimaryButton,
-  Screen,
-  SegmentedTabs,
-  colors,
+    Pill,
+    Screen,
+    colors,
   layout,
   radii,
   shadow,
   spacing,
-  typography,
-} from "@/ui";
+  typography} from "@/ui";
 
 interface PipelineOption {
   readonly id: string;
@@ -101,7 +99,7 @@ const ASR_OPTIONS: readonly PipelineOption[] = [
 ];
 
 /**
- * Translation + Study Pack choices.
+ * Live translation & AI provider choices.
  *
  * On the web, ML Kit translation is native-only, so Local translation is
  * labelled unavailable and shows a note telling the user to switch to API.
@@ -111,13 +109,13 @@ function translationOptions(isWeb: boolean): readonly PipelineOption[] {
     {
       id: "local",
       title: "Local",
-      body: "On-device ML Kit translation and a local extractive study pack.",
+      body: "On-device ML Kit live translation.",
       ...(isWeb ? { sublabel: "Unavailable in browsers" } : {}),
     },
     {
       id: "api",
       title: "API",
-      body: "The provider's chat model translates and builds the study pack.",
+      body: "Live translation with your provider's chat model.",
     },
   ];
 }
@@ -136,18 +134,19 @@ function PipelineCards({
   value,
   onSelect,
 }: PipelineCardsProps): JSX.Element {
+  useUiLanguage();
   return (
     <View accessibilityRole="radiogroup" style={styles.options}>
       {options.map((option) => {
         const selected = option.id === value;
         const accessibilityLabel =
           option.sublabel !== undefined
-            ? `${option.title}. ${option.body} ${option.sublabel}`
-            : `${option.title}. ${option.body}`;
+            ? `${tr(option.title)}. ${tr(option.body)} ${tr(option.sublabel)}`
+            : `${tr(option.title)}. ${tr(option.body)}`;
         return (
           <Pressable
             key={option.id}
-            accessibilityLabel={accessibilityLabel}
+            accessibilityLabel={tr(accessibilityLabel)}
             accessibilityRole="radio"
             accessibilityState={{ selected, checked: selected }}
             onPress={() => onSelect(option.id)}
@@ -159,14 +158,14 @@ function PipelineCards({
             testID={`${testIDPrefix}-${option.id}`}
           >
             <View style={styles.optionText}>
-              <Text style={styles.optionLabel}>{option.title}</Text>
-              <Text style={styles.optionBody}>{option.body}</Text>
+              <Text style={styles.optionLabel}>{tr(option.title)}</Text>
+              <Text style={styles.optionBody}>{tr(option.body)}</Text>
               {option.sublabel !== undefined ? (
                 <Text
                   style={styles.optionSublabel}
                   testID={`${testIDPrefix}-${option.id}-sublabel`}
                 >
-                  {option.sublabel}
+                  {tr(option.sublabel)}
                 </Text>
               ) : null}
             </View>
@@ -380,16 +379,17 @@ function AiField({
   hint,
   hintTestID,
 }: AiFieldProps) {
+  useUiLanguage();
   return (
     <View style={styles.field}>
-      <Text style={styles.fieldLabel}>{label}</Text>
+      <Text style={styles.fieldLabel}>{tr(label)}</Text>
       <TextInput
-        accessibilityLabel={label}
+        accessibilityLabel={tr(label)}
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType={keyboardType}
         onChangeText={onChangeText}
-        placeholder={placeholder}
+        placeholder={tr(placeholder)}
         placeholderTextColor={colors.textTertiary}
         secureTextEntry={secure}
         style={styles.input}
@@ -398,7 +398,7 @@ function AiField({
       />
       {hint !== undefined ? (
         <Text style={styles.fieldHint} testID={hintTestID}>
-          {hint}
+          {tr(hint)}
         </Text>
       ) : null}
     </View>
@@ -441,16 +441,17 @@ function SecretKeyField({
   onReplace,
   onCancel,
 }: SecretKeyFieldProps) {
+  useUiLanguage();
   if (configured && !editing) {
     return (
       <View style={styles.field}>
-        <Text style={styles.fieldLabel}>{label}</Text>
+        <Text style={styles.fieldLabel}>{tr(label)}</Text>
         <View style={styles.keyRow}>
           <Text style={styles.keyValue} testID={`${testIDPrefix}-masked`}>
-            {MASKED_KEY_DISPLAY}
+            {tr(MASKED_KEY_DISPLAY)}
           </Text>
           <Pressable
-            accessibilityLabel={`Replace ${label}`}
+            accessibilityLabel={tr(`Replace ${tr(label)}`)}
             accessibilityRole="button"
             hitSlop={layout.hitSlop}
             onPress={onReplace}
@@ -460,7 +461,7 @@ function SecretKeyField({
             ]}
             testID={`${testIDPrefix}-replace`}
           >
-            <Text style={styles.keyActionLabel}>Replace</Text>
+            <Text style={styles.keyActionLabel}>{tr("Replace")}</Text>
           </Pressable>
         </View>
       </View>
@@ -470,9 +471,9 @@ function SecretKeyField({
   return (
     <>
       <AiField
-        label={label}
+        label={tr(label)}
         onChangeText={onChangeText}
-        placeholder={placeholder}
+        placeholder={tr(placeholder)}
         secure
         testID={inputTestID}
         value={value}
@@ -480,7 +481,7 @@ function SecretKeyField({
       {editing ? (
         <View style={styles.keyCancelRow}>
           <Pressable
-            accessibilityLabel={`Cancel replacing ${label}`}
+            accessibilityLabel={tr(`Cancel replacing ${tr(label)}`)}
             accessibilityRole="button"
             hitSlop={layout.hitSlop}
             onPress={onCancel}
@@ -490,7 +491,7 @@ function SecretKeyField({
             ]}
             testID={`${testIDPrefix}-cancel`}
           >
-            <Text style={styles.keyActionLabel}>Cancel</Text>
+            <Text style={styles.keyActionLabel}>{tr("Cancel")}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -512,10 +513,11 @@ function AdvancedSection({
   testID,
   children,
 }: AdvancedSectionProps) {
+  useUiLanguage();
   return (
     <View style={styles.advanced}>
       <Pressable
-        accessibilityLabel="Advanced"
+        accessibilityLabel={tr("Advanced")}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={onToggle}
@@ -525,7 +527,7 @@ function AdvancedSection({
         ]}
         testID={testID}
       >
-        <Text style={styles.advancedLabel}>Advanced</Text>
+        <Text style={styles.advancedLabel}>{tr("Advanced")}</Text>
         <Ionicons
           color={colors.textSecondary}
           name={open ? "chevron-up" : "chevron-down"}
@@ -539,6 +541,7 @@ function AdvancedSection({
 
 /** RecordIt settings: processing mode and the web AI proxy configuration. */
 export default function RecordItSettingsScreen() {
+  useUiLanguage();
   const [settings, setLocalSettings] = useState<RecordItSettings>(() =>
     getSettings(),
   );
@@ -830,7 +833,10 @@ export default function RecordItSettingsScreen() {
         return;
       }
       const setSave = source === "transcription" ? setAsrSave : setChatSave;
-      if (source === "translation" && looksLikeEmbeddingModel(draft.chatModel)) {
+      if (
+        source === "translation" &&
+        looksLikeEmbeddingModel(draft.chatModel)
+      ) {
         setSave({ kind: "failed", message: EMBEDDING_MODEL_WARNING });
         return;
       }
@@ -845,14 +851,17 @@ export default function RecordItSettingsScreen() {
       // key, and the ASR card needs the separate transcription key. The other
       // card's stored fields are carried through untouched.
       if (source === "transcription") {
-        if (transcriptionApiKey.length === 0) {
+        if (
+          transcriptionApiKey.length === 0 &&
+          !proxyStatus?.transcription.configured
+        ) {
           setSave({
             kind: "failed",
             message: "Enter an OpenAI API key before saving transcription.",
           });
           return;
         }
-      } else if (apiKey.length === 0) {
+      } else if (apiKey.length === 0 && !proxyStatus?.configured) {
         setSave({ kind: "failed", message: "Enter an API key before saving." });
         return;
       }
@@ -878,9 +887,14 @@ export default function RecordItSettingsScreen() {
         provider: draft.provider,
         remember: draft.remember,
       });
-      setStoredAi(next);
+      setStoredAi({
+        ...next,
+        apiKey: "",
+        transcriptionApiKey: "",
+        remember: false,
+      });
 
-      const result = await syncAiSettingsToProxy();
+      const result = await syncAiSettingsToProxy({ allowMetadata: true });
 
       if (result.kind === "synced") {
         // Read the proxy again so the summary shows what it actually keeps.
@@ -905,8 +919,7 @@ export default function RecordItSettingsScreen() {
         }
         setSave({ kind: "saved" });
         const timer = source === "transcription" ? asrSaveTimer : chatSaveTimer;
-        const reset =
-          source === "transcription" ? setAsrSave : setChatSave;
+        const reset = source === "transcription" ? setAsrSave : setChatSave;
         if (timer.current !== null) {
           clearTimeout(timer.current);
         }
@@ -943,6 +956,7 @@ export default function RecordItSettingsScreen() {
       asrSave,
       chatSave,
       draft,
+      proxyStatus,
       storedAi.apiKey,
       storedAi.transcriptionApiKey,
       updateDraft,
@@ -1112,8 +1126,12 @@ export default function RecordItSettingsScreen() {
   const configured = proxyStatus?.configured === true;
   const transcriptionConfigured =
     proxyStatus?.transcription.configured === true;
-  const chatMaskedKey = maskKeyDisplay(storedAi.apiKey);
-  const asrMaskedKey = maskKeyDisplay(storedAi.transcriptionApiKey);
+  const chatMaskedKey = configured
+    ? "sk-*****************"
+    : maskKeyDisplay(storedAi.apiKey);
+  const asrMaskedKey = proxyStatus?.transcription.configured
+    ? "sk-*****************"
+    : maskKeyDisplay(storedAi.transcriptionApiKey);
   // A saved key can live on the proxy, in local settings, or both. Either is
   // enough to show the read-only mask instead of the empty secure input.
   const chatKeyPresent = configured || storedAi.apiKey.trim().length > 0;
@@ -1123,8 +1141,7 @@ export default function RecordItSettingsScreen() {
   const isWeb = Platform.OS === "web";
   const chatProviderLabel =
     proxyStatus?.provider === "generic" ? "Generic" : "OpenAI";
-  const chatError =
-    chatSave.kind === "failed" ? chatSave.message : aiError;
+  const chatError = chatSave.kind === "failed" ? chatSave.message : aiError;
   const asrError = asrSave.kind === "failed" ? asrSave.message : aiError;
   const statusLabel = aiChecking
     ? "Checking…"
@@ -1147,7 +1164,7 @@ export default function RecordItSettingsScreen() {
       >
         <View style={styles.header}>
           <Pressable
-            accessibilityLabel="Back to RecordIt"
+            accessibilityLabel={tr("Back to RecordIt")}
             accessibilityRole="button"
             hitSlop={layout.hitSlop}
             onPress={onBack}
@@ -1158,18 +1175,18 @@ export default function RecordItSettingsScreen() {
           </Pressable>
           <LargeTitle
             style={styles.title}
-            subtitle="Choose how RecordIt processes audio."
-            title="Settings"
+            subtitle={tr("Choose how RecordIt processes audio.")}
+            title={tr("Settings")}
           />
         </View>
 
+        <InterfaceLanguageCard />
         <View style={styles.section} testID="asr-pipeline">
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Voice → Transcription</Text>
+            <Text style={styles.sectionTitle}>{tr("Voice → Transcription")}</Text>
           </View>
           <Text style={styles.sectionSubtitle}>
-            How speech becomes text. These choices are independent.
-          </Text>
+            {tr("How speech becomes text. These choices are independent.")}</Text>
 
           <PipelineCards
             onSelect={onSelectAsr}
@@ -1183,20 +1200,18 @@ export default function RecordItSettingsScreen() {
               {Platform.OS === "web" ? (
                 <View style={styles.field}>
                   <View style={styles.sectionHeader}>
-                    <Text style={styles.fieldLabel}>Local model</Text>
+                    <Text style={styles.fieldLabel}>{tr("Local model")}</Text>
                     <Pill
-                      label="On-device"
+                      label={tr("On-device")}
                       size="sm"
                       testID="local-model-pill"
                       variant="mint"
                     />
                   </View>
                   <Text style={styles.fieldHint}>
-                    Whisper model the browser downloads for on-device
-                    transcription.
-                  </Text>
+                    {tr("Whisper model the browser downloads for on-device transcription.")}</Text>
                   <SegmentedTabs
-                    accessibilityLabel="Local model"
+                    accessibilityLabel={tr("Local model")}
                     items={LOCAL_MODEL_TABS}
                     onChange={onSelectLocalModel}
                     style={styles.providerTabs}
@@ -1204,80 +1219,79 @@ export default function RecordItSettingsScreen() {
                     value={localModel}
                   />
                   <Text style={styles.fieldHint} testID="local-model-note">
-                    {LOCAL_MODEL_NOTE}
+                    {tr(LOCAL_MODEL_NOTE)}
                   </Text>
                 </View>
               ) : (
                 <Text style={styles.note}>
-                  {"On-device transcription uses this device's speech model."}
+                  {tr("On-device transcription uses this device's speech model.")}
                 </Text>
               )}
             </View>
           ) : (
             <View style={styles.aiCard} testID="asr-api-config">
               <View style={styles.sectionHeader}>
-                <Text style={styles.fieldLabel}>Transcription API</Text>
+                <Text style={styles.fieldLabel}>{tr("Transcription API")}</Text>
                 <Text
                   accessibilityLiveRegion="polite"
                   style={styles.optionSublabel}
                   testID="asr-api-status"
                 >
-                  {transcriptionStatusLabel}
+                  {tr(transcriptionStatusLabel)}
                 </Text>
               </View>
               <SecretKeyField
                 configured={asrKeyPresent}
                 editing={editingAsrKey}
                 inputTestID="asr-api-key"
-                label="OpenAI API key"
+                label={tr("OpenAI API key")}
                 onCancel={onCancelAsrKey}
                 onChangeText={(value) =>
                   updateDraft({ transcriptionApiKey: value })
                 }
                 onReplace={onReplaceAsrKey}
-                placeholder="sk-..."
+                placeholder={tr("sk-...")}
                 testIDPrefix="asr-key"
                 value={draft.transcriptionApiKey}
               />
               <View style={styles.field}>
                 <View style={styles.sectionHeader}>
-                  <Text style={styles.fieldLabel}>Transcription model</Text>
-                  <Text
-                    style={styles.optionSublabel}
-                    testID="asr-api-sublabel"
-                  >
-                    Experimental — only OpenAI tested
-                  </Text>
+                  <Text style={styles.fieldLabel}>{tr("Transcription model")}</Text>
+                  <Text style={styles.optionSublabel} testID="asr-api-sublabel">
+                    {tr("Experimental — only OpenAI tested")}</Text>
                 </View>
                 <SegmentedTabs
-                  accessibilityLabel="Transcription model"
+                  accessibilityLabel={tr("Transcription model")}
                   items={TRANSCRIBE_MODEL_TABS}
                   onChange={onSelectTranscribeModel}
                   style={styles.providerTabs}
                   testID="ai-transcribe-model-tabs"
                   value={customTranscribe ? "custom" : draft.transcribeModel}
                 />
-                <Text style={styles.fieldHint} testID="ai-transcribe-model-help">
+                <Text
+                  style={styles.fieldHint}
+                  testID="ai-transcribe-model-help"
+                >
                   {TRANSCRIBE_MODEL_HELP[
                     customTranscribe ? "custom" : draft.transcribeModel
                   ] ?? TRANSCRIBE_MODEL_HELP.custom}
                 </Text>
                 {customTranscribe ? (
                   <AiField
-                    hint="Model id the endpoint accepts for /audio/transcriptions."
-                    label="Custom model"
+                    hint={tr("Model id the endpoint accepts for /audio/transcriptions.")}
+                    label={tr("Custom model")}
                     onChangeText={onChangeCustomTranscribeModel}
-                    placeholder="e.g. whisper-large-v3"
+                    placeholder={tr("e.g. whisper-large-v3")}
                     testID="ai-transcribe-model"
                     value={customTranscribeModel}
                   />
                 ) : null}
               </View>
               <AiField
-                hint={ADMIN_TOKEN_HINT}
-                label="Admin token"
+                hint={tr(ADMIN_TOKEN_HINT)}
+                label={tr("Admin token")}
                 onChangeText={(value) => setAdminToken(value)}
-                placeholder="From podman logs"
+                placeholder={tr("From podman logs")}
                 secure
                 testID="asr-admin-token"
                 value={adminToken}
@@ -1289,7 +1303,7 @@ export default function RecordItSettingsScreen() {
               >
                 <AiField
                   keyboardType="url"
-                  label="Base URL"
+                  label={tr("Base URL")}
                   onChangeText={(value) =>
                     updateDraft({ transcriptionBaseUrl: value })
                   }
@@ -1301,7 +1315,7 @@ export default function RecordItSettingsScreen() {
                 <PrimaryButton
                   disabled={asrSave.kind === "saving"}
                   fullWidth
-                  label={saveLabel(asrSave)}
+                  label={tr(saveLabel(asrSave))}
                   onPress={() => void onSaveAi("transcription")}
                   style={styles.action}
                   testID="asr-api-save"
@@ -1313,7 +1327,7 @@ export default function RecordItSettingsScreen() {
                 <PrimaryButton
                   disabled={asrSave.kind === "saving"}
                   fullWidth
-                  label="Clear"
+                  label={tr("Clear")}
                   onPress={() => void onClearTranscription()}
                   style={styles.action}
                   testID="asr-api-clear"
@@ -1326,7 +1340,7 @@ export default function RecordItSettingsScreen() {
                 }
                 fullWidth
                 label={
-                  asrTest.kind === "testing" ? "Testing…" : "Test connection"
+                  tr(asrTest.kind === "testing" ? "Testing…" : "Test connection")
                 }
                 onPress={() => void onTestAi("transcription")}
                 testID="asr-test"
@@ -1335,12 +1349,10 @@ export default function RecordItSettingsScreen() {
               {asrTest.kind === "ok" || asrTest.kind === "error" ? (
                 <Text
                   accessibilityLiveRegion="polite"
-                  style={
-                    asrTest.kind === "ok" ? styles.feedback : styles.error
-                  }
+                  style={asrTest.kind === "ok" ? styles.feedback : styles.error}
                   testID="asr-test-result"
                 >
-                  {asrTest.message}
+                  {tr(asrTest.message)}
                 </Text>
               ) : null}
               {aiFeedback !== null ? (
@@ -1358,31 +1370,27 @@ export default function RecordItSettingsScreen() {
                   style={styles.error}
                   testID="asr-api-error"
                 >
-                  {asrError}
+                  {tr(asrError)}
                 </Text>
               ) : null}
               {transcriptionConfigured ? (
                 <View style={styles.summary} testID="asr-summary">
                   <View style={styles.summaryRow}>
-                    <Text style={styles.summaryLabel}>Provider</Text>
+                    <Text style={styles.summaryLabel}>{tr("Provider")}</Text>
                     <Text
                       style={styles.summaryValue}
                       testID="asr-summary-provider"
                     >
-                      OpenAI
-                    </Text>
+                      {tr("OpenAI")}</Text>
                   </View>
                   <View style={styles.summaryRow}>
-                    <Text style={styles.summaryLabel}>Key</Text>
-                    <Text
-                      style={styles.summaryValue}
-                      testID="asr-summary-key"
-                    >
+                    <Text style={styles.summaryLabel}>{tr("Key")}</Text>
+                    <Text style={styles.summaryValue} testID="asr-summary-key">
                       {asrMaskedKey || "••••"}
                     </Text>
                   </View>
                   <View style={styles.summaryRow}>
-                    <Text style={styles.summaryLabel}>Base URL</Text>
+                    <Text style={styles.summaryLabel}>{tr("Base URL")}</Text>
                     <Text
                       style={styles.summaryValue}
                       testID="asr-summary-base-url"
@@ -1392,9 +1400,7 @@ export default function RecordItSettingsScreen() {
                     </Text>
                   </View>
                   <View style={styles.summaryRow}>
-                    <Text style={styles.summaryLabel}>
-                      Transcription model
-                    </Text>
+                    <Text style={styles.summaryLabel}>{tr("Transcription model")}</Text>
                     <Text
                       style={styles.summaryValue}
                       testID="asr-summary-model"
@@ -1403,8 +1409,7 @@ export default function RecordItSettingsScreen() {
                     </Text>
                   </View>
                   <Text style={styles.caption} testID="asr-summary-caption">
-                    Saved to the proxy (memory)
-                  </Text>
+                    {tr("Saved to the proxy (memory)")}</Text>
                 </View>
               ) : null}
             </View>
@@ -1413,27 +1418,22 @@ export default function RecordItSettingsScreen() {
 
         <View style={styles.section} testID="translation-pipeline">
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Translation + Study Pack</Text>
+            <Text style={styles.sectionTitle}>
+              {tr("Live translation & AI provider")}</Text>
             <Pill
-              label={statusLabel}
+              label={tr(statusLabel)}
               size="sm"
               testID="ai-status"
               variant={configured ? "mint" : "neutral"}
             />
           </View>
           <Text style={styles.sectionSubtitle}>
-            How the transcript is translated and turned into a study pack.
-          </Text>
+            {tr("Choose live translation below. The shared cloud provider can be configured independently for Study Packs.")}</Text>
 
           {isWeb && settings.translationMode === "local" ? (
-            <View
-              style={styles.webBanner}
-              testID="translation-web-banner"
-            >
+            <View style={styles.webBanner} testID="translation-web-banner">
               <Text style={styles.note}>
-                On-device translation is native-only. Switch this group to API
-                to translate on the web.
-              </Text>
+                {tr("On-device translation is native-only. Switch this group to API to translate on the web.")}</Text>
             </View>
           ) : null}
 
@@ -1447,282 +1447,264 @@ export default function RecordItSettingsScreen() {
           {settings.translationMode === "local" ? (
             <View style={styles.localNote} testID="translation-local-note">
               <Text style={styles.note}>
-                {isWeb
+                {tr(isWeb
                   ? "On the web, on-device translation is native-only: ML Kit is unavailable in a browser. Switch this group to API to translate on the web."
-                  : "On-device ML Kit translation and a local extractive study pack run on this device. Nothing leaves it."}
+                  : "On-device ML Kit translation runs on this device. Study Pack generation uses its separate mode and consent.")}
               </Text>
             </View>
-          ) : (
-            <View style={styles.aiCard} testID="translation-api-config">
-              <View style={styles.field}>
-                <Text style={styles.fieldLabel}>Provider</Text>
-                <SegmentedTabs
-                  accessibilityLabel="AI provider"
-                  items={PROVIDER_TABS}
-                  onChange={onSelectProvider}
-                  style={styles.providerTabs}
-                  testID="ai-provider"
-                  value={providerChoice}
-                />
-                {providerChoice === "openai" ? (
-                  <Text style={styles.fieldHint}>
-                    Chat and API transcription through the proxy.
-                  </Text>
-                ) : (
-                  <Text style={styles.fieldHint} testID="ai-provider-note">
-                    {PROVIDER_NOTE}
-                  </Text>
-                )}
-              </View>
-              <Text style={styles.caption} testID="ai-autofill-caption">
-                {AUTOFILL_CAPTION}
-              </Text>
-              <View style={styles.field}>
-                <Text style={styles.fieldLabel}>Chat model</Text>
-                <SegmentedTabs
-                  accessibilityLabel="Chat model"
-                  compact
-                  items={chatModelTabs(providerChoice)}
-                  onChange={onSelectChatModel}
-                  style={styles.providerTabs}
-                  testID="ai-chat-model-tabs"
-                  value={customChat ? "custom" : draft.chatModel}
-                />
+          ) : null}
+          <View style={styles.aiCard} testID="translation-api-config">
+            <Text style={styles.fieldLabel}>{tr("Shared Cloud AI provider")}</Text>
+            <Text style={styles.fieldHint}>
+              {tr("Used by Cloud AI Study Packs and API translation. Saving credentials does not change either mode.")}</Text>
+            <View style={styles.field}>
+              <Text style={styles.fieldLabel}>{tr("Provider")}</Text>
+              <SegmentedTabs
+                accessibilityLabel={tr("AI provider")}
+                items={PROVIDER_TABS}
+                onChange={onSelectProvider}
+                style={styles.providerTabs}
+                testID="ai-provider"
+                value={providerChoice}
+              />
+              {providerChoice === "openai" ? (
                 <Text style={styles.fieldHint}>
-                  Presets match the selected provider; Custom accepts any chat
-                  model id.
+                  {tr("Chat and API transcription through the proxy.")}</Text>
+              ) : (
+                <Text style={styles.fieldHint} testID="ai-provider-note">
+                  {tr(PROVIDER_NOTE)}
                 </Text>
-                {customChat ? (
-                  <AiField
-                    hint="Model id the endpoint accepts for /chat/completions."
-                    label="Custom chat model"
-                    onChangeText={onChangeCustomChatModel}
-                    placeholder="e.g. zai-org/glm-5.3-flash"
-                    testID="ai-chat-model"
-                    value={customChatModel}
-                  />
-                ) : null}
-                {chatModelWarning ? (
-                  <Text
-                    accessibilityLiveRegion="polite"
-                    style={styles.warning}
-                    testID="ai-chat-model-warning"
-                  >
-                    {EMBEDDING_MODEL_WARNING}
-                  </Text>
-                ) : null}
-              </View>
-              <SecretKeyField
-                configured={chatKeyPresent}
-                editing={editingChatKey}
-                inputTestID="ai-api-key"
-                label="API key"
-                onCancel={onCancelChatKey}
-                onChangeText={(value) => updateDraft({ apiKey: value })}
-                onReplace={onReplaceChatKey}
-                placeholder="sk-..."
-                testIDPrefix="chat-key"
-                value={draft.apiKey}
+              )}
+            </View>
+            <Text style={styles.caption} testID="ai-autofill-caption">
+              {tr(AUTOFILL_CAPTION)}
+            </Text>
+            <View style={styles.field}>
+              <Text style={styles.fieldLabel}>{tr("Chat model")}</Text>
+              <SegmentedTabs
+                accessibilityLabel={tr("Chat model")}
+                compact
+                items={chatModelTabs(providerChoice)}
+                onChange={onSelectChatModel}
+                style={styles.providerTabs}
+                testID="ai-chat-model-tabs"
+                value={customChat ? "custom" : draft.chatModel}
               />
-              <AiField
-                hint={ADMIN_TOKEN_HINT}
-                label="Admin token"
-                onChangeText={(value) => setAdminToken(value)}
-                placeholder="From podman logs"
-                secure
-                testID="ai-admin-token"
-                value={adminToken}
-              />
-
-              <AdvancedSection
-                onToggle={() => setChatAdvanced((value) => !value)}
-                open={chatAdvanced}
-                testID="chat-advanced-toggle"
-              >
+              <Text style={styles.fieldHint}>
+                {tr("Presets match the selected provider; Custom accepts any chat model id.")}</Text>
+              {customChat ? (
                 <AiField
-                  hint={
-                    providerChoice === "ppio"
-                      ? `PPIO base URL: ${PPIO_BASE_URL} (the proxy appends /chat/completions).`
-                      : undefined
-                  }
-                  hintTestID="ppio-base-hint"
-                  keyboardType="url"
-                  label="Base URL"
-                  onChangeText={(value) => updateDraft({ baseUrl: value })}
-                  testID="ai-base-url"
-                  value={draft.baseUrl}
+                  hint={tr("Model id the endpoint accepts for /chat/completions.")}
+                  label={tr("Custom chat model")}
+                  onChangeText={onChangeCustomChatModel}
+                  placeholder={tr("e.g. zai-org/glm-5.3-flash")}
+                  testID="ai-chat-model"
+                  value={customChatModel}
                 />
-                {ppioBaseUrlNeedsV1(draft.baseUrl) ? (
-                  <Text
-                    accessibilityLiveRegion="polite"
-                    style={styles.warning}
-                    testID="ppio-base-warning"
-                  >
-                    PPIO base URL must end with /v1.
-                  </Text>
-                ) : null}
-              </AdvancedSection>
+              ) : null}
+              {chatModelWarning ? (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={styles.warning}
+                  testID="ai-chat-model-warning"
+                >
+                  {tr(EMBEDDING_MODEL_WARNING)}
+                </Text>
+              ) : null}
+            </View>
+            <SecretKeyField
+              configured={chatKeyPresent}
+              editing={editingChatKey}
+              inputTestID="ai-api-key"
+              label={tr("API key")}
+              onCancel={onCancelChatKey}
+              onChangeText={(value) => updateDraft({ apiKey: value })}
+              onReplace={onReplaceChatKey}
+              placeholder={tr("sk-...")}
+              testIDPrefix="chat-key"
+              value={draft.apiKey}
+            />
+            <AiField
+              hint={tr(ADMIN_TOKEN_HINT)}
+              label={tr("Admin token")}
+              onChangeText={(value) => setAdminToken(value)}
+              placeholder={tr("From podman logs")}
+              secure
+              testID="ai-admin-token"
+              value={adminToken}
+            />
 
-              <View style={styles.rememberRow}>
-                <View style={styles.rememberText}>
-                  <Text style={styles.rememberLabel}>
-                    Remember on this device
-                  </Text>
-                  <Text style={styles.fieldHint}>
-                    Stores the key in this browser. Leave off to keep it in
-                    memory for this tab only.
-                  </Text>
-                </View>
-                <Switch
-                  accessibilityLabel="Remember on this device"
-                  onValueChange={(value) => updateDraft({ remember: value })}
-                  testID="ai-remember"
-                  value={draft.remember}
-                />
+            <AdvancedSection
+              onToggle={() => setChatAdvanced((value) => !value)}
+              open={chatAdvanced}
+              testID="chat-advanced-toggle"
+            >
+              <AiField
+                hint={
+                  tr(providerChoice === "ppio"
+                    ? `PPIO base URL: ${PPIO_BASE_URL} (the proxy appends /chat/completions).`
+                    : undefined)
+                }
+                hintTestID="ppio-base-hint"
+                keyboardType="url"
+                label={tr("Base URL")}
+                onChangeText={(value) => updateDraft({ baseUrl: value })}
+                testID="ai-base-url"
+                value={draft.baseUrl}
+              />
+              {ppioBaseUrlNeedsV1(draft.baseUrl) ? (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={styles.warning}
+                  testID="ppio-base-warning"
+                >
+                  {tr("PPIO base URL must end with /v1.")}</Text>
+              ) : null}
+            </AdvancedSection>
+
+            <View style={styles.rememberRow}>
+              <View style={styles.rememberText}>
+                <Text style={styles.rememberLabel}>
+                  {tr("Credentials stay on the server")}</Text>
+                <Text style={styles.fieldHint}>
+                  {tr("Keys remain in server memory and are cleared when the server restarts.")}</Text>
               </View>
+              <Switch
+                accessibilityLabel={tr("Credentials stay on the server")}
+                onValueChange={(value) => updateDraft({ remember: value })}
+                testID="ai-remember"
+                value={false}
+                disabled
+              />
+            </View>
 
-              <View style={styles.actions}>
-                <PrimaryButton
-                  disabled={chatSave.kind === "saving" || chatModelWarning}
-                  fullWidth
-                  label={saveLabel(chatSave)}
-                  onPress={() => void onSaveAi()}
-                  style={styles.action}
-                  testID="ai-save"
-                  textStyle={
-                    chatSave.kind === "saved" ? styles.savedLabel : undefined
-                  }
-                  variant={chatSave.kind === "saved" ? "secondary" : "primary"}
-                />
-                <PrimaryButton
-                  fullWidth
-                  label="Clear"
-                  loading={aiBusy === "clear"}
-                  onPress={() => void onClearAi()}
-                  style={styles.action}
-                  testID="ai-clear"
-                  variant="secondary"
-                />
-              </View>
-
+            <View style={styles.actions}>
               <PrimaryButton
-                disabled={
-                  chatTest.kind === "testing" || chatSave.kind === "saving"
-                }
+                disabled={chatSave.kind === "saving" || chatModelWarning}
                 fullWidth
-                label={
-                  chatTest.kind === "testing" ? "Testing…" : "Test connection"
+                label={tr(saveLabel(chatSave))}
+                onPress={() => void onSaveAi()}
+                style={styles.action}
+                testID="ai-save"
+                textStyle={
+                  chatSave.kind === "saved" ? styles.savedLabel : undefined
                 }
-                onPress={() => void onTestAi("chat")}
-                testID="chat-test"
+                variant={chatSave.kind === "saved" ? "secondary" : "primary"}
+              />
+              <PrimaryButton
+                fullWidth
+                label={tr("Clear")}
+                loading={aiBusy === "clear"}
+                onPress={() => void onClearAi()}
+                style={styles.action}
+                testID="ai-clear"
                 variant="secondary"
               />
-              {chatTest.kind === "ok" || chatTest.kind === "error" ? (
-                <Text
-                  accessibilityLiveRegion="polite"
-                  style={
-                    chatTest.kind === "ok" ? styles.feedback : styles.error
-                  }
-                  testID="chat-test-result"
-                >
-                  {chatTest.message}
-                </Text>
-              ) : null}
+            </View>
 
-              {aiFeedback !== null ? (
-                <Text
-                  accessibilityLiveRegion="polite"
-                  style={styles.feedback}
-                  testID="ai-feedback"
-                >
-                  {aiFeedback}
-                </Text>
-              ) : null}
-              {chatError !== null ? (
-                <Text
-                  accessibilityLiveRegion="polite"
-                  style={styles.error}
-                  testID="ai-error"
-                >
-                  {chatError}
-                </Text>
-              ) : null}
-              {statusError !== null && aiError === null && chatError === null ? (
-                <Text style={styles.fieldHint} testID="ai-status-error">
-                  Could not reach the proxy settings endpoint. Start the proxy
-                  and reopen this screen.
-                </Text>
-              ) : null}
+            <PrimaryButton
+              disabled={
+                chatTest.kind === "testing" || chatSave.kind === "saving"
+              }
+              fullWidth
+              label={
+                tr(chatTest.kind === "testing" ? "Testing…" : "Test connection")
+              }
+              onPress={() => void onTestAi("chat")}
+              testID="chat-test"
+              variant="secondary"
+            />
+            {chatTest.kind === "ok" || chatTest.kind === "error" ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={chatTest.kind === "ok" ? styles.feedback : styles.error}
+                testID="chat-test-result"
+              >
+                {tr(chatTest.message)}
+              </Text>
+            ) : null}
 
-              {configured ? (
-                <View style={styles.summary} testID="ai-summary">
-                  <View style={styles.summaryRow}>
-                    <Text style={styles.summaryLabel}>Provider</Text>
-                    <Text
-                      style={styles.summaryValue}
-                      testID="ai-summary-provider"
-                    >
-                      {chatProviderLabel}
-                    </Text>
-                  </View>
-                  <View style={styles.summaryRow}>
-                    <Text style={styles.summaryLabel}>Key</Text>
-                    <Text style={styles.summaryValue} testID="ai-summary-key">
-                      {chatMaskedKey || "••••"}
-                    </Text>
-                  </View>
-                  <View style={styles.summaryRow}>
-                    <Text style={styles.summaryLabel}>Base URL</Text>
-                    <Text
-                      style={styles.summaryValue}
-                      testID="ai-summary-base-url"
-                    >
-                      {proxyStatus?.baseUrl || draft.baseUrl}
-                    </Text>
-                  </View>
-                  <View style={styles.summaryRow}>
-                    <Text style={styles.summaryLabel}>Chat model</Text>
-                    <Text
-                      style={styles.summaryValue}
-                      testID="ai-summary-model"
-                    >
-                      {proxyStatus?.chatModel || draft.chatModel}
-                    </Text>
-                  </View>
-                  <Text style={styles.caption} testID="ai-summary-caption">
-                    Saved to the proxy (memory)
+            {aiFeedback !== null ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={styles.feedback}
+                testID="ai-feedback"
+              >
+                {aiFeedback}
+              </Text>
+            ) : null}
+            {chatError !== null ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={styles.error}
+                testID="ai-error"
+              >
+                {tr(chatError)}
+              </Text>
+            ) : null}
+            {statusError !== null && aiError === null && chatError === null ? (
+              <Text style={styles.fieldHint} testID="ai-status-error">
+                {tr("Could not reach the proxy settings endpoint. Start the proxy and reopen this screen.")}</Text>
+            ) : null}
+
+            {configured ? (
+              <View style={styles.summary} testID="ai-summary">
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>{tr("Provider")}</Text>
+                  <Text
+                    style={styles.summaryValue}
+                    testID="ai-summary-provider"
+                  >
+                    {tr(chatProviderLabel)}
                   </Text>
                 </View>
-              ) : null}
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>{tr("Key")}</Text>
+                  <Text style={styles.summaryValue} testID="ai-summary-key">
+                    {chatMaskedKey || "••••"}
+                  </Text>
+                </View>
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>{tr("Base URL")}</Text>
+                  <Text
+                    style={styles.summaryValue}
+                    testID="ai-summary-base-url"
+                  >
+                    {proxyStatus?.baseUrl || draft.baseUrl}
+                  </Text>
+                </View>
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>{tr("Chat model")}</Text>
+                  <Text style={styles.summaryValue} testID="ai-summary-model">
+                    {proxyStatus?.chatModel || draft.chatModel}
+                  </Text>
+                </View>
+                <Text style={styles.caption} testID="ai-summary-caption">
+                  {tr("Saved to the proxy (memory)")}</Text>
+              </View>
+            ) : null}
 
-              <Text style={styles.securityNote}>
-                The proxy keeps the key in memory, so restarting it clears the
-                key. Use localhost or HTTPS, and never expose the proxy
-                publicly.
-              </Text>
-            </View>
-          )}
+            <Text style={styles.securityNote}>
+              {tr("The proxy keeps the key in memory, so restarting it clears the key. Use localhost or HTTPS, and never expose the proxy publicly.")}</Text>
+          </View>
         </View>
 
         <View style={styles.status}>
           {saved ? (
-            <Text accessibilityLiveRegion="polite" style={styles.saved} testID="settings-saved">
-              Saved
-            </Text>
+            <Text
+              accessibilityLiveRegion="polite"
+              style={styles.saved}
+              testID="settings-saved"
+            >
+              {tr("Saved")}</Text>
           ) : null}
         </View>
 
         <View style={styles.notes}>
           <Text style={styles.note}>
-            The two groups are independent: you can transcribe locally and
-            translate through the API, or the other way round. API transcription
-            and translation need EXPO_PUBLIC_API_BASE_URL and the companion
-            proxy.
-          </Text>
+            {tr("The two groups are independent: you can transcribe locally and translate through the API, or the other way round. API transcription and translation need EXPO_PUBLIC_API_BASE_URL and the companion proxy.")}</Text>
           <Text style={styles.caption}>
-            If recording fails, rebuild the development client after native
-            changes.
-          </Text>
+            {tr("If recording fails, rebuild the development client after native changes.")}</Text>
         </View>
       </Screen>
     </View>
@@ -1735,6 +1717,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
+    width: "100%", maxWidth: 960, alignSelf: "center",
     paddingBottom: spacing.xxxl,
     paddingHorizontal: layout.screenPadding,
     paddingTop: spacing.sm,
@@ -1784,12 +1767,12 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   optionBody: {
-    ...typography.caption,
+    fontSize:18,lineHeight:28,
     color: colors.textSecondary,
   },
   optionSublabel: {
-    ...typography.caption,
-    color: colors.textTertiary,
+    fontSize: 16, lineHeight: 24,
+    color: "#6B7280",
     fontStyle: "italic",
   },
   radio: {
@@ -1811,15 +1794,15 @@ const styles = StyleSheet.create({
   },
   sectionHeader: {
     alignItems: "center",
-    flexDirection: "row",
+    flexDirection: "row", flexWrap: "wrap",
     justifyContent: "space-between",
   },
   sectionTitle: {
     ...typography.section,
-    color: colors.textPrimary,
+    color: "#C05616",
   },
   sectionSubtitle: {
-    ...typography.caption,
+    fontSize:18,lineHeight:28,
     color: colors.textSecondary,
   },
   aiCard: {
@@ -1839,7 +1822,7 @@ const styles = StyleSheet.create({
   },
   advancedToggle: {
     alignItems: "center",
-    flexDirection: "row",
+    flexDirection: "row", flexWrap: "wrap",
     justifyContent: "space-between",
     paddingVertical: spacing.xs,
   },
@@ -1875,12 +1858,12 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   fieldLabel: {
-    ...typography.caption,
-    color: colors.textSecondary,
+    fontSize:16,lineHeight:24,
+    color: "#C05616",
     fontWeight: "600",
   },
   input: {
-    ...typography.body,
+    fontSize:18,lineHeight:28,
     backgroundColor: colors.surfaceMuted,
     borderColor: colors.separator,
     borderRadius: radii.button,
@@ -1907,6 +1890,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   keyActionButton: {
+    minHeight:44,minWidth:44,
     alignItems: "center",
     backgroundColor: colors.surfaceMuted,
     borderColor: colors.separator,
@@ -1917,7 +1901,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   keyActionLabel: {
-    ...typography.caption,
+    fontSize:16,lineHeight:24,
     color: colors.coral,
     fontWeight: "600",
   },
@@ -1925,8 +1909,8 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
   },
   fieldHint: {
-    ...typography.caption,
-    color: colors.textTertiary,
+    fontSize: 16, lineHeight: 24,
+    color: "#6B7280",
   },
   rememberRow: {
     alignItems: "center",
@@ -1938,11 +1922,11 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   rememberLabel: {
-    ...typography.body,
+    fontSize:18,lineHeight:28,
     color: colors.textPrimary,
   },
   actions: {
-    flexDirection: "row",
+    flexDirection: "row", flexWrap: "wrap",
     gap: spacing.md,
   },
   action: {
@@ -1969,12 +1953,12 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   summaryLabel: {
-    ...typography.caption,
+    fontSize:16,lineHeight:24,
     color: colors.textSecondary,
     fontWeight: "600",
   },
   summaryValue: {
-    ...typography.caption,
+    fontSize:16,lineHeight:24,
     color: colors.textPrimary,
     flexShrink: 1,
     textAlign: "right",
@@ -1985,8 +1969,8 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   securityNote: {
-    ...typography.caption,
-    color: colors.textTertiary,
+    fontSize: 16, lineHeight: 24,
+    color: "#6B7280",
   },
   status: {
     minHeight: spacing.xl,
@@ -2003,12 +1987,12 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
   note: {
-    ...typography.caption,
+    fontSize:16,lineHeight:24,
     color: colors.textSecondary,
   },
   caption: {
-    ...typography.caption,
-    color: colors.textTertiary,
+    fontSize: 16, lineHeight: 24,
+    color: "#6B7280",
   },
   pressed: {
     opacity: 0.7,

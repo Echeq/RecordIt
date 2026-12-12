@@ -1,3 +1,4 @@
+import type { GenerationProgress } from "@/domain/generation-policy";
 /**
  * View models for the live-session screen.
  *
@@ -22,11 +23,7 @@ export type TranscriptRowStatus = "interim" | "final" | "error";
  * "unavailable" means the current dependency set cannot generate packs.
  */
 export type StudyPackStatus =
-  | "idle"
-  | "generating"
-  | "ready"
-  | "failed"
-  | "unavailable";
+  "idle" | "generating" | "ready" | "failed" | "unavailable";
 
 /** One row in the dual transcript lane. */
 export interface TranscriptRow {
@@ -97,6 +94,7 @@ export interface LiveSessionViewModel {
    * display.
    */
   readonly packError?: string;
+  readonly packProgress?: GenerationProgress;
   /** Generator that produced the current pack; set once the status is "ready". */
   readonly packGenerator?: LecturePackGenerator;
 }
@@ -110,6 +108,7 @@ export interface LiveSessionActions {
   stop(): Promise<void>;
   /** Runs or retries study-pack generation for the current session. */
   generatePack(): Promise<void>;
+  cancelPack(): void;
   toggleLang(): void;
   setMode(mode: TranslationMode): void;
   deleteSession(): Promise<void>;

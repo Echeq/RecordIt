@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import { StyleSheet, Text, View } from "react-native";
 
 import { Card, Pill, SectionHeader, colors, spacing, typography } from "@/ui";
@@ -42,6 +43,7 @@ export function NoteList({
   segmentTimes,
   onCitationPress,
 }: NoteListProps) {
+  useUiLanguage();
   return (
     <View style={styles.list}>
       {title !== undefined ? (
@@ -50,7 +52,7 @@ export function NoteList({
         </Text>
       ) : null}
       {notes.length === 0 ? (
-        <Text style={styles.empty}>{emptyText}</Text>
+        <Text style={styles.empty}>{tr(emptyText)}</Text>
       ) : (
         notes.map((note) => {
           // One chip stands for every segment the note cites: it shows the
@@ -61,7 +63,7 @@ export function NoteList({
             <View key={note.id} style={styles.note}>
               <Text style={styles.text}>{note.text}</Text>
               {note.date !== undefined ? (
-                <Pill label={note.date} size="sm" />
+                <Pill label={tr(note.date)} size="sm" />
               ) : null}
               <View style={styles.citations}>
                 {first === undefined ? null : (
@@ -94,28 +96,29 @@ export function ImportantCard({
   segmentTimes,
   onCitationPress,
 }: ImportantCardProps) {
+  useUiLanguage();
   return (
     <Card testID="pack-important" style={styles.card}>
-      <SectionHeader title="Important" style={styles.header} />
+      <SectionHeader title={tr("Important")} style={styles.header} />
       <View style={styles.lists}>
         <NoteList
-          title="Homework"
+          title={tr("Homework")}
           notes={important.homework}
-          emptyText="No homework was mentioned."
+          emptyText={tr("No homework was mentioned.")}
           segmentTimes={segmentTimes}
           onCitationPress={onCitationPress}
         />
         <NoteList
-          title="Exams"
+          title={tr("Exams")}
           notes={important.exams}
-          emptyText="No exams were announced."
+          emptyText={tr("No exams were announced.")}
           segmentTimes={segmentTimes}
           onCitationPress={onCitationPress}
         />
         <NoteList
-          title="Highlighted topics"
+          title={tr("Highlighted topics")}
           notes={important.highlighted}
-          emptyText="No highlighted topics were signalled."
+          emptyText={tr("No highlighted topics were signalled.")}
           segmentTimes={segmentTimes}
           onCitationPress={onCitationPress}
         />
@@ -131,9 +134,10 @@ interface LabeledTextProps {
 
 /** A small caption label with the text it describes. */
 function LabeledText({ label, value }: LabeledTextProps) {
+  useUiLanguage();
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.label}>{tr(label)}</Text>
       <Text style={styles.value}>{value}</Text>
     </View>
   );
@@ -154,16 +158,17 @@ export function ClassContentCard({
   segmentTimes,
   onCitationPress,
 }: ClassContentCardProps) {
+  useUiLanguage();
   return (
     <Card testID="pack-class-content" style={styles.card}>
-      <SectionHeader title="Class content" style={styles.header} />
+      <SectionHeader title={tr("Class content")} style={styles.header} />
       <View style={styles.lists}>
-        <LabeledText label="Topic" value={classContent.topic} />
-        <LabeledText label="Summary" value={classContent.summary} />
+        <LabeledText label={tr("Topic")} value={classContent.topic} />
+        <LabeledText label={tr("Summary")} value={classContent.summary} />
         <NoteList
-          title="Key points"
+          title={tr("Key points")}
           notes={classContent.keyPoints}
-          emptyText="No key points were found."
+          emptyText={tr("No key points were found.")}
           segmentTimes={segmentTimes}
           onCitationPress={onCitationPress}
         />
@@ -190,12 +195,13 @@ export function ExtraCard({
   segmentTimes,
   onCitationPress,
 }: ExtraCardProps) {
+  useUiLanguage();
   return (
     <Card testID="pack-extra" style={styles.card}>
-      <SectionHeader title="Extra" style={styles.header} />
+      <SectionHeader title={tr("Extra")} style={styles.header} />
       <NoteList
         notes={extra}
-        emptyText="Nothing outside the class content."
+        emptyText={tr("Nothing outside the class content.")}
         segmentTimes={segmentTimes}
         onCitationPress={onCitationPress}
       />

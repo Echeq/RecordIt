@@ -1,3 +1,4 @@
+import { loadImportRuns } from "@/features/transcript-import/transcript-import";
 /**
  * The repositories that hold the sessions saved on this device.
  *
@@ -20,6 +21,7 @@ import { getBrowserRepositories } from "@/features/session-ui/browser-repositori
  */
 export async function getSavedRepositories(): Promise<Repositories | null> {
   try {
+    await loadImportRuns();
     if (Platform.OS === "web") {
       return await getBrowserRepositories();
     }

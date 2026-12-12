@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import type { JSX } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -6,8 +7,7 @@ import {
   colors,
   radii,
   spacing,
-  typography,
-} from "@/ui";
+  typography} from "@/ui";
 
 export interface LanguageToggleProps {
   readonly value: TargetLang;
@@ -26,21 +26,22 @@ export function LanguageToggle({
   onChange,
   disabled = false,
 }: LanguageToggleProps): JSX.Element {
+  useUiLanguage();
   if (value !== "en" && value !== "es") {
     return (
       <View
         accessibilityRole="tablist"
-        accessibilityLabel="Translation language"
+        accessibilityLabel={tr("Translation language")}
         style={styles.track}
       >
         <View
           accessibilityRole="tab"
-          accessibilityLabel="Chinese translation"
+          accessibilityLabel={tr("Chinese translation")}
           accessibilityState={{ selected: true, disabled: true }}
           testID="lang-zh"
           style={[styles.segment, styles.segmentSelected, styles.segmentDisabled]}
         >
-          <Text style={[styles.label, styles.labelSelected]}>ZH</Text>
+          <Text style={[styles.label, styles.labelSelected]}>{tr("ZH")}</Text>
         </View>
       </View>
     );
@@ -49,7 +50,7 @@ export function LanguageToggle({
   return (
     <View
       accessibilityRole="tablist"
-      accessibilityLabel="Translation language"
+      accessibilityLabel={tr("Translation language")}
       style={styles.track}
     >
       {OPTIONS.map((option) => {
@@ -58,7 +59,7 @@ export function LanguageToggle({
           <Pressable
             key={option.lang}
             accessibilityRole="tab"
-            accessibilityLabel={option.a11y}
+            accessibilityLabel={tr(option.a11y)}
             accessibilityState={{ selected, disabled }}
             disabled={disabled}
             testID={`lang-${option.lang}`}
@@ -71,7 +72,7 @@ export function LanguageToggle({
             ]}
           >
             <Text style={[styles.label, selected && styles.labelSelected]}>
-              {option.label}
+              {tr(option.label)}
             </Text>
           </Pressable>
         );

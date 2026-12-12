@@ -1,3 +1,19 @@
+import { teachingLanguageMismatch } from "../domain/teaching-output-language";
+import { normalizeTeachingOutput } from "./teaching-output";
+import {
+  teachingModelPolicy,
+  type ReasoningEffort,
+} from "./teaching-model-policy";
+import {
+  deadline,
+  TRANSLATION_TIMEOUT_MS,
+  CREDENTIAL_TIMEOUT_MS,
+} from "../domain/generation-policy";
+import {
+  serverGenerationPolicy,
+  type GenerationContext,
+  type GenerationEvent,
+} from "./generation-context";
 /**
  * Live provider: an OpenAI-compatible chat completion endpoint.
  *
@@ -6,20 +22,24 @@
  * malformed response becomes a typed 502 instead of crashing the server.
  */
 
-import {
-  validateLecturePackV2,
-  type LecturePackV2,
-} from "../domain/lecturepack-v2";
 import type { CredentialStore } from "./credentials";
 import {
   ApiError,
-  citedSegmentIds,
-  type StudyPackMergeRequestBody,
-  type StudyPackRequestBody,
   type TranslateRequestBody,
   type TranslationItem,
 } from "./contracts";
-import { loadStudyPackSkill, type StudyPackSkill } from "./study-pack-skill";
+import {
+  validateLecturePackV3,
+  type LecturePackV3,
+} from "../domain/lecturepack-v3";
+import type {
+  TeachingRequest,
+  TeachingMergeRequest,
+} from "./teaching-contracts";
+import {
+  loadStudyPackSkill,
+  type StudyPackSkill,
+} from "./study-pack-skill";
 
 /** Which saved credential set POST /v1/settings/test checks. */
 export type CredentialTestTarget = "chat" | "transcription";
@@ -34,9 +54,15 @@ export interface CredentialTestResult {
 
 /** Provider abstraction used by handlers so tests can inject a fake. */
 export interface Provider {
+  teachingPack?(
+    input: TeachingRequest,
+    context?: GenerationContext,
+  ): Promise<LecturePackV3>;
+  teachingMerge?(
+    input: TeachingMergeRequest,
+    context?: GenerationContext,
+  ): Promise<LecturePackV3>;
   translate(input: TranslateRequestBody): Promise<TranslationItem[]>;
-  studyPack(input: StudyPackRequestBody): Promise<LecturePackV2>;
-  mergeStudyPacks(input: StudyPackMergeRequestBody): Promise<LecturePackV2>;
   transcribe(
     audio: Buffer,
     mimeType: string,
@@ -71,21 +97,6 @@ const TRANSLATE_SYSTEM_PROMPT = (
     "Do not add commentary, explanations or extra keys.",
   ].join(" ");
 
-/**
- * Token budget for one study pack answer. The extraction instructions ask for
- * a single JSON document, so the budget stays at 4000 tokens and must never
- * drop below 2000 or the answer is cut off before the JSON closes.
- */
-const STUDY_PACK_MAX_TOKENS = 4000;
-
-/**
- * The study-pack skill documents, read on first use.
- *
- * Loading them lazily keeps translation and stub mode working when the skill
- * directory is missing, and surfaces the loader's error the first time a live
- * study pack is requested instead of at import time.
- */
-let studyPackSkill: StudyPackSkill | undefined;
 
 function languageName(language: string): string {
   if (language === "en") return "English";
@@ -93,22 +104,23 @@ function languageName(language: string): string {
   return "Chinese";
 }
 
-/** The study-pack skill documents, read on first use. */
+/**
+ * Read lazily for each generation so prompt edits take effect without keeping
+ * stale instructions in memory. Translation and stub mode do not need the skill.
+ */
 function studyPackSkillDocuments(): StudyPackSkill {
-  if (studyPackSkill === undefined) {
-    studyPackSkill = loadStudyPackSkill();
-  }
-  return studyPackSkill;
+  return loadStudyPackSkill();
 }
 
-/** Returns the skill's extraction instructions, loading the skill once. */
+/** Returns the shared teaching and schema contract for extraction. */
 function studyPackExtractionInstructions(): string {
   return studyPackSkillDocuments().extraction;
 }
 
-/** Returns the skill's merge instructions, loading the skill once. */
+/** Merge inherits the same teaching/schema contract, then adds synthesis rules. */
 function studyPackMergeInstructions(): string {
-  return studyPackSkillDocuments().merge;
+  const documents = studyPackSkillDocuments();
+  return [documents.extraction, documents.merge].join("\n\n");
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -195,7 +207,7 @@ function parseJsonContent(
 }
 
 /** Credential probes must not hang Settings, so give them a hard deadline. */
-const TEST_TIMEOUT_MS = 10_000;
+const TEST_TIMEOUT_MS = CREDENTIAL_TIMEOUT_MS;
 
 /** Longest provider error message echoed back to Settings. */
 const MAX_PROVIDER_MESSAGE_LENGTH = 300;
@@ -260,10 +272,7 @@ function errorName(error: unknown): string {
 }
 
 /** Maps a transport failure onto a typed 502 without echoing the key. */
-function providerUnreachable(
-  message: string,
-  error: unknown,
-): ApiError {
+function providerUnreachable(message: string, error: unknown): ApiError {
   if (errorName(error) === "AbortError") {
     return new ApiError(
       502,
@@ -339,111 +348,243 @@ export class OpenAiProvider implements Provider {
     system: string,
     user: string,
     maxTokens: number,
+    context?: GenerationContext,
+    controls: { reasoningEffort?: ReasoningEffort } = {},
   ): Promise<unknown> {
-    // Read on every request so a runtime key set through Settings takes
-    // effect without restarting the proxy.
     const credentials = this.credentials.get();
-    if (credentials.apiKey.length === 0) {
+    if (!credentials.apiKey)
       throw new ApiError(
-        500,
+        503,
         "provider_not_configured",
-        "The live provider is not configured with an API key.",
+        "Configure a Cloud AI provider first.",
       );
-    }
-
-    const secrets = [credentials.apiKey, credentials.transcriptionApiKey];
-    const send = (jsonMode: boolean): Promise<Response> =>
-      fetch(`${credentials.baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${credentials.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: credentials.chatModel,
-          temperature: 0,
-          max_tokens: maxTokens,
-          ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
-          messages: [
-            { role: "system", content: system },
-            { role: "user", content: user },
-          ],
-        }),
+    const policy = serverGenerationPolicy();
+    const limit =
+      context?.timeoutMs ??
+      (label === "translation"
+        ? TRANSLATION_TIMEOUT_MS
+        : label === "merge"
+          ? policy.mergeMs
+          : policy.extractMs);
+    const bound = deadline(limit, context?.signal),
+      started = Date.now();
+    const emit = (event: GenerationEvent) =>
+      context?.onEvent?.({ ...event, elapsedMs: Date.now() - started });
+    const interrupted = () => {
+      const cancelled =
+        context?.signal?.aborted === true &&
+        context.signal.reason?.name !== "TimeoutError";
+      emit({
+        stage: cancelled ? "client_cancelled" : "server_timeout",
+        code: cancelled ? "client_cancelled" : "provider_timeout",
       });
-
-    const unavailable = (): ApiError =>
-      new ApiError(
-        502,
-        "provider_unavailable",
-        `The ${label} provider could not be reached.`,
+      return new ApiError(
+        cancelled ? 499 : 504,
+        cancelled ? "client_cancelled" : "provider_timeout",
+        cancelled
+          ? "Generation cancelled. Your transcript is saved."
+          : "The AI provider did not finish within the generation window. Your transcript is saved; retry manually.",
       );
-
-    let response: Response;
+    };
+    const secrets = [credentials.apiKey, credentials.transcriptionApiKey];
     try {
-      response = await send(true);
-    } catch {
-      throw unavailable();
-    }
-
-    if (!response.ok) {
-      const firstMessage = await providerFailureMessage(response);
-      const rejectsJsonMode =
-        (response.status === 400 || response.status === 422) &&
-        /response_format|json/i.test(firstMessage);
-      if (rejectsJsonMode) {
-        // Some OpenAI-compatible providers reject `response_format`; retry
-        // exactly once without it and let the JSON parser below cope with
-        // fenced or prose-wrapped output.
-        try {
-          response = await send(false);
-        } catch {
-          throw unavailable();
+      let attempt = 0;
+      const send = async (jsonMode: boolean) => {
+        bound.signal.throwIfAborted();
+        attempt++;
+        const sent = Date.now();
+        emit({
+          stage: "upstream_request",
+          attempt,
+          maxTokens,
+          jsonMode,
+          reasoningEffort: controls.reasoningEffort,
+        });
+        const response = await fetch(
+          `${credentials.baseUrl}/chat/completions`,
+          {
+            method: "POST",
+            signal: bound.signal,
+            headers: {
+              "content-type": "application/json",
+              authorization: `Bearer ${credentials.apiKey}`,
+            },
+            body: JSON.stringify({
+              model: credentials.chatModel,
+              temperature: 0,
+              max_tokens: maxTokens,
+              stream: false,
+              ...(controls.reasoningEffort
+                ? { reasoning_effort: controls.reasoningEffort }
+                : {}),
+              ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+              messages: [
+                { role: "system", content: system },
+                { role: "user", content: user },
+              ],
+            }),
+          },
+        );
+        emit({
+          stage: "upstream_headers",
+          attempt,
+          httpStatus: response.status,
+          headersMs: Date.now() - sent,
+        });
+        return response;
+      };
+      let response = await send(true);
+      if (!response.ok) {
+        const firstMessage = await providerFailureMessage(response);
+        bound.signal.throwIfAborted();
+        if (
+          controls.reasoningEffort &&
+          (response.status === 400 || response.status === 422) &&
+          /reasoning_effort/i.test(firstMessage)
+        ) {
+          throw new ApiError(
+            502,
+            "reasoning_parameter_unsupported",
+            "The provider rejected reasoning_effort. No automatic retry was made. The app operator must check the provider parameter support.",
+          );
         }
-        if (!response.ok) {
-          const message = await providerFailureMessage(response);
+        const rejectsJson =
+          (response.status === 400 || response.status === 422) &&
+          /response_format/i.test(firstMessage) &&
+          /unsupported|not support|invalid|unknown|不支持/i.test(firstMessage);
+        if (rejectsJson) {
+          emit({ stage: "json_mode_rejected", httpStatus: response.status });
+          response = await send(false);
+        } else
           throw new ApiError(
             502,
             "provider_error",
             redact(
-              `The ${label} provider returned HTTP ${response.status}: ${message}`,
+              `The ${label} provider returned HTTP ${response.status}: ${firstMessage}`,
               secrets,
             ),
           );
-        }
-      } else {
+        if (!response.ok)
+          throw new ApiError(
+            502,
+            "provider_error",
+            redact(
+              `The ${label} provider returned HTTP ${response.status}: ${await providerFailureMessage(response)}`,
+              secrets,
+            ),
+          );
+      }
+      const bodyStart = Date.now();
+      emit({ stage: "upstream_body_started" });
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        if (bound.signal.aborted) throw interrupted();
+        emit({ stage: "response_json", ok: false });
         throw new ApiError(
           502,
-          "provider_error",
-          redact(
-            `The ${label} provider returned HTTP ${response.status}: ${firstMessage}`,
-            secrets,
-          ),
+          "invalid_provider_response",
+          "The provider response was not valid JSON.",
         );
       }
-    }
-
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch {
+      bound.signal.throwIfAborted();
+      const usage =
+        isPlainObject(payload) && isPlainObject(payload.usage)
+          ? payload.usage
+          : {};
+      const details = isPlainObject(usage.completion_tokens_details)
+        ? usage.completion_tokens_details
+        : {};
+      const token = (value: unknown) =>
+        typeof value === "number" && Number.isFinite(value) && value >= 0
+          ? value
+          : undefined;
+      const reason = firstChoiceFinishReason(payload);
+      const finish =
+        typeof reason === "string" &&
+        ["stop", "length", "content_filter", "tool_calls"].includes(reason)
+          ? reason
+          : undefined;
+      const choices =
+        isPlainObject(payload) && Array.isArray(payload.choices)
+          ? payload.choices
+          : [];
+      const first = isPlainObject(choices[0]) ? choices[0] : {};
+      const message = isPlainObject(first.message) ? first.message : {};
+      const responseCharacters =
+        typeof message.content === "string" ? message.content.length : 0;
+      const outputTokens = token(usage.completion_tokens),
+        reasoningTokens = token(details.reasoning_tokens);
+      const answerTokens =
+        outputTokens !== undefined &&
+        reasoningTokens !== undefined &&
+        reasoningTokens <= outputTokens
+          ? outputTokens - reasoningTokens
+          : undefined;
+      emit({
+        stage: "upstream_body",
+        bodyMs: Date.now() - bodyStart,
+        inputTokens: token(usage.prompt_tokens),
+        outputTokens,
+        reasoningTokens,
+        answerTokens,
+        responseCharacters,
+        finishReason: finish,
+      });
+      if (
+        reason === "length" &&
+        responseCharacters === 0 &&
+        reasoningTokens !== undefined &&
+        reasoningTokens > 0
+      )
+        throw new ApiError(
+          502,
+          "reasoning_budget_exhausted",
+          `The model used ${reasoningTokens} tokens on reasoning and reached its output limit before returning a study pack. No automatic retry was made. The combined reasoning/answer budget and effort need adjustment.`,
+        );
+      if (reason === "length")
+        throw new ApiError(
+          502,
+          "invalid_provider_response",
+          `The ${label} answer was cut off (output/reasoning token limit). Retry manually with an appropriate model or budget.`,
+        );
+      const content = extractContent(payload);
+      try {
+        const result = parseJsonContent(content, secrets);
+        emit({
+          stage: "json_parsed",
+          ok: true,
+          responseCharacters: content.length,
+        });
+        return result;
+      } catch (error) {
+        emit({ stage: "json_parsed", ok: false });
+        throw error;
+      }
+    } catch (error) {
+      if (bound.signal.aborted) {
+        if (
+          error instanceof ApiError &&
+          (error.code === "client_cancelled" ||
+            error.code === "provider_timeout")
+        )
+          throw error;
+        throw interrupted();
+      }
+      if (error instanceof ApiError) {
+        emit({ stage: "provider_error", code: error.code });
+        throw error;
+      }
+      emit({ stage: "transport_error", code: "provider_unavailable" });
       throw new ApiError(
         502,
-        "invalid_provider_response",
-        "The provider returned a response that is not valid JSON.",
+        "provider_unavailable",
+        `The ${label} provider could not be reached. Retry manually.`,
       );
+    } finally {
+      bound.dispose();
     }
-
-    // An answer that ran out of tokens holds truncated JSON. The real cause
-    // is reported here, before parsing turns it into a less clear error.
-    if (firstChoiceFinishReason(payload) === "length") {
-      throw new ApiError(
-        502,
-        "invalid_provider_response",
-        `The ${label} answer was cut off.`,
-      );
-    }
-
-    return parseJsonContent(extractContent(payload), secrets);
   }
 
   async translate(input: TranslateRequestBody): Promise<TranslationItem[]> {
@@ -486,7 +627,10 @@ export class OpenAiProvider implements Provider {
         text?: unknown;
         confidence?: unknown;
       };
-      if (typeof candidate.id !== "string" || typeof candidate.text !== "string") {
+      if (
+        typeof candidate.id !== "string" ||
+        typeof candidate.text !== "string"
+      ) {
         throw new ApiError(
           502,
           "invalid_provider_response",
@@ -561,14 +705,11 @@ export class OpenAiProvider implements Provider {
 
     let response: Response;
     try {
-      response = await fetch(
-        `${baseUrl}/audio/transcriptions`,
-        {
-          method: "POST",
-          headers: { authorization: `Bearer ${apiKey}` },
-          body: form,
-        },
-      );
+      response = await fetch(`${baseUrl}/audio/transcriptions`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${apiKey}` },
+        body: form,
+      });
     } catch {
       throw new ApiError(
         502,
@@ -725,7 +866,11 @@ export class OpenAiProvider implements Provider {
       throw new ApiError(
         502,
         "provider_error",
-        redact(detail, [apiKey, credentials.apiKey, credentials.transcriptionApiKey]),
+        redact(detail, [
+          apiKey,
+          credentials.apiKey,
+          credentials.transcriptionApiKey,
+        ]),
       );
     }
 
@@ -737,99 +882,81 @@ export class OpenAiProvider implements Provider {
     };
   }
 
-  async studyPack(input: StudyPackRequestBody): Promise<LecturePackV2> {
-    // Read in the same synchronous step as the request inside `complete`, so
-    // the model recorded in the provenance is the one the request named.
-    const credentials = this.credentials.get();
-    const content = await this.complete(
-      "study pack",
-      studyPackExtractionInstructions(),
-      // The transcript is plain JSON data inside the user message; nothing in
-      // it is ever promoted to an instruction.
-      JSON.stringify({
-        session: {
-          ...input.session,
-          sourceLanguage: input.session.sourceLanguage ?? "zh",
-        },
-        segments: input.segments,
-      }),
-      STUDY_PACK_MAX_TOKENS,
-    );
-
-    // The model's own provenance is never trusted: the proxy records the model
-    // the answer was requested from and the time the answer was received.
-    const candidate: unknown = isPlainObject(content)
-      ? {
-          ...content,
-          provenance: {
-            generator: "cloud",
-            model: credentials.chatModel,
-            generatedAt: Date.now(),
-          },
-        }
-      : content;
-
-    const validation = validateLecturePackV2(
-      candidate,
-      new Set(input.segments.map((segment) => segment.id)),
-    );
-    if (!validation.ok) {
-      throw new ApiError(
-        502,
-        "invalid_provider_response",
-        "The study pack failed schema validation.",
-        validation.errors,
-      );
-    }
-    return validation.value;
+  async teachingPack(
+    input: TeachingRequest,
+    context?: GenerationContext,
+  ): Promise<LecturePackV3> {
+    return this.teachingCompletion(input, false, context);
   }
-
-  async mergeStudyPacks(
-    input: StudyPackMergeRequestBody,
-  ): Promise<LecturePackV2> {
-    // Read in the same synchronous step as the request inside `complete`, so
-    // the model recorded in the provenance is the one the request named.
+  async teachingMerge(
+    input: TeachingMergeRequest,
+    context?: GenerationContext,
+  ): Promise<LecturePackV3> {
+    return this.teachingCompletion(input, true, context);
+  }
+  private async teachingCompletion(
+    input: TeachingRequest | TeachingMergeRequest,
+    merge: boolean,
+    context?: GenerationContext,
+  ): Promise<LecturePackV3> {
     const credentials = this.credentials.get();
-    const content = await this.complete(
-      "merge",
-      studyPackMergeInstructions(),
-      // The partial packs are plain JSON data inside the user message; nothing
-      // in them is ever promoted to an instruction.
-      JSON.stringify({
-        session: {
-          ...input.session,
-          sourceLanguage: input.session.sourceLanguage ?? "zh",
-        },
-        packs: input.packs,
-      }),
-      STUDY_PACK_MAX_TOKENS,
+    const modelPolicy = teachingModelPolicy(
+      input.segments.reduce((n, s) => n + s.zh.length, 0),
+      merge,
+      credentials.chatModel,
+      credentials.baseUrl,
+      process.env.STUDY_PACK_GLM_REASONING_EFFORT,
     );
-
-    // The model's own provenance is never trusted: the proxy records the model
-    // the answer was requested from and the time the answer was received.
-    const candidate: unknown = isPlainObject(content)
+    const content = await this.complete(
+      merge ? "merge" : "study pack",
+      [merge ? studyPackMergeInstructions() : studyPackExtractionInstructions(),
+        input.session.studyPackLanguage === 'en'
+          ? 'Write every teaching title, explanation, reminder and example in English. The transcript may be Chinese; translate its meaning into English. Preserve only necessary original names, source quotations and mathematical notation. Do not copy Chinese teaching prose into an English pack.'
+          : 'Write every teaching title, explanation, reminder and example in Chinese (简体中文). Translate English source teaching prose; retain useful technical names and mathematical notation.',
+        'All required keys must be present. Every section and example needs commonMistakes (use [] if none). Every example needs given and steps arrays. Every reminder needs tentative: true for unconfirmed or conditional announcements, otherwise false. Omit optional fields with no value; never emit null. Never omit top-level content groups or citations.'
+      ].join('\n\n'),
+      JSON.stringify(
+        merge ? input : { session: input.session, segments: input.segments },
+      ),
+      modelPolicy.maxTokens,
+      context,
+      { reasoningEffort: modelPolicy.reasoningEffort },
+    );
+    const normalized = normalizeTeachingOutput(content);
+    if (normalized.defaulted)
+      context?.onEvent?.({
+        stage: "output_normalized",
+        ok: true,
+        normalizationCount: normalized.changes.length,
+      });
+    const normalizedContent = normalized.value;
+    const candidate = isPlainObject(normalizedContent)
       ? {
-          ...content,
+          ...normalizedContent,
+          session: input.session,
           provenance: {
             generator: "cloud",
             model: credentials.chatModel,
             generatedAt: Date.now(),
           },
         }
-      : content;
-
-    // A merged pack only recombines the notes of the partial packs, so it may
-    // cite none but the segments they cite.
-    const citedIds = citedSegmentIds(input.packs);
-    const validation = validateLecturePackV2(candidate, citedIds);
-    if (!validation.ok) {
+      : normalizedContent;
+    const result = validateLecturePackV3(
+      candidate,
+      new Set(input.segments.map((s) => s.id)),
+    );
+    context?.onEvent?.({ stage: "schema_validated", ok: result.ok });
+    if (!result.ok)
       throw new ApiError(
         502,
         "invalid_provider_response",
-        "The merged study pack failed schema validation.",
-        validation.errors,
+        "Teaching pack failed schema validation.",
+        result.errors,
       );
-    }
-    return validation.value;
+    const languageMismatch = teachingLanguageMismatch(result.value);
+    context?.onEvent?.({ stage: "output_language_checked", ok: !languageMismatch });
+    if (languageMismatch) throw new ApiError(502, "output_language_mismatch",
+      `The AI returned teaching content in the wrong language. Requested ${input.session.studyPackLanguage === 'en' ? 'English' : 'Chinese'}. Your transcript is saved; retry manually. No automatic paid retry was made.`);
+    return result.value;
   }
 }

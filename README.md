@@ -1,15 +1,12 @@
 # RecordIt
 
-RecordIt is a class assistance tool for the Hustoday campus platform: record a
-lecture with one tap, follow the transcript live in your own language (English,
-Spanish or Chinese), and get a study pack of what was said, with the important
-information (homework, exams and their dates, highlighted topics), the class
-content (topic, summary, key points and a glossary) and the extra remarks. Every
-session is saved on your device with its full transcript, and each entry of the
-pack links back to the line it came from. Audio never leaves your device; live
-translation and the cloud study pack use an AI key, and without one the study
-pack is still built on your device. RecordIt uses the Hustoday-style interface,
-and connecting it to Hustoday accounts is planned.
+RecordIt helps students record a class, follow the transcript and turn it into
+readable study notes. Cloud AI uses **Study Pack v3**: connected explanations,
+concise homework/exam reminders and worked classroom examples. Chinese and
+English output, an English/Chinese interface, transcript imports, Saved courses,
+mobile layouts and PDF export are included. Offline Basic quotes source text
+when explicitly selected. Local speech recognition keeps audio on the device;
+optional API transcription sends audio to the configured provider.
 
 ## Index
 
@@ -67,11 +64,12 @@ Full guide, with the prompt: [With an AI prompt](docs/install-ai.md).
 4. Accept the consent screen.
 5. Speak, then press **Stop** and tap **View study pack**.
 
-The study pack has three sections: **Important**, **Class content** and
-**Extra**.
+Cloud AI packs contain **Course Summary**, **Homework & Exam Reminders** and
+**Classroom Examples**. Choose Cloud AI or On-device Basic explicitly. Cloud
+errors keep the transcript for manual retry.
 
-Without an API key the pack is built on the device, and its glossary has no
-translations.
+See [Study Pack v3](docs/study-pack-v3.md) for import, output language, PDF and
+manual acceptance. The current local app is http://127.0.0.1:8080/recordit.
 
 ## Saved sessions
 
@@ -80,8 +78,7 @@ translations.
 - A session opens with a **Transcript** tab and a **Study pack** tab. Tapping
   a citation jumps to its transcript line and highlights it.
 
-Clearing the browser's site data for the app removes the saved sessions. You
-can also delete a session from its own screen.
+Clearing the browser's site data for the app removes the saved sessions. Delete individual courses directly from Saved, with confirmation.
 
 ## Try it without a microphone
 
@@ -97,10 +94,11 @@ can also delete a session from its own screen.
   Spanish. On the web, translation needs an API key.
 - Builds a study pack after the class. Every entry cites the transcript lines
   it comes from.
-- Processes the lecture in the cloud or on the device. If the cloud fails, the
-  on-device provider takes over.
+- Offers Cloud AI teaching and explicit On-device Basic extraction. A failed
+  Cloud request preserves the transcript for manual retry.
 - Saves each session on the device.
-- Exports the finished pack as `LecturePack JSON v2`.
+- Exports the study pack as PDF; exports reusable Transcript JSON from the
+  Transcript tab. Cloud generation uses `LecturePack JSON v3`.
 - Works offline in local mode: no server, no API key, and the audio never
   leaves the device.
 - Replays a demo lecture without a microphone.
@@ -115,8 +113,10 @@ can also delete a session from its own screen.
   accounts.
 - **Tested** only on Brave (Chromium) desktop on Linux. Every other browser is
   untested, so do not claim support. Details: [Browsers](docs/browsers.md).
-- **Not verified yet:** cloud study packs and real-provider translation have
-  only run in stub mode, never with a valid key.
+- **Acceptance:** automated tests cover mock providers, schema, persistence and
+  exports. Real PPIO generation has been exercised manually; teaching quality,
+  long-course latency, browser downloads and native-device behavior need manual
+  acceptance. See [the team update](docs/team-update-2026-12-12.md).
 
 Hackathon category: Campus Product, a product built from the perspective of
 university students' needs.

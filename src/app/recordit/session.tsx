@@ -1,3 +1,15 @@
+import { PdfExportButton } from "@/features/study-pack-ui/components/PdfExportButton";
+import { LargeTitle, PrimaryButton, SegmentedTabs } from "@/features/recordit/components";
+import { tr, useUiLanguage, formatUiDate } from "@/features/recordit/i18n";
+import { GenerationStatus } from "@/features/study-pack-ui/components/GenerationStatus";
+import type { GenerationProgress } from "@/domain/generation-policy";
+import { apiBaseUrl } from "@/features/recordit/ai-settings";
+import { runTeachingPack } from "@/features/study-pack/teaching-pipeline";
+import { isTeachingPack, type LecturePack } from "@/domain/lecturepack-v3";
+import { TeachingPackScreen } from "@/features/study-pack-ui/components/TeachingPackScreen";
+import { exportTranscript } from "@/features/transcript-import/transcript-exchange";
+import { getImportRun, saveImportRun, successfulImportRun } from "@/features/transcript-import/transcript-import";
+import { teachingTheme } from "@/features/study-pack-ui/teaching-theme";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";
 import {
@@ -5,6 +17,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  useRef,
   type ReactNode,
 } from "react";
 import {
@@ -15,7 +28,6 @@ import {
   View,
 } from "react-native";
 
-import type { LecturePackV2 } from "@/domain/lecturepack-v2";
 import type { Repositories } from "@/domain/repositories";
 import type { Session } from "@/domain/types";
 import type { TranscriptRow } from "@/features/session-ui/types";
@@ -23,7 +35,6 @@ import {
   StudyPackScreen,
   createExpoExportPort,
   exportStudyPack,
-  formatGeneratedAt,
   messageOf,
   removeStudyPack,
   toStudyPackView,
@@ -38,17 +49,13 @@ import {
 } from "@/features/study-pack-ui/saved-sessions";
 import {
   EmptyState,
-  LargeTitle,
-  PrimaryButton,
   Screen,
-  SegmentedTabs,
   colors,
   layout,
   radii,
   spacing,
   typography,
-  type SegmentItem,
-} from "@/ui";
+  type SegmentItem} from "@/ui";
 
 /** The two views of a saved session. */
 type SessionTab = "transcript" | "pack";
@@ -123,30 +130,26 @@ async function loadOutcome(sessionId: string): Promise<LoadOutcome> {
 /** The session title, or the fallback title when the session stored none. */
 function titleOf(session: Session): string {
   const title = session.title?.trim();
-  return title === undefined || title.length === 0
-    ? FALLBACK_TITLE
-    : title;
+  return title === undefined || title.length === 0 ? FALLBACK_TITLE : title;
 }
 
 /** Length of a session in whole minutes, at least one. */
 function durationMinutes(session: Session): number {
   const durationMs =
     session.durationMs ??
-    (session.endedAt === undefined
-      ? 0
-      : session.endedAt - session.startedAt);
+    (session.endedAt === undefined ? 0 : session.endedAt - session.startedAt);
   return Math.max(1, Math.round(durationMs / MS_PER_MINUTE));
 }
 
 /** The language pair of a session in upper case, such as `ZH → EN`. */
 function languagePairOf(session: Session): string {
   const source = (session.sourceLanguage ?? "zh").toUpperCase();
-  const target = session.targetLanguage.toUpperCase();
+  const target = (session.studyPackLanguage ?? session.targetLanguage).toUpperCase();
   return `${source} → ${target}`;
 }
 
 interface PackTabProps {
-  readonly content: LecturePackV2;
+  readonly content: LecturePack;
   /**
    * Transcript of the session: it gives every citation the time of its line.
    */
@@ -169,19 +172,26 @@ function segmentTimesOf(
  * sheet. Each citation chip shows the time of the transcript line it cites.
  */
 function PackTab({ content, rows, onCitationPress, onRetry }: PackTabProps) {
-  const view = useMemo(() => toStudyPackView(content), [content]);
+  useUiLanguage();
+  const view = useMemo(
+    () => (isTeachingPack(content) ? null : toStudyPackView(content)),
+    [content],
+  );
 
   const onExport = useCallback(async (): Promise<void> => {
     await exportStudyPack(content, createExpoExportPort());
   }, [content]);
 
+  if (isTeachingPack(content)) return <TeachingPackScreen pack={content} scroll={false} />;
   return (
     <StudyPackScreen
+      scroll={false}
+      showExport={false}
       jobState={COMPLETE}
       onCitationPress={onCitationPress}
       onExport={onExport}
       onRetry={onRetry}
-      pack={view}
+      pack={view!}
       segmentTimes={segmentTimesOf(rows)}
     />
   );
@@ -196,6 +206,7 @@ function PackTab({ content, rows, onCitationPress, onRetry }: PackTabProps) {
  * confirmation.
  */
 export default function SavedSessionScreen() {
+  useUiLanguage();
   const params = useLocalSearchParams();
   const sessionId =
     typeof params.sessionId === "string" ? params.sessionId : "";
@@ -208,6 +219,12 @@ export default function SavedSessionScreen() {
     count: 0,
   }));
   const [loaded, setLoaded] = useState<Loaded | undefined>(undefined);
+  const generationAbort = useRef<AbortController | null>(null);
+  const [progress, setProgress] = useState<GenerationProgress | null>(null);
+  useEffect(() => () => generationAbort.current?.abort(), []);
+  const [generation, setGeneration] = useState(false);
+  const [generationError, setGenerationError] = useState("");
+  const [exportError, setExportError] = useState("");
   const [deletion, setDeletion] = useState<DeleteState>({ status: "idle" });
 
   useEffect(() => {
@@ -233,11 +250,14 @@ export default function SavedSessionScreen() {
   const ready = finished?.status === "ready" ? finished : undefined;
   const session = ready?.detail.session;
 
+  const storedImportRun = session === undefined ? undefined : getImportRun(session.id);
+  const importRun = storedImportRun && ready?.detail.pack?.status === "complete"
+    ? successfulImportRun(storedImportRun, ready.detail.pack.content) : storedImportRun;
   const title = session === undefined ? FALLBACK_TITLE : titleOf(session);
   const subtitle =
     session === undefined
       ? undefined
-      : `${formatGeneratedAt(session.startedAt)} · ${durationMinutes(session)} min · ${languagePairOf(session)}`;
+      : `${formatUiDate(session.startedAt)} · ${tr(`${durationMinutes(session)} min`)} · ${languagePairOf(session)}`;
 
   const onBack = useCallback((): void => {
     if (router.canGoBack()) {
@@ -270,6 +290,7 @@ export default function SavedSessionScreen() {
       return;
     }
     const { repos } = ready;
+    generationAbort.current?.abort();
     setDeletion({ status: "deleting" });
     const remove = async (): Promise<void> => {
       try {
@@ -285,12 +306,55 @@ export default function SavedSessionScreen() {
     void remove();
   }, [ready, sessionId, onBack]);
 
+  const regenerate = async (mode: "cloud" | "basic") => {
+    if (!ready || generationAbort.current) return;
+    generationAbort.current = new AbortController();
+    setProgress(null);
+    setGeneration(true);
+    setGenerationError("");
+    const startedAt = Date.now();
+    try {
+      if (mode === "cloud")
+        await ready.repos.consents.createConsent({
+          id: `${sessionId}:regenerate:${Date.now()}`,
+          sessionId,
+          scopes: ["summary_cloud"],
+          granted: true,
+          at: Date.now(),
+          policyVersion: "teaching-v3",
+        });
+      const result = await runTeachingPack({
+        repos: ready.repos,
+        sessionId,
+        mode,
+        baseUrl: apiBaseUrl(),
+        signal: generationAbort.current.signal,
+        onState: setProgress,
+      });
+      setExportError("");
+      if (storedImportRun) await saveImportRun(successfulImportRun(storedImportRun, result.pack, Date.now() - startedAt));
+      setLoaded({ sessionId, outcome: await loadOutcome(sessionId) });
+    } catch (e) {
+      setGenerationError(messageOf(e));
+    } finally {
+      generationAbort.current = null;
+      setGeneration(false);
+    }
+  };
+  const exportSavedTranscript = async () => {
+    if (!ready) return;
+    setExportError("");
+    try {
+      const segments = await ready.repos.segments.listSegments(sessionId);
+      await exportTranscript(ready.detail.session, segments);
+    } catch (e) { setExportError(messageOf(e)); }
+  };
   let body: ReactNode;
   if (finished === undefined) {
     body = (
       <View style={styles.state} testID="session-loading">
         <ActivityIndicator color={colors.coral} size="large" />
-        <Text style={styles.stateText}>Loading the session…</Text>
+        <Text style={styles.stateText}>{tr("Loading the session…")}</Text>
       </View>
     );
   } else if (finished.status === "missing") {
@@ -298,9 +362,9 @@ export default function SavedSessionScreen() {
       <View style={styles.state}>
         <EmptyState
           action={{ label: BACK_LABEL, onPress: onBack }}
-          body="Nothing is stored for it on this device."
+          body={tr("Nothing is stored for it on this device.")}
           icon="bookmark-outline"
-          title="This session is no longer saved."
+          title={tr("This session is no longer saved.")}
           tone="mint"
         />
       </View>
@@ -310,9 +374,9 @@ export default function SavedSessionScreen() {
       <View style={styles.state}>
         <EmptyState
           action={{ label: BACK_LABEL, onPress: onBack }}
-          body={finished.message}
+          body={tr(finished.message)}
           icon="document-text-outline"
-          title="This session could not be loaded."
+          title={tr("This session could not be loaded.")}
           tone="coral"
         />
       </View>
@@ -323,16 +387,50 @@ export default function SavedSessionScreen() {
     body = (
       <>
         <SegmentedTabs
-          accessibilityLabel="Session tabs"
+          accessibilityLabel={tr("Session tabs")}
           items={TABS}
           onChange={onTabChange}
           style={styles.tabs}
           testID="session-tabs"
           value={tab}
         />
-        <View style={styles.body}>
+        {tab === "pack" && (
+          <View testID="session-pack-actions" style={{ paddingHorizontal: 20, paddingVertical: 12, gap: 12 }}>
+            <PrimaryButton
+              label={tr(generation ? "Generating…" : "Generate / retry Cloud AI")}
+              disabled={generation}
+              onPress={() => {
+                void regenerate("cloud");
+              }}
+            />
+            <PrimaryButton
+              label={tr("Generate On-device Basic")}
+              variant="secondary"
+              disabled={generation}
+              onPress={() => {
+                void regenerate("basic");
+              }}
+            />
+            {detail.pack && <PdfExportButton pack={detail.pack.content} disabled={generation} />}
+            {generation && (
+              <GenerationStatus
+                progress={progress}
+                onCancel={() => generationAbort.current?.abort()}
+              />
+            )}
+            {generationError && (
+              <Text accessibilityRole="alert">{tr(generationError)}</Text>
+            )}
+          </View>
+        )}
+        <View style={[styles.body,tab === "pack" && {flex:0}]}>
           {tab === "transcript" ? (
             <View style={styles.transcript}>
+              <PrimaryButton
+                label={tr("Export transcript")}
+                onPress={() => { void exportSavedTranscript(); }}
+              />
+              {exportError !== "" && <Text accessibilityRole="alert">{tr(exportError)}</Text>}
               <SavedTranscript
                 key={`transcript-${focus.count}`}
                 focusSegmentId={focus.segmentId}
@@ -341,8 +439,7 @@ export default function SavedSessionScreen() {
             </View>
           ) : detail.pack === null ? (
             <Text style={styles.emptyText}>
-              No study pack was generated for this session.
-            </Text>
+              {tr("No study pack was generated for this session.")}</Text>
           ) : (
             <PackTab
               content={detail.pack.content}
@@ -355,7 +452,7 @@ export default function SavedSessionScreen() {
         <View style={styles.footer}>
           {deletion.status === "idle" ? (
             <Pressable
-              accessibilityLabel="Delete this session"
+              accessibilityLabel={tr("Delete this session")}
               accessibilityRole="button"
               hitSlop={layout.hitSlop}
               onPress={() => setDeletion({ status: "confirming" })}
@@ -366,17 +463,16 @@ export default function SavedSessionScreen() {
               testID="session-delete"
             >
               <Ionicons name="trash-outline" size={20} color={colors.danger} />
-              <Text style={styles.deleteLabel}>Delete this session</Text>
+              <Text style={styles.deleteLabel}>{tr("Delete this session")}</Text>
             </Pressable>
           ) : (
             <View style={styles.confirmation} testID="session-delete-confirm">
               <Text style={styles.confirmationText}>
-                Delete this session and its transcript from this device?
-              </Text>
+                {tr("Delete this session and its transcript from this device?")}</Text>
               <View style={styles.confirmationActions}>
                 <PrimaryButton
-                  accessibilityLabel="Delete this session permanently"
-                  label="Delete"
+                  accessibilityLabel={tr("Delete this session permanently")}
+                  label={tr("Delete")}
                   loading={busy}
                   onPress={onDelete}
                   size="sm"
@@ -385,7 +481,7 @@ export default function SavedSessionScreen() {
                 />
                 <PrimaryButton
                   disabled={busy}
-                  label="Cancel"
+                  label={tr("Cancel")}
                   onPress={() => setDeletion({ status: "idle" })}
                   size="sm"
                   testID="session-delete-cancel"
@@ -397,7 +493,7 @@ export default function SavedSessionScreen() {
                   accessibilityLiveRegion="polite"
                   style={styles.deleteError}
                 >
-                  {deletion.message}
+                  {tr(deletion.message)}
                 </Text>
               ) : null}
             </View>
@@ -411,11 +507,13 @@ export default function SavedSessionScreen() {
     <Screen
       edges={["top", "left", "right"]}
       padded={false}
+      scroll={tab === "pack"}
+      contentContainerStyle={{width:"100%",maxWidth:960,alignSelf:"center"}}
       style={styles.screen}
     >
       <View style={styles.header}>
         <Pressable
-          accessibilityLabel={BACK_LABEL}
+          accessibilityLabel={tr(BACK_LABEL)}
           accessibilityRole="button"
           hitSlop={layout.hitSlop}
           onPress={onBack}
@@ -426,17 +524,37 @@ export default function SavedSessionScreen() {
         </Pressable>
         <LargeTitle
           style={styles.title}
-          subtitle={subtitle}
+          subtitle={tr(subtitle)}
           testID="session-title"
-          title={title}
+          literalTitle
+          title={session?.title?.trim() ? title : tr(title)}
         />
       </View>
-      {body}
+      {importRun && (
+        <View style={styles.importInfo}>
+          <Text style={styles.importText}>{tr("Imported transcript · ")}{importRun.fileName}</Text>
+          <Text style={styles.importText}>
+            {tr(importRun.status === "fallback"
+              ? "Local fallback — not a cloud baseline"
+              : importRun.status === "complete"
+                ? "Cloud study pack"
+                : importRun.status === "basic"
+                  ? "On-device Basic study pack"
+                  : importRun.status)}{tr(" ")}
+            {tr(importRun.model ? ` · ${importRun.model}` : "")}
+            {tr(importRun.elapsedMs !== undefined ? ` · ${(importRun.elapsedMs / 1000).toFixed(1)} s` : "")}
+          </Text>
+          {importRun.error && <Text>{tr(importRun.error)}</Text>}
+        </View>
+      )}
+      {tr(body)}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  importInfo: { marginHorizontal: 20, marginBottom: 12, padding: 16, gap: 6, borderRadius: 16, borderWidth: 1, borderColor: teachingTheme.border, backgroundColor: teachingTheme.wash },
+  importText: { color: teachingTheme.metadata, fontSize: 16, lineHeight: 24 },
   screen: {
     flex: 1,
   },

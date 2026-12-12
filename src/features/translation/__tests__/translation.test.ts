@@ -101,8 +101,11 @@ describe("decideEngine", () => {
     const missing = decideEngine({ ...baseInput, hasOnDeviceModel: false });
     expect(missing.engine).toBe("cloud");
     expect(
-      decideEngine({ ...baseInput, hasOnDeviceModel: false, cloudConsentGranted: false })
-        .status,
+      decideEngine({
+        ...baseInput,
+        hasOnDeviceModel: false,
+        cloudConsentGranted: false,
+      }).status,
     ).toBe("blocked_consent");
     expect(decideEngine(baseInput).engine).toBe("on_device");
   });
@@ -132,9 +135,9 @@ describe("decideEngine", () => {
   });
 
   it("honours high-quality mode and high-quality user choice", () => {
-    expect(
-      decideEngine({ ...baseInput, mode: "high_quality" }).engine,
-    ).toBe("cloud");
+    expect(decideEngine({ ...baseInput, mode: "high_quality" }).engine).toBe(
+      "cloud",
+    );
     expect(
       decideEngine({ ...baseInput, userWantsHighQuality: true }).engine,
     ).toBe("cloud");
@@ -229,12 +232,12 @@ describe("trackers", () => {
   });
 
   it("escalates only weak on-device results", () => {
-    expect(
-      shouldEscalateToCloud({ lane: "on_device", confidence: 0.4 }),
-    ).toBe(true);
-    expect(
-      shouldEscalateToCloud({ lane: "on_device", confidence: 0.6 }),
-    ).toBe(false);
+    expect(shouldEscalateToCloud({ lane: "on_device", confidence: 0.4 })).toBe(
+      true,
+    );
+    expect(shouldEscalateToCloud({ lane: "on_device", confidence: 0.6 })).toBe(
+      false,
+    );
     expect(shouldEscalateToCloud({ lane: "cloud", confidence: 0.1 })).toBe(
       false,
     );
@@ -359,7 +362,11 @@ describe("translation coordinator", () => {
       async translate(): Promise<TranslationOutput> {
         calls += 1;
         if (calls === 1) {
-          throw new CloudTranslationError(502, "provider_error", providerMessage);
+          throw new CloudTranslationError(
+            502,
+            "provider_error",
+            providerMessage,
+          );
         }
         return { text: "ok", confidence: 1 };
       },
@@ -389,6 +396,33 @@ describe("translation coordinator", () => {
 });
 
 describe("language pairs", () => {
+  it.each(["zh", "en"] as const)(
+    "returns the original %s transcript without invoking either translation engine",
+    async (sourceLanguage) => {
+      const cloud = fakeEngine({ lane: "cloud" }),
+        local = fakeEngine({ lane: "on_device" });
+      const mock = createMockEngine();
+      const coordinator = createTranslationCoordinator({
+        mock,
+        mlkit: local,
+        cloud,
+        repo: new MemoryTranslationRepository(),
+        sourceLanguage,
+        mode: "cloud",
+        consentProvider: { hasConsent: () => true },
+      });
+      const source = segment("identity-1");
+      expect(
+        (await coordinator.translateSegment(source, sourceLanguage)).text,
+      ).toBe(source.zh);
+      expect(
+        (await coordinator.retranslateHighQuality(source, sourceLanguage)).text,
+      ).toBe(source.zh);
+      expect(cloud.calls).toBe(0);
+      expect(local.calls).toBe(0);
+      expect(mock.calls).toBe(0);
+    },
+  );
   it("supports zh->en, zh->es and en->zh but rejects en->es", () => {
     expect(isSupportedPair("zh", "en")).toBe(true);
     expect(isSupportedPair("zh", "es")).toBe(true);
@@ -468,7 +502,9 @@ describe("cloud engine lane", () => {
     const engine = createCloudEngine({
       baseUrl: "http://localhost:8787",
       fetchImpl: fetchReturning({
-        translations: [{ id: "segment", text: "[EN] 你好", lane: "mock", confidence: 1 }],
+        translations: [
+          { id: "segment", text: "[EN] 你好", lane: "mock", confidence: 1 },
+        ],
       }),
     });
 

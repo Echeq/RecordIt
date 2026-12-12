@@ -105,6 +105,13 @@ export const MIGRATIONS: readonly Migration[] = [
         ON jobs(status, created_at);`,
     ],
   },
+  {
+    version: 2,
+    up: [
+      "ALTER TABLE sessions ADD COLUMN source_language TEXT;",
+      "ALTER TABLE sessions ADD COLUMN study_pack_language TEXT;",
+    ],
+  },
 ];
 
 /** Highest schema version known to the app. */

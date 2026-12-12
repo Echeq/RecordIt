@@ -9,7 +9,7 @@
  * lectures into English or Spanish.
  */
 
-export type LanguagePair = "zh-es" | "zh-en" | "en-zh";
+export type LanguagePair = "zh-es" | "zh-en" | "en-zh" | "zh-zh" | "en-en";
 
 /** Which student audience a pair is offered to. */
 export type PairAudience = "chinese" | "foreign";
@@ -24,6 +24,22 @@ export interface PairOption {
 }
 
 export const PAIR_OPTIONS: readonly PairOption[] = [
+  {
+    id: "zh-zh",
+    label: "Chinese → Chinese",
+    source: "Chinese",
+    target: "Chinese",
+    description: "Chinese-taught class, Chinese study pack",
+    audience: "chinese",
+  },
+  {
+    id: "en-en",
+    label: "English → English",
+    source: "English",
+    target: "English",
+    description: "English-taught class, English study pack",
+    audience: "foreign",
+  },
   {
     id: "en-zh",
     label: "English → Chinese",
@@ -62,7 +78,12 @@ function findPair(pair: LanguagePair): PairOption {
 export function pairsForAudience(
   audience: PairAudience,
 ): readonly PairOption[] {
-  return PAIR_OPTIONS.filter((option) => option.audience === audience);
+  return PAIR_OPTIONS.filter(
+    (option) =>
+      option.audience === audience &&
+      option.id !== "zh-zh" &&
+      option.id !== "en-en",
+  );
 }
 
 /** Classroom / source language for a pair. */
@@ -83,6 +104,8 @@ export function pairLabel(pair: LanguagePair): string {
 /** Narrows an arbitrary route param to a supported pair. */
 export function isLanguagePair(value: unknown): value is LanguagePair {
   return (
+    value === "zh-zh" ||
+    value === "en-en" ||
     value === "zh-es" ||
     value === "zh-en" ||
     value === "en-zh"

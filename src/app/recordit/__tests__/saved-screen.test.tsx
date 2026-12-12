@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import {
-  act,
-  fireEvent,
-  render,
-  waitFor,
-} from "@testing-library/react-native";
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 
 import { LECTURE_PACK_V2_FIXTURE } from "@/domain/__tests__/fixtures/lecture-pack-v2";
 import { createMemoryRepositories } from "@/domain/memory";
@@ -32,6 +27,7 @@ const mockFocusEffects = new Set<() => void>();
 let mockStorageWarning: string | null;
 
 jest.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({}),
   router: {
     push: (href: unknown) => mockPush(href),
   },
@@ -280,4 +276,27 @@ describe("SavedScreen", () => {
 
     expect(view.queryByTestId("saved-storage-warning")).toBeNull();
   });
+});
+
+describe('Saved quick deletion beside each course arrow',()=>{
+ beforeEach(()=>{mockPush.mockClear();clearStudyPackRegistry();mockRepositories=seededRepositories();mockStorageWarning=null;});
+ it('cancels without deleting or opening a course',async()=>{
+  const repos=await mockRepositories;const view=await render(<SavedScreen/>);await view.findByTestId(`saved-session-${NEWER}`);
+  await fireEvent.press(view.getByTestId(`saved-delete-${NEWER}`));expect(mockPush).not.toHaveBeenCalled();
+  await fireEvent.press(view.getByTestId('saved-delete-cancel'));expect(view.queryByTestId('saved-delete-confirmation')).toBeNull();
+  expect(await repos!.sessions.getSession(NEWER)).not.toBeNull();
+ });
+ it('deletes just the confirmed course, transcript and pack and keeps the other course',async()=>{
+  const repos=await mockRepositories;const view=await render(<SavedScreen/>);await view.findByTestId(`saved-session-${NEWER}`);
+  await fireEvent.press(view.getByTestId(`saved-delete-${NEWER}`));await fireEvent.press(view.getByTestId('saved-delete-confirm'));
+  await waitFor(()=>expect(view.queryByTestId(`saved-session-${NEWER}`)).toBeNull());
+  expect(await repos!.sessions.getSession(NEWER)).toBeNull();expect(await repos!.studyPacks.getPack(NEWER)).toBeNull();expect(await repos!.segments.listSegments(NEWER)).toEqual([]);
+  expect(await repos!.sessions.getSession(OLDER)).not.toBeNull();expect(mockPush).not.toHaveBeenCalled();
+ });
+ it('keeps a failed deletion visible for retry',async()=>{
+  const repos=await mockRepositories;const remove=jest.spyOn(repos!.sessions,'deleteSession').mockRejectedValue(new Error('storage busy'));
+  const view=await render(<SavedScreen/>);await view.findByTestId(`saved-session-${NEWER}`);
+  await fireEvent.press(view.getByTestId(`saved-delete-${NEWER}`));await fireEvent.press(view.getByTestId('saved-delete-confirm'));
+  await view.findByText('Delete failed. Your record is still available. Try again.');expect(view.getByTestId(`saved-session-${NEWER}`)).toBeTruthy();remove.mockRestore();
+ });
 });

@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import { StyleSheet, Text, View } from "react-native";
 
 import { Card, SectionHeader, colors, spacing, typography } from "@/ui";
@@ -38,13 +39,14 @@ export function GlossaryList({
   segmentTimes,
   onCitationPress,
 }: GlossaryListProps) {
+  useUiLanguage();
   const translated = glossary.some(hasTranslation);
 
   return (
     <Card style={styles.card}>
-      <SectionHeader title="Glossary" style={styles.header} />
+      <SectionHeader title={tr("Glossary")} style={styles.header} />
       {glossary.length === 0 ? (
-        <Text style={styles.empty}>No glossary terms were extracted.</Text>
+        <Text style={styles.empty}>{tr("No glossary terms were extracted.")}</Text>
       ) : (
         <>
           {glossary.map((entry) => {
@@ -55,12 +57,12 @@ export function GlossaryList({
             return (
               <View key={entry.id} style={styles.entry}>
                 <Text style={styles.term}>{entry.term}</Text>
-                <Text style={styles.line}>ZH: {entry.zh}</Text>
+                <Text style={styles.line}>{tr("ZH: ")}{entry.zh}</Text>
                 {entry.en !== undefined ? (
-                  <Text style={styles.line}>EN: {entry.en}</Text>
+                  <Text style={styles.line}>{tr("EN: ")}{entry.en}</Text>
                 ) : null}
                 {entry.es !== undefined ? (
-                  <Text style={styles.line}>ES: {entry.es}</Text>
+                  <Text style={styles.line}>{tr("ES: ")}{entry.es}</Text>
                 ) : null}
                 <View style={styles.citations}>
                   {first === undefined ? null : (
@@ -76,7 +78,7 @@ export function GlossaryList({
             );
           })}
           {translated ? null : (
-            <Text style={styles.hint}>{TRANSLATION_HINT}</Text>
+            <Text style={styles.hint}>{tr(TRANSLATION_HINT)}</Text>
           )}
         </>
       )}

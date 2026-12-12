@@ -1,3 +1,4 @@
+import { getImportRun } from "@/features/transcript-import/transcript-import";
 /**
  * Reading saved sessions for the saved-sessions screens.
  *
@@ -109,13 +110,15 @@ export async function listSavedSessions(
         ]);
         return {
           sessionId: session.id,
-          title: session.title ?? "",
-          startedAt: session.startedAt,
+          title: getImportRun(session.id)
+            ? `Imported · ${session.title ?? "Lecture"}`
+            : (session.title ?? ""),
+          startedAt: getImportRun(session.id)?.importedAt ?? session.startedAt,
           durationMs: durationOf(session),
           segmentCount: segments.length,
           sourceLanguage: session.sourceLanguage ?? "zh",
           targetLanguage: session.targetLanguage,
-          pack: pack?.generator ?? null,
+          pack: pack?.status === "complete" ? pack.generator : null,
         };
       }),
   );

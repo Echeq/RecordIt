@@ -1,3 +1,4 @@
+import type { GenerationProgress } from "@/domain/generation-policy";
 /**
  * Dependency-injection ports for the live-session hook.
  *
@@ -19,10 +20,8 @@ import type {
   TranslationResult,
   TranslationStatus,
 } from "@/features/translation";
-import type {
-  LecturePackGenerator,
-  LecturePackV2,
-} from "@/domain/lecturepack-v2";
+import type { LecturePackGenerator } from "@/domain/lecturepack-v2";
+import type { LecturePack as LecturePackV2 } from "@/domain/lecturepack-v3";
 import type { ConsentScope, Segment } from "@/domain/types";
 
 /** Read-only snapshot the hook needs from the recorder service. */
@@ -148,6 +147,8 @@ export interface StudyPackPort {
   generate(input: {
     readonly sessionId: string;
     readonly isCurrent?: () => boolean;
+    readonly signal?: AbortSignal;
+    readonly onState?: (state: GenerationProgress) => void;
   }): Promise<StudyPackGenerateResult>;
   /** Removes the session's registered pack, for when the session is deleted. */
   discard(sessionId: string): void;
@@ -200,6 +201,7 @@ export interface LiveSessionDeps {
    * cloud-translation checkbox on even when `cloudConfigured` is still false.
    */
   readonly translationApiMode?: boolean;
+  readonly cloudSummaryDefault?: boolean;
   /**
    * Persists finalized transcript segments for the session. Optional: the
    * hook only stores transcript rows when it is provided.

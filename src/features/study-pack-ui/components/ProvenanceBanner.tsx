@@ -1,9 +1,9 @@
+import { tr, useUiLanguage, formatUiDate } from "@/features/recordit/i18n";
 import { StyleSheet, Text, View } from "react-native";
 
 import { colors, radii, spacing, typography } from "@/ui";
 import type { LecturePackV2Provenance } from "@/domain/lecturepack-v2";
 
-import { formatGeneratedAt } from "../format";
 
 export interface ProvenanceBannerProps {
   readonly provenance: LecturePackV2Provenance;
@@ -14,8 +14,9 @@ export interface ProvenanceBannerProps {
  * fallback. The two variants use distinct copy and accessibility labels.
  */
 export function ProvenanceBanner({ provenance }: ProvenanceBannerProps) {
+  useUiLanguage();
   const isCloud = provenance.generator === "cloud";
-  const generatedAt = formatGeneratedAt(provenance.generatedAt);
+  const generatedAt = formatUiDate(provenance.generatedAt);
   const title = isCloud ? "Cloud study pack" : "On-device study pack";
   const detail = isCloud
     ? provenance.model !== undefined
@@ -31,13 +32,13 @@ export function ProvenanceBanner({ provenance }: ProvenanceBannerProps) {
     <View
       accessible
       accessibilityRole="text"
-      accessibilityLabel={`Provenance. ${accessibilityLabel}.`}
+      accessibilityLabel={tr(`Provenance. ${accessibilityLabel}.`)}
       style={[styles.banner, isCloud ? styles.cloud : styles.local]}
     >
       <Text style={[styles.title, isCloud ? styles.cloudText : styles.localText]}>
-        {title}
+        {tr(title)}
       </Text>
-      <Text style={styles.detail}>{detail}</Text>
+      <Text style={styles.detail}>{tr(detail)}</Text>
     </View>
   );
 }

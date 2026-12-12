@@ -1,95 +1,43 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { fireEvent, render } from "@testing-library/react-native";
+import { beforeEach, describe, it, expect, jest } from "@jest/globals";
+import { render, fireEvent } from "@testing-library/react-native";
 import RecordNowScreen from "@/app/recordit/record";
-
-const mockPush = jest.fn();
 const mockReplace = jest.fn();
-const mockBack = jest.fn();
-let mockParams: Record<string, string | undefined> = {};
-
+let mockParams: Record<string, string> = {};
 jest.mock("expo-router", () => ({
-  router: {
-    push: (...args: unknown[]) => mockPush(...args),
-    replace: (...args: unknown[]) => mockReplace(...args),
-    back: () => mockBack(),
-    canGoBack: () => true,
-  },
+  router: { replace: (...args: unknown[]) => mockReplace(...args) },
   useLocalSearchParams: () => mockParams,
 }));
-
-describe("Record now pair cards", () => {
+describe("independent classroom and study languages", () => {
   beforeEach(() => {
-    mockPush.mockClear();
     mockReplace.mockClear();
     mockParams = {};
   });
-
-  it("renders the Chinese and foreign student sections", async () => {
-    const view = await render(<RecordNowScreen />);
-
-    expect(view.getByText("For Chinese Students")).toBeTruthy();
-    expect(view.getByText("For Foreign Students")).toBeTruthy();
-    expect(view.queryByTestId("pair-en-zh")).toBeTruthy();
-    expect(view.queryByTestId("pair-zh-en")).toBeTruthy();
-    expect(view.queryByTestId("pair-zh-es")).toBeTruthy();
+  it("shows independent selectors without nationality grouping", async () => {
+    const v = await render(<RecordNowScreen />);
+    expect(v.getByText("Class Language")).toBeTruthy();
+    expect(v.getByText("Study Pack Language")).toBeTruthy();
+    expect(v.queryByText("For Chinese Students")).toBeNull();
+    expect(v.queryByText("For Foreign Students")).toBeNull();
   });
-
-  it("starts on en-zh and moves the selected state", async () => {
-    const view = await render(<RecordNowScreen />);
-
-    expect(
-      view.getByTestId("pair-en-zh").props.accessibilityState.selected,
-    ).toBe(true);
-    expect(
-      view.getByTestId("pair-zh-en").props.accessibilityState.selected,
-    ).toBe(false);
-
-    await fireEvent.press(view.getByTestId("pair-zh-en"));
-
-    expect(
-      view.getByTestId("pair-zh-en").props.accessibilityState.selected,
-    ).toBe(true);
-    expect(
-      view.getByTestId("pair-en-zh").props.accessibilityState.selected,
-    ).toBe(false);
-  });
-
-  it("routes through the pre-flight loading screen with the selected pair", async () => {
-    const view = await render(<RecordNowScreen />);
-
-    await fireEvent.press(view.getByTestId("pair-zh-es"));
-    await fireEvent.press(view.getByTestId("record-start"));
-
-    expect(mockReplace).toHaveBeenCalledWith({
-      pathname: "/recordit/loading",
-      params: { pair: "zh-es" },
+  for (const [source, language, pair] of [
+    ["Chinese-taught class", "中文", "zh-zh"],
+    ["Chinese-taught class", "English", "zh-en"],
+    ["English-taught class", "中文", "en-zh"],
+    ["English-taught class", "English", "en-en"],
+  ])
+    it(`routes ${pair}`, async () => {
+      const v = await render(<RecordNowScreen />);
+      await fireEvent.press(v.getByText(source));
+      await fireEvent.press(v.getByText(language));
+      await fireEvent.press(v.getByTestId("record-start"));
+      expect(mockReplace).toHaveBeenCalledWith({
+        pathname: "/recordit/loading",
+        params: { pair },
+      });
     });
-    expect(mockPush).not.toHaveBeenCalled();
-  });
-
-  it("routes with the default English → Chinese pair without a tap", async () => {
-    const view = await render(<RecordNowScreen />);
-
-    await fireEvent.press(view.getByTestId("record-start"));
-
-    expect(mockReplace).toHaveBeenCalledWith({
-      pathname: "/recordit/loading",
-      params: { pair: "en-zh" },
-    });
-  });
-
-  it("decodes a loading failure param into a red banner above the pairs", async () => {
+  it("retains the original loading failure", async () => {
     mockParams = { error: "Error-Engine%20exploded" };
-    const view = await render(<RecordNowScreen />);
-
-    const banner = view.getByTestId("record-error");
-    expect(banner).toBeTruthy();
-    expect(view.getByText("Error-Engine exploded")).toBeTruthy();
-  });
-
-  it("shows no banner without an error param", async () => {
-    const view = await render(<RecordNowScreen />);
-
-    expect(view.queryByTestId("record-error")).toBeNull();
+    const v = await render(<RecordNowScreen />);
+    expect(v.getByText("Error-Engine exploded")).toBeTruthy();
   });
 });

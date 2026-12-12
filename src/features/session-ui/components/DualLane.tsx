@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import type { JSX } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
 
@@ -11,8 +12,7 @@ import {
   shadow,
   spacing,
   typography,
-  type BadgeTone,
-} from "@/ui";
+  type BadgeTone} from "@/ui";
 
 import type { TranscriptRow } from "../types";
 
@@ -38,14 +38,15 @@ const LANE_TONES: Record<TranslationLane, BadgeTone> = {
 };
 
 function TranscriptRowView({ row }: { readonly row: TranscriptRow }): JSX.Element {
+  useUiLanguage();
   const interim = row.status === "interim";
   return (
     <View
       testID={`row-${row.id}`}
       style={[styles.row, interim && styles.rowInterim]}
-      accessibilityLabel={`${formatTimestamp(row.startMs)}. ${row.zh}${
+      accessibilityLabel={tr(`${formatTimestamp(row.startMs)}. ${row.zh}${
         row.translation !== undefined ? ` ${row.translation}` : ""
-      }`}
+      }`)}
     >
       <Text style={styles.timestamp}>{formatTimestamp(row.startMs)}</Text>
       <View style={styles.lines}>
@@ -58,10 +59,10 @@ function TranscriptRowView({ row }: { readonly row: TranscriptRow }): JSX.Elemen
             {row.translationLane !== undefined ? (
               <View
                 accessibilityRole="text"
-                accessibilityLabel={`Translation lane: ${laneLabel(row.translationLane)}`}
+                accessibilityLabel={tr(`Translation lane: ${laneLabel(row.translationLane)}`)}
               >
                 <Badge
-                  label={laneLabel(row.translationLane)}
+                  label={tr(laneLabel(row.translationLane))}
                   tone={LANE_TONES[row.translationLane]}
                   testID="lane-badge"
                 />
@@ -70,7 +71,7 @@ function TranscriptRowView({ row }: { readonly row: TranscriptRow }): JSX.Elemen
           </View>
         ) : null}
         {row.status === "error" ? (
-          <Text style={styles.error}>Translation failed — see the message above.</Text>
+          <Text style={styles.error}>{tr("Translation failed — see the message above.")}</Text>
         ) : null}
       </View>
     </View>
@@ -83,6 +84,7 @@ export function DualLane({
   listening = false,
   emptyLabel,
 }: DualLaneProps): JSX.Element {
+  useUiLanguage();
   const emptyText = emptyLabel ?? (listening ? "Listening…" : "No transcript yet.");
 
   return (
@@ -94,10 +96,9 @@ export function DualLane({
       ListEmptyComponent={
         <View style={styles.empty} testID="dual-lane-empty">
           <IconTile icon="mic-outline" tone="coral" size={64} iconSize={28} />
-          <Text style={styles.emptyText}>{emptyText}</Text>
+          <Text style={styles.emptyText}>{tr(emptyText)}</Text>
           <Text style={styles.emptyCaption}>
-            Captions appear here as the lecture is transcribed.
-          </Text>
+            {tr("Captions appear here as the lecture is transcribed.")}</Text>
         </View>
       }
       contentContainerStyle={rows.length === 0 ? styles.emptyContainer : styles.list}

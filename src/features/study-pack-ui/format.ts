@@ -14,6 +14,7 @@ export function formatTimestamp(ms: number): string {
 
 /** Formats an epoch timestamp as a short, locale-stable label. */
 export function formatGeneratedAt(epochMs: number): string {
+  if (!Number.isFinite(epochMs) || epochMs <= 0) return "Date unknown";
   const date = new Date(epochMs);
   return date.toLocaleString("en-US", {
     year: "numeric",

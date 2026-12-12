@@ -8,6 +8,7 @@ module.exports = {
     "<rootDir>/src/**/*.test.tsx",
   ],
   moduleNameMapper: {
+    "^react-native-webview$": "<rootDir>/src/__tests__/webview-mock.tsx",
     "^@/(.*)$": "<rootDir>/src/$1",
   },
   transformIgnorePatterns: [

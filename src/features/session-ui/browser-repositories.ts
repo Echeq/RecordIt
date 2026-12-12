@@ -64,6 +64,10 @@ let shared: Promise<Repositories> | undefined;
 
 /** The storage warning once the browser storage has failed; `null` before. */
 let savedStorageWarning: string | null = null;
+let persistentBrowserStorage = false;
+export function hasPersistentBrowserStorage(): boolean {
+  return persistentBrowserStorage && savedStorageWarning === null;
+}
 
 /** Creates the repository set of a page with the given Web Locks manager. */
 type RepositoryFactory = (
@@ -94,9 +98,10 @@ async function createDefaultRepositories(
     import("@/domain/browser/persistent-repositories"),
     import("@/domain/browser/persistent-store"),
   ]);
+  const durableStore = persistentStore.createIndexedDbPersistentStore();
+  persistentBrowserStorage = durableStore !== null;
   return persistentRepositories.createPersistentRepositories(
-    persistentStore.createIndexedDbPersistentStore() ??
-      persistentStore.createMemoryPersistentStore(),
+    durableStore ?? persistentStore.createMemoryPersistentStore(),
     undefined,
     { onError: reportSavedStorageError },
   );

@@ -5,7 +5,7 @@ import type { Session } from "../types";
 import { mapSession, sessionValues, type SessionRow } from "./rows";
 
 const SESSION_COLUMNS =
-  "id, title, started_at, ended_at, status, platform, asr_engine, target_language, audio_path, duration_ms, pack_status";
+  "id, title, started_at, ended_at, status, platform, asr_engine, target_language, audio_path, duration_ms, pack_status, source_language, study_pack_language";
 
 /** SQLite-backed session repository. */
 export class SqliteSessionRepository implements SessionRepository {
@@ -13,7 +13,7 @@ export class SqliteSessionRepository implements SessionRepository {
 
   async createSession(session: Session): Promise<Session> {
     await this.db.runAsync(
-      `INSERT INTO sessions (${SESSION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      `INSERT INTO sessions (${SESSION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
       sessionValues(session),
     );
     return session;
@@ -35,7 +35,7 @@ export class SqliteSessionRepository implements SessionRepository {
     const merged: Session = { ...existing, ...patch, id };
     const values = sessionValues(merged).slice(1);
     await this.db.runAsync(
-      `UPDATE sessions SET title = ?, started_at = ?, ended_at = ?, status = ?, platform = ?, asr_engine = ?, target_language = ?, audio_path = ?, duration_ms = ?, pack_status = ? WHERE id = ?;`,
+      `UPDATE sessions SET title = ?, started_at = ?, ended_at = ?, status = ?, platform = ?, asr_engine = ?, target_language = ?, audio_path = ?, duration_ms = ?, pack_status = ?, source_language = ?, study_pack_language = ? WHERE id = ?;`,
       [...values, merged.id],
     );
     return merged;

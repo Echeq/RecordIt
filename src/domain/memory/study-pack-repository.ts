@@ -11,6 +11,10 @@ export class MemoryStudyPackRepository implements StudyPackRepository {
     return copyStudyPack(record);
   }
 
+  async deletePack(sessionId: string): Promise<void> {
+    this.packs.delete(sessionId);
+  }
+
   async getPack(sessionId: string): Promise<StudyPackRecord | null> {
     const record = this.packs.get(sessionId);
     return record === undefined ? null : copyStudyPack(record);

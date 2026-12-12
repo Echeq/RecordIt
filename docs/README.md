@@ -10,6 +10,8 @@ three install guides.
 | [Install and start with Podman (or Docker)](install-podman.md) | Start the app in a container, with no Node.js | 3 min |
 | [Install and start with an AI prompt](install-ai.md) | Let an AI coding agent install and start the app | 3 min |
 | **Use the app** | | |
+| [Study Pack v3](study-pack-v3.md) | Current teaching generation, imports, exports and acceptance | 4 min |
+| [Team update — 2026-12-12](team-update-2026-12-12.md) | Short English/Chinese handover | 2 min |
 | [AI setup](ai-setup.md) | Add an API key for cloud study packs and cloud translation | 10 min |
 | [Phone testing](install.md#phone-testing) | Open the app on a phone with an HTTPS tunnel | 1 min |
 | [Local model options](local-models.md) | Balanced and Accurate speech models: the trade-offs | 6 min |

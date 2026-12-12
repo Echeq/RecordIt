@@ -1,3 +1,5 @@
+import { serveTeaching } from "./teaching-route";
+import { serverGenerationPolicy } from "./generation-context";
 /// <reference types="node" />
 /**
  * node:http entry point for the companion proxy.
@@ -13,24 +15,15 @@ import {
   type ServerResponse,
 } from "node:http";
 import { loadConfig, type ServerConfig } from "./config";
-import {
-  ApiError,
-  errorBody,
-  MAX_TRANSCRIBE_AUDIO_BYTES,
-} from "./contracts";
+import { ApiError, errorBody, MAX_TRANSCRIBE_AUDIO_BYTES } from "./contracts";
 import { createCredentialStore } from "./credentials";
 import {
-  handleStudyPack,
-  handleStudyPackMerge,
   handleTranscribe,
   handleTranslate,
   type HandlerDeps,
   type ServerMode,
 } from "./handlers";
-import {
-  OpenAiProvider,
-  type CredentialTestTarget,
-} from "./provider";
+import { OpenAiProvider, type CredentialTestTarget } from "./provider";
 import { serveStatic } from "./static";
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
@@ -50,11 +43,7 @@ type BinaryBodyRead =
   | { readonly ok: true; readonly value: Buffer }
   | { readonly ok: false; readonly error: ApiError };
 
-function sendJson(
-  res: ServerResponse,
-  status: number,
-  body: unknown,
-): void {
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
   const text = JSON.stringify(body);
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
@@ -68,9 +57,10 @@ function setCors(res: ServerResponse): void {
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
   res.setHeader(
     "Access-Control-Allow-Headers",
-    "content-type, x-language, x-consent, x-settings-token",
+    "content-type, x-language, x-consent, x-settings-token, x-recordit-request-id, x-recordit-chunk-index, x-recordit-chunk-count, x-recordit-timeout-ms",
   );
   res.setHeader("Access-Control-Max-Age", "86400");
+  res.setHeader("Access-Control-Expose-Headers", "x-request-id");
 }
 
 function methodNotAllowed(res: ServerResponse, allow: string): void {
@@ -238,11 +228,7 @@ function isSettingsAuthorized(
 }
 
 function sendSettingsLocked(res: ServerResponse): void {
-  sendJson(
-    res,
-    401,
-    errorBody("settings_locked", SETTINGS_LOCKED_MESSAGE),
-  );
+  sendJson(res, 401, errorBody("settings_locked", SETTINGS_LOCKED_MESSAGE));
 }
 
 type CredentialTestParse =
@@ -251,11 +237,7 @@ type CredentialTestParse =
 
 /** Validates the tiny POST /v1/settings/test body. */
 function parseCredentialTestBody(body: unknown): CredentialTestParse {
-  if (
-    typeof body !== "object" ||
-    body === null ||
-    Array.isArray(body)
-  ) {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return { ok: false, details: ["body: expected object"] };
   }
 
@@ -316,7 +298,20 @@ async function route(
       methodNotAllowed(res, "GET");
       return;
     }
-    sendJson(res, 200, { ok: true, mode: deps.getMode() });
+    sendJson(res, 200, {
+      ok: true,
+      mode: deps.getMode(),
+      generationPolicy: serverGenerationPolicy(),
+    });
+    return;
+  }
+
+  if (pathname === "/v1/study-pack/config") {
+    if (req.method !== "GET") {
+      methodNotAllowed(res, "GET");
+      return;
+    }
+    sendJson(res, 200, serverGenerationPolicy());
     return;
   }
 
@@ -346,7 +341,18 @@ async function route(
         return;
       }
       try {
-        deps.credentials.set(read.value);
+        const current = deps.credentials.get();
+        deps.credentials.set(
+          typeof read.value === "object" &&
+            read.value !== null &&
+            !Array.isArray(read.value)
+            ? {
+                apiKey: current.apiKey,
+                transcriptionApiKey: current.transcriptionApiKey,
+                ...read.value,
+              }
+            : read.value,
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           sendJson(res, error.status, error.toBody());
@@ -383,11 +389,7 @@ async function route(
       return;
     }
 
-    const read = await readJsonBody(
-      req,
-      MAX_SETTINGS_TEST_BODY_BYTES,
-      "4 KB",
-    );
+    const read = await readJsonBody(req, MAX_SETTINGS_TEST_BODY_BYTES, "4 KB");
     if (!read.ok) {
       sendJson(res, read.error.status, read.error.toBody());
       return;
@@ -460,7 +462,10 @@ async function route(
     return;
   }
 
-  if (pathname === "/v1/study-pack/merge") {
+  if (
+    pathname === "/v1/study-pack/v3" ||
+    pathname === "/v1/study-pack/v3/merge"
+  ) {
     if (req.method !== "POST") {
       methodNotAllowed(res, "POST");
       return;
@@ -470,12 +475,22 @@ async function route(
       sendJson(res, read.error.status, read.error.toBody());
       return;
     }
-    const result = await handleStudyPackMerge(read.value, deps);
-    sendJson(res, result.status, result.body);
+    await serveTeaching(
+      req,
+      res,
+      read.value,
+      deps,
+      pathname.endsWith("/merge"),
+    );
+    return;
+  }
+  if (pathname === "/v1/study-pack" || pathname === "/v1/study-pack/merge") {
+    sendJson(res, 410, errorBody("study_pack_version_retired",
+      "Use /v1/study-pack/v3 and /v1/study-pack/v3/merge. Cloud study packs now use LecturePack JSON v3."));
     return;
   }
 
-  if (pathname === "/v1/translate" || pathname === "/v1/study-pack") {
+  if (pathname === "/v1/translate") {
     if (req.method !== "POST") {
       methodNotAllowed(res, "POST");
       return;
@@ -485,19 +500,12 @@ async function route(
       sendJson(res, read.error.status, read.error.toBody());
       return;
     }
-    const result =
-      pathname === "/v1/translate"
-        ? await handleTranslate(read.value, deps)
-        : await handleStudyPack(read.value, deps);
+    const result = await handleTranslate(read.value, deps);
     sendJson(res, result.status, result.body);
     return;
   }
 
-  sendJson(
-    res,
-    404,
-    errorBody("not_found", "No route matches this path."),
-  );
+  sendJson(res, 404, errorBody("not_found", "No route matches this path."));
 }
 
 /** Creates the configured HTTP server without starting it. */
@@ -534,7 +542,10 @@ export function createBingyanServer(config: ServerConfig): Server {
         sendJson(
           res,
           500,
-          errorBody("internal_error", "The server failed to process the request."),
+          errorBody(
+            "internal_error",
+            "The server failed to process the request.",
+          ),
         );
       } else {
         res.end();

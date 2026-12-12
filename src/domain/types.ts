@@ -6,15 +6,12 @@
  * truly optional rather than represented by `null`.
  */
 
-import type { LecturePackGenerator, LecturePackV2 } from "./lecturepack-v2";
+import type { LecturePackGenerator } from "./lecturepack-v2";
+import type { LecturePack, StudyPackLanguage } from "./lecturepack-v3";
 
 /** Lifecycle of a lecture session. */
 export type SessionStatus =
-  | "armed"
-  | "recording"
-  | "paused"
-  | "stopped"
-  | "deleted";
+  "armed" | "recording" | "paused" | "stopped" | "deleted";
 
 /**
  * Platform that captured the session: a mobile OS, or `"web"` for a session
@@ -43,6 +40,7 @@ export interface Session {
   readonly asrEngine: string;
   /** Source transcript language; defaults to `"zh"` when omitted. */
   readonly sourceLanguage?: SourceLanguage;
+  readonly studyPackLanguage?: StudyPackLanguage;
   readonly targetLanguage: TargetLanguage;
   readonly audioPath?: string;
   readonly durationMs?: number;
@@ -51,10 +49,7 @@ export interface Session {
 
 /** Data categories a learner can consent to. */
 export type ConsentScope =
-  | "asr"
-  | "transcription_cloud"
-  | "translation_cloud"
-  | "summary_cloud";
+  "asr" | "transcription_cloud" | "translation_cloud" | "summary_cloud";
 
 /** A consent decision for one session and policy version. */
 export interface ConsentRecord {
@@ -142,7 +137,7 @@ export type StudyPackStatus = "queued" | "running" | "complete" | "failed";
 export interface StudyPackRecord {
   readonly sessionId: string;
   readonly schemaVersion: string;
-  readonly content: LecturePackV2;
+  readonly content: LecturePack;
   readonly generator: LecturePackGenerator;
   readonly status: StudyPackStatus;
   readonly updatedAt: number;

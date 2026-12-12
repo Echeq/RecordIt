@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ScrollView,
@@ -57,6 +58,7 @@ export function SavedTranscript({
   emptyText,
   scrollController,
 }: SavedTranscriptProps) {
+  useUiLanguage();
   const scrollRef = useRef<ScrollViewInstance>(null);
   /** Layout of every row, keyed by row id, filled in as each row reports it. */
   const layouts = useRef(new Map<string, RowLayout>());
@@ -124,7 +126,7 @@ export function SavedTranscript({
   );
 
   if (rows.length === 0) {
-    return <Text style={styles.empty}>{emptyText ?? DEFAULT_EMPTY_TEXT}</Text>;
+    return <Text style={styles.empty}>{tr(emptyText ?? DEFAULT_EMPTY_TEXT)}</Text>;
   }
 
   return (

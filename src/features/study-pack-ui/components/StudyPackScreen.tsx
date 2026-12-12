@@ -1,4 +1,4 @@
-import { ScrollView, StyleSheet } from "react-native";
+import { ScrollView, View, StyleSheet } from "react-native";
 
 import { colors, layout, spacing } from "@/ui";
 
@@ -19,6 +19,8 @@ export interface StudyPackScreenProps {
   readonly onCitationPress: (target: CitationTarget) => void;
   readonly onExport: () => Promise<void>;
   readonly onRetry?: () => void;
+  readonly showExport?: boolean;
+  readonly scroll?: boolean;
 }
 
 /** Full post-class content: status, provenance and the three pack sections. */
@@ -29,19 +31,16 @@ export function StudyPackScreen({
   onCitationPress,
   onExport,
   onRetry,
+  showExport = true,
+  scroll = true,
 }: StudyPackScreenProps) {
   const generating =
     jobState.status === "queued" || jobState.status === "running";
 
-  return (
-    <ScrollView
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
-      style={styles.scroll}
-    >
+  const content = (<>
       <JobState state={jobState} onRetry={onRetry} />
       <ProvenanceBanner provenance={pack.provenance} />
-      <ExportButton onExport={onExport} disabled={generating} />
+      {showExport && <ExportButton onExport={onExport} disabled={generating} />}
 
       <ImportantCard
         important={pack.important}
@@ -58,8 +57,9 @@ export function StudyPackScreen({
         segmentTimes={segmentTimes}
         onCitationPress={onCitationPress}
       />
-    </ScrollView>
+    </>
   );
+  return scroll?<ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} style={styles.scroll}>{content}</ScrollView>:<View style={styles.content}>{content}</View>;
 }
 
 const styles = StyleSheet.create({

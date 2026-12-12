@@ -10,7 +10,7 @@
  * recording, "demo" for the demo replay, so screens can label demo packs.
  */
 
-import type { LecturePackV2 } from "@/domain/lecturepack-v2";
+import type { LecturePack as LecturePackV2 } from "@/domain/lecturepack-v3";
 
 /** Where a registered study pack was produced. */
 export type StudyPackOrigin = "live" | "demo";
