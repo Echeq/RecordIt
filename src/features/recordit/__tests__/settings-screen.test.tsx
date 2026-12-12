@@ -18,6 +18,7 @@ import {
   ADMIN_TOKEN_INCORRECT_MESSAGE,
   DEFAULT_AI_SETTINGS,
   DEFAULT_TRANSCRIPTION_BASE_URL,
+  QWEN_ASR_BASE_URL,
   SETTINGS_TOKEN_REQUIRED_MESSAGE,
   clearSettingsToken,
   saveAiSettings,
@@ -184,13 +185,16 @@ describe("RecordIt settings screen", () => {
     expect(view.getByTestId("asr-api-config")).toBeTruthy();
     expect(view.getByTestId("ai-transcribe-model-tabs")).toBeTruthy();
     expect(
-      view.getByTestId("tab-whisper-1").props.accessibilityState.selected,
+      view.getByTestId("tab-qwen3-asr-flash").props.accessibilityState.selected,
     ).toBe(true);
     expect(
-      view.getByTestId("tab-gpt-4o-transcribe").props.accessibilityState
+      view.getByTestId("tab-qwen3-asr-flash-realtime").props.accessibilityState
         .selected,
     ).toBe(false);
-    // The free-text field is hidden until Custom is chosen.
+    expect(view.getByTestId("ai-transcribe-model-help").props.children).toBe(
+      "Alibaba Cloud (DashScope) · HTTP · paid per audio second.",
+    );
+    // There is no free-text transcription model field.
     expect(view.queryByTestId("ai-transcribe-model")).toBeNull();
     expect(view.queryByTestId("asr-local-config")).toBeNull();
     expect(view.queryByTestId("local-model")).toBeNull();
@@ -527,7 +531,7 @@ describe("RecordIt settings screen", () => {
     });
   });
 
-  it("saves the selected gpt-4o-transcribe model", async () => {
+  it("saves the selected qwen3-asr-flash-realtime model", async () => {
     saveAiSettings({
       ...DEFAULT_AI_SETTINGS,
       apiKey: "sk-test",
@@ -539,16 +543,17 @@ describe("RecordIt settings screen", () => {
     await fireEvent.press(view.getByTestId("asr-option-api"));
     expect(view.getByTestId("ai-transcribe-model-tabs")).toBeTruthy();
     expect(view.getByTestId("ai-transcribe-model-help").props.children).toBe(
-      "OpenAI · paid per audio minute.",
+      "Alibaba Cloud (DashScope) · HTTP · paid per audio second.",
     );
 
-    await fireEvent.press(view.getByTestId("tab-gpt-4o-transcribe"));
+    await fireEvent.press(view.getByTestId("tab-qwen3-asr-flash-realtime"));
     expect(
-      view.getByTestId("tab-gpt-4o-transcribe").props.accessibilityState
+      view.getByTestId("tab-qwen3-asr-flash-realtime").props.accessibilityState
         .selected,
     ).toBe(true);
+    expect(view.getByText("qwen3-asr-flash-realtime")).toBeTruthy();
     expect(view.getByTestId("ai-transcribe-model-help").props.children).toBe(
-      "OpenAI · newer and more accurate · paid per audio minute.",
+      "Alibaba Cloud (DashScope) · realtime WebSocket.",
     );
 
     // Save lives in the Translation API card; both groups share the AI draft.
@@ -559,41 +564,20 @@ describe("RecordIt settings screen", () => {
     const stored = JSON.parse(values.get("recordit-ai-settings") ?? "{}") as {
       transcribeModel?: string;
     };
-    expect(stored.transcribeModel).toBe("gpt-4o-transcribe");
+    expect(stored.transcribeModel).toBe("qwen3-asr-flash-realtime");
   });
 
-  it("reveals the Custom model input and keeps the typed value", async () => {
+  it("offers only the two Qwen3-ASR model tabs and no Custom input", async () => {
     const view = await render(<SettingsScreen />);
 
     await fireEvent.press(view.getByTestId("asr-option-api"));
-    expect(view.queryByTestId("ai-transcribe-model")).toBeNull();
 
-    await fireEvent.press(
-      within(view.getByTestId("ai-transcribe-model-tabs")).getByTestId(
-        "tab-custom",
-      ),
-    );
-    expect(view.getByTestId("ai-transcribe-model")).toBeTruthy();
-    await fireEvent.changeText(
-      view.getByTestId("ai-transcribe-model"),
-      "whisper-large-v3",
-    );
-    expect(view.getByTestId("ai-transcribe-model").props.value).toBe(
-      "whisper-large-v3",
-    );
-
-    // Switching to a built-in option hides the input; returning to Custom
-    // restores the typed id instead of overwriting it.
-    await fireEvent.press(view.getByTestId("tab-gpt-4o-transcribe"));
+    const tabs = within(view.getByTestId("ai-transcribe-model-tabs"));
+    expect(tabs.getAllByRole("tab")).toHaveLength(2);
+    expect(tabs.getByTestId("tab-qwen3-asr-flash")).toBeTruthy();
+    expect(tabs.getByTestId("tab-qwen3-asr-flash-realtime")).toBeTruthy();
+    expect(tabs.queryByTestId("tab-custom")).toBeNull();
     expect(view.queryByTestId("ai-transcribe-model")).toBeNull();
-    await fireEvent.press(
-      within(view.getByTestId("ai-transcribe-model-tabs")).getByTestId(
-        "tab-custom",
-      ),
-    );
-    expect(view.getByTestId("ai-transcribe-model").props.value).toBe(
-      "whisper-large-v3",
-    );
   });
 
   it("shows Saved ✓, re-fetches status and masks the key after a chat save", async () => {
@@ -610,7 +594,7 @@ describe("RecordIt settings screen", () => {
               configured: true,
               baseUrl: "https://api.openai.com/v1",
               chatModel: "gpt-4o-mini",
-              transcribeModel: "whisper-1",
+              transcribeModel: "qwen3-asr-flash",
               provider: "openai",
             }),
           };
@@ -624,7 +608,7 @@ describe("RecordIt settings screen", () => {
                   configured: true,
                   baseUrl: "https://api.openai.com/v1",
                   chatModel: "gpt-4o-mini",
-                  transcribeModel: "whisper-1",
+                  transcribeModel: "qwen3-asr-flash",
                   provider: "openai",
                 }
               : { configured: false },
@@ -738,7 +722,7 @@ describe("RecordIt settings screen", () => {
               configured: true,
               baseUrl: "https://api.openai.com/v1",
               chatModel: "gpt-4o-mini",
-              transcribeModel: "whisper-1",
+              transcribeModel: "qwen3-asr-flash",
               provider: "openai",
             }),
           };
@@ -750,7 +734,7 @@ describe("RecordIt settings screen", () => {
             configured: true,
             baseUrl: "https://api.openai.com/v1",
             chatModel: "gpt-4o-mini",
-            transcribeModel: "whisper-1",
+            transcribeModel: "qwen3-asr-flash",
             provider: "openai",
           }),
         };
@@ -865,7 +849,7 @@ describe("RecordIt settings screen", () => {
             json: async () => ({
               error: {
                 code: "provider_error",
-                message: "The model `whisper-1` does not exist.",
+                message: "The model `qwen3-asr-flash` does not exist.",
               },
             }),
           };
@@ -884,7 +868,7 @@ describe("RecordIt settings screen", () => {
     await fireEvent.press(view.getByTestId("asr-test"));
 
     expect(
-      await view.findByText("The model `whisper-1` does not exist."),
+      await view.findByText("The model `qwen3-asr-flash` does not exist."),
     ).toBeTruthy();
     const testCall = fetchMock.mock.calls.find(
       ([input, init]) =>
@@ -909,7 +893,7 @@ describe("RecordIt settings screen", () => {
               configured: false,
               baseUrl: "https://api.openai.com/v1",
               chatModel: "gpt-4o-mini",
-              transcribeModel: "whisper-1",
+              transcribeModel: "qwen3-asr-flash",
               provider: "openai",
               transcription: {
                 configured: true,
@@ -927,7 +911,7 @@ describe("RecordIt settings screen", () => {
                   configured: false,
                   baseUrl: "https://api.openai.com/v1",
                   chatModel: "gpt-4o-mini",
-                  transcribeModel: "whisper-1",
+                  transcribeModel: "qwen3-asr-flash",
                   provider: "openai",
                   transcription: {
                     configured: true,
@@ -968,9 +952,10 @@ describe("RecordIt settings screen", () => {
       apiKey: "sk-chat-1234",
       baseUrl: "https://api.example.test/v1",
       chatModel: "chat-model-x",
-      transcribeModel: "whisper-1",
+      transcribeModel: "qwen3-asr-flash",
       transcriptionApiKey: "sk-trans-5678",
       transcriptionBaseUrl: "https://asr.example.test/v1",
+      transcriptionApi: "qwen-asr",
       provider: "generic",
       remember: true,
     });
@@ -992,7 +977,7 @@ describe("RecordIt settings screen", () => {
               configured: true,
               baseUrl: "https://api.example.test/v1",
               chatModel: "chat-model-x",
-              transcribeModel: "whisper-1",
+              transcribeModel: "qwen3-asr-flash",
               provider: "generic",
               transcription: {
                 configured: false,
@@ -1006,7 +991,7 @@ describe("RecordIt settings screen", () => {
               configured: true,
               baseUrl: "https://api.example.test/v1",
               chatModel: "chat-model-x",
-              transcribeModel: "whisper-1",
+              transcribeModel: "qwen3-asr-flash",
               provider: "generic",
               transcription: {
                 configured: false,
@@ -1017,7 +1002,7 @@ describe("RecordIt settings screen", () => {
               configured: true,
               baseUrl: "https://api.example.test/v1",
               chatModel: "chat-model-x",
-              transcribeModel: "whisper-1",
+              transcribeModel: "qwen3-asr-flash",
               provider: "generic",
               transcription: {
                 configured: true,
@@ -1047,15 +1032,16 @@ describe("RecordIt settings screen", () => {
       apiKey: "sk-chat-1234",
       baseUrl: "https://api.example.test/v1",
       chatModel: "chat-model-x",
-      transcribeModel: "whisper-1",
+      transcribeModel: "qwen3-asr-flash",
       transcriptionApiKey: "",
-      transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+      transcriptionBaseUrl: QWEN_ASR_BASE_URL,
+      transcriptionApi: "qwen-asr",
       provider: "generic",
     });
     // The ASR draft fields reset to the cleared/default values.
     expect(view.getByTestId("asr-api-key").props.value).toBe("");
     expect(view.getByTestId("asr-api-base-url").props.value).toBe(
-      DEFAULT_TRANSCRIPTION_BASE_URL,
+      QWEN_ASR_BASE_URL,
     );
 
     // Chat fields are untouched, locally and in the posted payload.
@@ -1068,7 +1054,8 @@ describe("RecordIt settings screen", () => {
       chatModel: "chat-model-x",
       provider: "generic",
       transcriptionApiKey: "",
-      transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+      transcriptionBaseUrl: QWEN_ASR_BASE_URL,
+      transcriptionApi: "qwen-asr",
     });
   });
 

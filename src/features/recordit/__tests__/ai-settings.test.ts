@@ -16,7 +16,7 @@ interface StorageLike {
 type AiModule = typeof import("@/features/recordit/ai-settings");
 
 const STORAGE_KEY = "recordit-ai-settings";
-const DEFAULT_TRANSCRIPTION_BASE_URL = "https://api.openai.com/v1";
+const QWEN_ASR_BASE_URL = "https://dashscope.aliyuncs.com/api/v1";
 
 function createStorage(seed?: string): StorageLike {
   const values = new Map<string, string>();
@@ -172,10 +172,10 @@ describe("recordit AI settings", () => {
       apiKey: "sk-test",
       baseUrl: "https://api.example.test/v1",
       chatModel: "gpt-4o",
-      transcribeModel: "whisper-large-v3",
+      transcribeModel: "qwen3-asr-flash",
       transcriptionApiKey: "sk-transcribe",
       transcriptionBaseUrl: "https://asr.example.test/v1",
-      transcriptionApi: "openai",
+      transcriptionApi: "qwen-asr",
       provider: "openai",
       remember: true,
     });
@@ -197,10 +197,10 @@ describe("recordit AI settings", () => {
       apiKey: "",
       baseUrl: "https://api.example.test/v1",
       chatModel: "gpt-4o",
-      transcribeModel: "whisper-large-v3",
+      transcribeModel: "qwen3-asr-flash",
       transcriptionApiKey: "",
       transcriptionBaseUrl: "https://asr.example.test/v1",
-      transcriptionApi: "openai",
+      transcriptionApi: "qwen-asr",
       provider: "openai",
       remember: false,
     });
@@ -215,7 +215,7 @@ describe("recordit AI settings", () => {
       apiKey: "sk-ds",
       baseUrl: "https://api.deepseek.com",
       chatModel: "deepseek-chat",
-      transcribeModel: "whisper-1",
+      transcribeModel: "qwen3-asr-flash",
       transcriptionApiKey: "sk-openai",
       transcriptionBaseUrl: "https://api.openai.com/v1",
       transcriptionApi: "openai",
@@ -237,7 +237,7 @@ describe("recordit AI settings", () => {
       apiKey: "sk-ppio",
       baseUrl: "https://api.ppinfra.com/v3/openai",
       chatModel: "zai-org/glm-5.3-flash",
-      transcribeModel: "whisper-1",
+      transcribeModel: "qwen3-asr-flash",
       transcriptionApiKey: "",
       transcriptionBaseUrl: "https://api.openai.com/v1",
       transcriptionApi: "openai",
@@ -284,7 +284,7 @@ describe("recordit AI settings", () => {
           apiKey: "sk-ppio",
           baseUrl: "https://api.ppio.com/openai",
           chatModel: "zai-org/glm-5.3-flash",
-          transcribeModel: "whisper-1",
+          transcribeModel: "qwen3-asr-flash",
           provider: "generic",
           remember: true,
         }),
@@ -315,7 +315,7 @@ describe("recordit AI settings", () => {
           apiKey: "sk-test",
           baseUrl: "https://api.openai.com/v1",
           chatModel: "gpt-4o-mini",
-          transcribeModel: "whisper-1",
+          transcribeModel: "qwen3-asr-flash",
           provider: "palm",
           remember: true,
         }),
@@ -333,7 +333,7 @@ describe("recordit AI settings", () => {
           apiKey: "sk-test",
           baseUrl: "https://api.example.test/v1",
           chatModel: "gpt-4o",
-          transcribeModel: "whisper-1",
+          transcribeModel: "qwen3-asr-flash",
           provider: "generic",
           remember: true,
         }),
@@ -345,7 +345,7 @@ describe("recordit AI settings", () => {
         configured: true,
         baseUrl: "https://api.example.test/v1",
         chatModel: "gpt-4o",
-        transcribeModel: "whisper-1",
+        transcribeModel: "qwen3-asr-flash",
         provider: "generic",
         source: "runtime",
       }),
@@ -370,9 +370,9 @@ describe("recordit AI settings", () => {
       apiKey: "sk-test",
       baseUrl: "https://api.example.test/v1",
       chatModel: "gpt-4o",
-      transcribeModel: "whisper-1",
-      transcriptionBaseUrl: "https://api.openai.com/v1",
-      transcriptionApi: "openai",
+      transcribeModel: "qwen3-asr-flash",
+      transcriptionBaseUrl: QWEN_ASR_BASE_URL,
+      transcriptionApi: "qwen-asr",
       provider: "generic",
     });
     if (result.kind === "synced") {
@@ -424,7 +424,7 @@ describe("recordit AI settings", () => {
           apiKey: "sk-ppio",
           baseUrl: "https://api.ppio.com/openai",
           chatModel: "zai-org/glm-5.3-flash",
-          transcribeModel: "whisper-1",
+          transcribeModel: "qwen3-asr-flash",
           provider: "generic",
           remember: true,
         }),
@@ -436,7 +436,7 @@ describe("recordit AI settings", () => {
         configured: true,
         baseUrl: "https://api.ppio.com/openai/v1",
         chatModel: "zai-org/glm-5.3-flash",
-        transcribeModel: "whisper-1",
+        transcribeModel: "qwen3-asr-flash",
         provider: "generic",
         source: "runtime",
       }),
@@ -467,7 +467,7 @@ describe("recordit AI settings", () => {
           apiKey: "sk-test",
           baseUrl: "https://api.openai.com/v1",
           chatModel: "gpt-4o-mini",
-          transcribeModel: "whisper-1",
+          transcribeModel: "qwen3-asr-flash",
           remember: true,
         }),
       ),
@@ -501,7 +501,7 @@ describe("recordit AI settings", () => {
         apiKey: "sk-test",
         baseUrl: "https://api.openai.com/v1",
         chatModel: "gpt-4o-mini",
-        transcribeModel: "whisper-1",
+        transcribeModel: "qwen3-asr-flash",
         remember: true,
       }),
     );
@@ -572,7 +572,7 @@ describe("recordit AI settings", () => {
           apiKey: "sk-test",
           baseUrl: "https://api.openai.com/v1",
           chatModel: "gpt-4o-mini",
-          transcribeModel: "whisper-1",
+          transcribeModel: "qwen3-asr-flash",
           remember: true,
         }),
       ),
@@ -596,7 +596,7 @@ describe("recordit AI settings", () => {
           apiKey: "sk-test",
           baseUrl: "https://api.openai.com/v1",
           chatModel: "gpt-4o-mini",
-          transcribeModel: "whisper-1",
+          transcribeModel: "qwen3-asr-flash",
           remember: true,
         }),
       ),
@@ -635,7 +635,7 @@ describe("recordit AI settings", () => {
         apiKey: "sk-test",
         baseUrl: "https://api.openai.com/v1",
         chatModel: "gpt-4o-mini",
-        transcribeModel: "whisper-1",
+        transcribeModel: "qwen3-asr-flash",
         remember: true,
       }),
     );
@@ -660,7 +660,7 @@ describe("recordit AI settings", () => {
         apiKey: "sk-old",
         baseUrl: "https://api.openai.com/v1",
         chatModel: "gpt-4o-mini",
-        transcribeModel: "whisper-1",
+        transcribeModel: "qwen3-asr-flash",
         remember: true,
       }),
     );
@@ -671,7 +671,7 @@ describe("recordit AI settings", () => {
       apiKey: "sk-memory",
       baseUrl: "https://api.openai.com/v1",
       chatModel: "gpt-4o-mini",
-      transcribeModel: "whisper-1",
+      transcribeModel: "qwen3-asr-flash",
       transcriptionApiKey: "",
       transcriptionBaseUrl: "https://api.openai.com/v1",
       transcriptionApi: "openai",
@@ -759,7 +759,7 @@ describe("recordit AI settings", () => {
         {
           error: {
             code: "provider_error",
-            message: "The model `whisper-1` does not exist.",
+            message: "The model `qwen3-asr-flash` does not exist.",
           },
         },
         502,
@@ -773,7 +773,7 @@ describe("recordit AI settings", () => {
 
     expect(result).toEqual({
       kind: "error",
-      message: "The model `whisper-1` does not exist.",
+      message: "The model `qwen3-asr-flash` does not exist.",
     });
   });
 
@@ -783,7 +783,7 @@ describe("recordit AI settings", () => {
         apiKey: "sk-chat",
         baseUrl: "https://api.example.test/v1",
         chatModel: "chat-model-x",
-        transcribeModel: "whisper-1",
+        transcribeModel: "qwen3-asr-flash",
         transcriptionApiKey: "sk-transcribe",
         transcriptionBaseUrl: "https://asr.example.test/v1",
         provider: "generic",
@@ -797,11 +797,11 @@ describe("recordit AI settings", () => {
         configured: true,
         baseUrl: "https://api.example.test/v1",
         chatModel: "chat-model-x",
-        transcribeModel: "whisper-1",
+        transcribeModel: "qwen3-asr-flash",
         provider: "generic",
         transcription: {
           configured: false,
-          baseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+          baseUrl: QWEN_ASR_BASE_URL,
         },
         source: "runtime",
       }),
@@ -825,10 +825,10 @@ describe("recordit AI settings", () => {
       apiKey: "sk-chat",
       baseUrl: "https://api.example.test/v1",
       chatModel: "chat-model-x",
-      transcribeModel: "whisper-1",
+      transcribeModel: "qwen3-asr-flash",
       transcriptionApiKey: "",
-      transcriptionBaseUrl: "https://api.openai.com/v1",
-      transcriptionApi: "openai",
+      transcriptionBaseUrl: QWEN_ASR_BASE_URL,
+      transcriptionApi: "qwen-asr",
       provider: "generic",
     });
 
@@ -837,10 +837,10 @@ describe("recordit AI settings", () => {
       apiKey: "",
       baseUrl: "https://api.example.test/v1",
       chatModel: "chat-model-x",
-      transcribeModel: "whisper-1",
+      transcribeModel: "qwen3-asr-flash",
       transcriptionApiKey: "",
-      transcriptionBaseUrl: "https://api.openai.com/v1",
-      transcriptionApi: "openai",
+      transcriptionBaseUrl: QWEN_ASR_BASE_URL,
+      transcriptionApi: "qwen-asr",
       provider: "generic",
       remember: false,
     });
@@ -853,7 +853,7 @@ describe("recordit AI settings", () => {
           apiKey: "sk-chat",
           baseUrl: "https://api.openai.com/v1",
           chatModel: "gpt-4o-mini",
-          transcribeModel: "whisper-1",
+          transcribeModel: "qwen3-asr-flash",
           transcriptionApiKey: "sk-transcribe",
           transcriptionBaseUrl: "https://api.openai.com/v1",
           provider: "openai",
@@ -892,18 +892,12 @@ describe("recordit AI settings", () => {
     const QWEN_BASE_URL = "https://dashscope.aliyuncs.com/api/v1";
     const QWEN_MODEL = "qwen3-asr-flash";
 
-    it("returns the OpenAI-compatible and Qwen3-ASR presets", () => {
+    it("returns only the Qwen3-ASR preset", () => {
       const ai = freshAi();
 
       expect(ai.QWEN_ASR_BASE_URL).toBe(QWEN_BASE_URL);
       expect(ai.QWEN_ASR_MODEL).toBe("qwen3-asr-flash");
       expect(ai.transcriptionApiPresets()).toEqual([
-        {
-          id: "openai",
-          label: "OpenAI-compatible",
-          baseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
-          model: "whisper-1",
-        },
         {
           id: "qwen-asr",
           label: "Alibaba Cloud Bailian (Qwen3-ASR)",
@@ -922,26 +916,31 @@ describe("recordit AI settings", () => {
       expect(settings.transcribeModel).toBe("qwen3-asr-flash");
     });
 
-    it("loads settings stored without the field as openai", () => {
+    it("loads settings stored without the field as qwen-asr", () => {
       installStorage(
         createStorage(
           JSON.stringify({
             apiKey: "sk-test",
             baseUrl: "https://api.openai.com/v1",
             chatModel: "gpt-4o-mini",
-            transcribeModel: "whisper-1",
+            transcribeModel: "qwen3-asr-flash",
             transcriptionApiKey: "sk-transcribe",
-            transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
             provider: "openai",
             remember: true,
           }),
         ),
       );
 
-      expect(freshAi().loadAiSettings().transcriptionApi).toBe("openai");
+      // No transcription endpoint was stored, so the DashScope default applies.
+      expect(freshAi().loadAiSettings()).toMatchObject({
+        transcriptionApiKey: "sk-transcribe",
+        transcriptionApi: "qwen-asr",
+        transcriptionBaseUrl: QWEN_BASE_URL,
+        transcribeModel: "qwen3-asr-flash",
+      });
     });
 
-    it("keeps a stored OpenAI-compatible setup as it is", () => {
+    it("migrates a stored OpenAI-compatible setup to qwen-asr", () => {
       installStorage(
         createStorage(
           JSON.stringify({
@@ -955,26 +954,35 @@ describe("recordit AI settings", () => {
         ),
       );
 
-      // No endpoint was stored: the OpenAI one stays the fallback instead of
-      // the new Qwen default.
+      // A legacy OpenAI-era setting never keeps an OpenAI endpoint or model.
       expect(freshAi().loadAiSettings()).toMatchObject({
         transcriptionApiKey: "sk-transcribe",
-        transcriptionApi: "openai",
-        transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
-        transcribeModel: "whisper-1",
+        transcriptionApi: "qwen-asr",
+        transcriptionBaseUrl: QWEN_BASE_URL,
+        transcribeModel: "qwen3-asr-flash",
       });
     });
 
-    it("falls back to openai for an unknown stored transcription API", () => {
+    it("maps retired OpenAI-era transcription models to qwen3-asr-flash", () => {
+      for (const retired of ["whisper-1", "gpt-4o-transcribe"]) {
+        installStorage(
+          createStorage(JSON.stringify({ transcribeModel: retired })),
+        );
+        expect(freshAi().loadAiSettings().transcribeModel).toBe(
+          "qwen3-asr-flash",
+        );
+      }
+    });
+
+    it("falls back to qwen-asr for an unknown stored transcription API", () => {
       installStorage(
         createStorage(
           JSON.stringify({
             apiKey: "sk-test",
             baseUrl: "https://api.openai.com/v1",
             chatModel: "gpt-4o-mini",
-            transcribeModel: "whisper-1",
+            transcribeModel: "qwen3-asr-flash",
             transcriptionApiKey: "sk-transcribe",
-            transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
             transcriptionApi: "palm",
             provider: "openai",
             remember: true,
@@ -982,7 +990,7 @@ describe("recordit AI settings", () => {
         ),
       );
 
-      expect(freshAi().loadAiSettings().transcriptionApi).toBe("openai");
+      expect(freshAi().loadAiSettings().transcriptionApi).toBe("qwen-asr");
     });
 
     it("round-trips qwen-asr through localStorage", () => {
@@ -994,7 +1002,7 @@ describe("recordit AI settings", () => {
         apiKey: "sk-chat",
         baseUrl: "https://api.openai.com/v1",
         chatModel: "gpt-4o-mini",
-        transcribeModel: "whisper-1",
+        transcribeModel: "qwen3-asr-flash",
         transcriptionApiKey: "sk-qwen",
         transcriptionBaseUrl: QWEN_BASE_URL,
         transcriptionApi: "qwen-asr",
@@ -1119,7 +1127,7 @@ describe("recordit AI settings", () => {
       expect(init?.method).toBe("GET");
     });
 
-    it("defaults the status transcription API to openai when absent", async () => {
+    it("defaults the status transcription API to qwen-asr when absent", async () => {
       const fetchMock = jest.fn(
         async (_input: string, _init?: FetchCallInit) =>
           jsonResponse({ configured: true, source: "runtime" }),
@@ -1131,11 +1139,11 @@ describe("recordit AI settings", () => {
 
       expect(result.kind).toBe("ok");
       if (result.kind === "ok") {
-        expect(result.status.transcriptionApi).toBe("openai");
+        expect(result.status.transcriptionApi).toBe("qwen-asr");
       }
     });
 
-    it("falls back to openai for an unknown status transcription API", async () => {
+    it("falls back to qwen-asr for an unknown status transcription API", async () => {
       const fetchMock = jest.fn(
         async (_input: string, _init?: FetchCallInit) =>
           jsonResponse({
@@ -1151,7 +1159,7 @@ describe("recordit AI settings", () => {
 
       expect(result.kind).toBe("ok");
       if (result.kind === "ok") {
-        expect(result.status.transcriptionApi).toBe("openai");
+        expect(result.status.transcriptionApi).toBe("qwen-asr");
       }
     });
   });
@@ -1217,7 +1225,7 @@ describe("recordit local model choice", () => {
         apiKey: "sk-test",
         baseUrl: "https://api.openai.com/v1",
         chatModel: "gpt-4o-mini",
-        transcribeModel: "whisper-1",
+        transcribeModel: "qwen3-asr-flash",
         provider: "openai",
         remember: true,
       }),
@@ -1240,9 +1248,9 @@ describe("recordit local model choice", () => {
       apiKey: "sk-test",
       baseUrl: "https://api.openai.com/v1",
       chatModel: "gpt-4o-mini",
-      transcribeModel: "whisper-1",
-      transcriptionBaseUrl: "https://api.openai.com/v1",
-      transcriptionApi: "openai",
+      transcribeModel: "qwen3-asr-flash",
+      transcriptionBaseUrl: QWEN_ASR_BASE_URL,
+      transcriptionApi: "qwen-asr",
       provider: "openai",
     });
     expect("localModel" in body).toBe(false);

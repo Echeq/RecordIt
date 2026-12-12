@@ -17,8 +17,10 @@ export type AiProviderSetting = "openai" | "generic";
 const ALLOWED_PROVIDERS: readonly AiProviderSetting[] = ["openai", "generic"];
 
 /**
- * Transcription API the proxy uses for server-side audio transcription: an
- * OpenAI-compatible endpoint (Whisper) or Alibaba Cloud Qwen3-ASR.
+ * Transcription API the proxy uses for server-side audio transcription.
+ *
+ * `"openai"` is a legacy value the proxy still accepts; stored settings and the
+ * Settings UI always use Alibaba Cloud Qwen3-ASR (`"qwen-asr"`).
  */
 export type TranscriptionApi = "openai" | "qwen-asr";
 
@@ -202,12 +204,6 @@ export interface TranscriptionApiPreset {
 export function transcriptionApiPresets(): readonly TranscriptionApiPreset[] {
   return [
     {
-      id: "openai",
-      label: "OpenAI-compatible",
-      baseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
-      model: "whisper-1",
-    },
-    {
       id: "qwen-asr",
       label: "Alibaba Cloud Bailian (Qwen3-ASR)",
       baseUrl: QWEN_ASR_BASE_URL,
@@ -219,15 +215,24 @@ export function transcriptionApiPresets(): readonly TranscriptionApiPreset[] {
 /**
  * Base URL a transcription API resets to when its endpoint is cleared.
  *
- * It is the API's own preset, so a kept API is never paired with another
- * provider's URL.
+ * The legacy `"openai"` value resets to the DashScope URL so a setting kept
+ * from an older install never points at an OpenAI endpoint.
  */
 export function defaultTranscriptionBaseUrl(api: TranscriptionApi): string {
+  if (api === "openai") {
+    return QWEN_ASR_BASE_URL;
+  }
   return (
     transcriptionApiPresets().find((preset) => preset.id === api)?.baseUrl ??
-    DEFAULT_TRANSCRIPTION_BASE_URL
+    QWEN_ASR_BASE_URL
   );
 }
+
+/** Model ids the OpenAI-era Settings screen stored; they migrate to Qwen. */
+const RETIRED_TRANSCRIBE_MODELS: readonly string[] = [
+  "whisper-1",
+  "gpt-4o-transcribe",
+];
 
 /** `localStorage` key used only when `remember` is on. */
 export const AI_SETTINGS_STORAGE_KEY = "recordit-ai-settings";
@@ -505,21 +510,21 @@ function asProvider(
 /**
  * Transcription API assumed when a value is missing or unknown.
  *
- * Settings stored before the field existed, and the status of an older proxy,
- * described OpenAI-compatible transcription, so they keep loading that way
- * even though a fresh install now defaults to Qwen3-ASR.
+ * Settings stored before Qwen3-ASR existed described OpenAI-compatible
+ * transcription, so they load as Qwen3-ASR with the DashScope URL.
  */
-const LEGACY_TRANSCRIPTION_API: TranscriptionApi = "openai";
+const LEGACY_TRANSCRIPTION_API: TranscriptionApi = "qwen-asr";
 
 /**
- * Reads a transcription API, falling back to {@link LEGACY_TRANSCRIPTION_API}
- * for a missing or unknown value.
+ * Reads a transcription API, migrating the legacy `"openai"` value and
+ * falling back to {@link LEGACY_TRANSCRIPTION_API} for anything unknown.
  */
 function asTranscriptionApi(value: unknown): TranscriptionApi {
   const allowed = ALLOWED_TRANSCRIPTION_APIS as readonly string[];
-  return allowed.includes(value as string)
-    ? (value as TranscriptionApi)
-    : LEGACY_TRANSCRIPTION_API;
+  if (allowed.includes(value as string) && value !== "openai") {
+    return value as TranscriptionApi;
+  }
+  return LEGACY_TRANSCRIPTION_API;
 }
 
 /** Classifies a base URL by PPIO host so legacy PPInfra URLs can migrate. */
@@ -585,22 +590,33 @@ function parseStoredSettings(raw: string): AiSettings | null {
       return null;
     }
     const value = parsed as Record<string, unknown>;
+    const transcriptionApi = asTranscriptionApi(value.transcriptionApi);
+    // A stored OpenAI-era setting migrates to Qwen3-ASR and must not keep an
+    // OpenAI endpoint, even when one was saved.
+    const transcriptionBaseUrl =
+      value.transcriptionApi === "openai"
+        ? QWEN_ASR_BASE_URL
+        : asNonEmptyText(
+            value.transcriptionBaseUrl,
+            defaultTranscriptionBaseUrl(transcriptionApi),
+          );
     return {
       apiKey: asText(value.apiKey, ""),
       baseUrl: normalizePpioBaseUrl(
         asNonEmptyText(value.baseUrl, DEFAULT_AI_SETTINGS.baseUrl),
       ),
       chatModel: asNonEmptyText(value.chatModel, DEFAULT_AI_SETTINGS.chatModel),
-      transcribeModel: asNonEmptyText(
-        value.transcribeModel,
-        DEFAULT_AI_SETTINGS.transcribeModel,
-      ),
+      transcribeModel: RETIRED_TRANSCRIBE_MODELS.includes(
+        String(value.transcribeModel),
+      )
+        ? DEFAULT_AI_SETTINGS.transcribeModel
+        : asNonEmptyText(
+            value.transcribeModel,
+            DEFAULT_AI_SETTINGS.transcribeModel,
+          ),
       transcriptionApiKey: asText(value.transcriptionApiKey, ""),
-      transcriptionBaseUrl: asNonEmptyText(
-        value.transcriptionBaseUrl,
-        defaultTranscriptionBaseUrl(asTranscriptionApi(value.transcriptionApi)),
-      ),
-      transcriptionApi: asTranscriptionApi(value.transcriptionApi),
+      transcriptionBaseUrl,
+      transcriptionApi,
       provider: asProvider(value.provider, DEFAULT_AI_SETTINGS.provider),
       remember:
         typeof value.remember === "boolean"
@@ -613,19 +629,26 @@ function parseStoredSettings(raw: string): AiSettings | null {
 }
 
 function normalize(settings: AiSettings): AiSettings {
+  const transcriptionApi = asTranscriptionApi(settings.transcriptionApi);
+  const transcriptionBaseUrl =
+    settings.transcriptionApi === "openai"
+      ? QWEN_ASR_BASE_URL
+      : settings.transcriptionBaseUrl.trim() ||
+        defaultTranscriptionBaseUrl(transcriptionApi);
   return {
     apiKey: settings.apiKey.trim(),
     baseUrl: normalizePpioBaseUrl(
       settings.baseUrl.trim() || DEFAULT_AI_SETTINGS.baseUrl,
     ),
     chatModel: settings.chatModel.trim() || DEFAULT_AI_SETTINGS.chatModel,
-    transcribeModel:
-      settings.transcribeModel.trim() || DEFAULT_AI_SETTINGS.transcribeModel,
+    transcribeModel: RETIRED_TRANSCRIBE_MODELS.includes(
+      settings.transcribeModel.trim(),
+    )
+      ? DEFAULT_AI_SETTINGS.transcribeModel
+      : settings.transcribeModel.trim() || DEFAULT_AI_SETTINGS.transcribeModel,
     transcriptionApiKey: settings.transcriptionApiKey.trim(),
-    transcriptionBaseUrl:
-      settings.transcriptionBaseUrl.trim() ||
-      defaultTranscriptionBaseUrl(settings.transcriptionApi),
-    transcriptionApi: asTranscriptionApi(settings.transcriptionApi),
+    transcriptionBaseUrl,
+    transcriptionApi,
     provider: asProvider(settings.provider, DEFAULT_AI_SETTINGS.provider),
     remember: settings.remember !== false,
   };

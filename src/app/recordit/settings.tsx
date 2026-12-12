@@ -23,10 +23,10 @@ import {
 import {
   ADMIN_TOKEN_INCORRECT_MESSAGE,
   DEFAULT_AI_SETTINGS,
-  DEFAULT_TRANSCRIPTION_BASE_URL,
   MASKED_KEY_DISPLAY,
   PPIO_BASE_URL,
   PPIO_CHAT_MODEL_PRESETS,
+  QWEN_ASR_BASE_URL,
   SETTINGS_TOKEN_HINT,
   SETTINGS_TOKEN_REQUIRED_MESSAGE,
   clearAiSettings,
@@ -81,8 +81,8 @@ interface PipelineOption {
 /**
  * Voice → Transcription choices.
  *
- * API transcription is explicitly experimental: only OpenAI has been tested;
- * PPIO, DeepSeek and generic OpenAI-compatible providers are unverified.
+ * API transcription uses Qwen3-ASR through Alibaba Cloud DashScope, over HTTP
+ * or the realtime WebSocket; no other provider is offered for the API path.
  */
 const ASR_OPTIONS: readonly PipelineOption[] = [
   {
@@ -93,8 +93,8 @@ const ASR_OPTIONS: readonly PipelineOption[] = [
   {
     id: "api",
     title: "API",
-    body: "Server transcription through the companion proxy.",
-    sublabel: "Experimental — only OpenAI tested",
+    body: "Server transcription with Qwen3-ASR through the companion proxy.",
+    sublabel: "Qwen3-ASR · Alibaba Cloud DashScope",
   },
 ];
 
@@ -322,7 +322,7 @@ const LOCAL_MODEL_NOTE =
   "Applies to the next recording. Stored on this device.";
 
 /** Server transcription models offered by the API card. */
-const TRANSCRIBE_MODELS = ["whisper-1", "gpt-4o-transcribe"] as const;
+const TRANSCRIBE_MODELS = ["qwen3-asr-flash", "qwen3-asr-flash-realtime"] as const;
 
 type KnownTranscribeModel = (typeof TRANSCRIBE_MODELS)[number];
 
@@ -332,15 +332,13 @@ const TRANSCRIBE_MODEL_TABS: readonly {
   readonly label: string;
 }[] = [
   ...TRANSCRIBE_MODELS.map((model) => ({ key: model, label: model })),
-  { key: "custom", label: "Custom" },
 ];
 
 /** One-line description of the selected transcription model. */
 const TRANSCRIBE_MODEL_HELP: Record<string, string> = {
-  "whisper-1": "OpenAI · paid per audio minute.",
-  "gpt-4o-transcribe":
-    "OpenAI · newer and more accurate · paid per audio minute.",
-  custom: "Use the audio endpoint of an OpenAI-compatible provider.",
+  "qwen3-asr-flash": "Alibaba Cloud (DashScope) · HTTP · paid per audio second.",
+  "qwen3-asr-flash-realtime":
+    "Alibaba Cloud (DashScope) · realtime WebSocket.",
 };
 
 /** True for a model that the selector can show without the Custom input. */
@@ -566,9 +564,7 @@ export default function RecordItSettingsScreen() {
   );
   // Custom transcription is not a model id of its own: it reveals the free-text
   // field and preserves whatever the user last typed there.
-  const [customTranscribe, setCustomTranscribe] = useState<boolean>(
-    () => !isKnownTranscribeModel(draft.transcribeModel),
-  );
+  const [customTranscribe, setCustomTranscribe] = useState<boolean>(false);
   const [customTranscribeModel, setCustomTranscribeModel] = useState<string>(
     () =>
       isKnownTranscribeModel(draft.transcribeModel)
@@ -857,7 +853,7 @@ export default function RecordItSettingsScreen() {
         ) {
           setSave({
             kind: "failed",
-            message: "Enter an OpenAI API key before saving transcription.",
+            message: "Enter a Qwen (DashScope) API key before saving transcription.",
           });
           return;
         }
@@ -883,6 +879,7 @@ export default function RecordItSettingsScreen() {
         chatModel: draft.chatModel,
         transcribeModel: draft.transcribeModel,
         transcriptionApiKey,
+        transcriptionApi: "qwen-asr",
         transcriptionBaseUrl: draft.transcriptionBaseUrl,
         provider: draft.provider,
         remember: draft.remember,
@@ -991,6 +988,7 @@ export default function RecordItSettingsScreen() {
       transcribeModel: storedAi.transcribeModel,
       transcriptionApiKey: storedAi.transcriptionApiKey,
       transcriptionBaseUrl: storedAi.transcriptionBaseUrl,
+      transcriptionApi: storedAi.transcriptionApi,
       provider: storedAi.provider,
       remember: storedAi.remember,
     };
@@ -1000,11 +998,11 @@ export default function RecordItSettingsScreen() {
       setStoredAi({
         ...current,
         transcriptionApiKey: "",
-        transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+        transcriptionBaseUrl: QWEN_ASR_BASE_URL,
       });
       updateDraft({
         transcriptionApiKey: "",
-        transcriptionBaseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+        transcriptionBaseUrl: QWEN_ASR_BASE_URL,
       });
       setEditingAsrKey(false);
       const refreshed = await fetchSettingsStatus();
@@ -1016,7 +1014,7 @@ export default function RecordItSettingsScreen() {
           transcription: {
             ...refreshed.status.transcription,
             configured: false,
-            baseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+            baseUrl: QWEN_ASR_BASE_URL,
           },
         });
         setStatusError(null);
@@ -1274,7 +1272,7 @@ export default function RecordItSettingsScreen() {
                 >
                   {TRANSCRIBE_MODEL_HELP[
                     customTranscribe ? "custom" : draft.transcribeModel
-                  ] ?? TRANSCRIBE_MODEL_HELP.custom}
+                  ] ?? ""}
                 </Text>
                 {customTranscribe ? (
                   <AiField
