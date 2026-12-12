@@ -35,11 +35,11 @@ jobs:
         with:
           context: .
           file: Containerfile
-          push: true
           tags: |
             ghcr.io/${{ env.name }}:latest
             ghcr.io/${{ env.name }}:sha-${{ env.sha }}
             ${{ env.version != '' && format('ghcr.io/{0}:{1}', env.name, env.version) || '' }}
           cache-from: type=gha
           cache-to: type=gha
-          oci-mediatypes: false
+          outputs: type=registry,oci-mediatypes=false
+          provenance: false
