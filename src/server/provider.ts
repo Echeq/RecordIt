@@ -1657,50 +1657,80 @@ export class OpenAiProvider implements Provider {
       credentials.baseUrl,
       process.env.STUDY_PACK_GLM_REASONING_EFFORT,
     );
-    const content = await this.complete(
-      merge ? "merge" : "study pack",
-      [merge ? studyPackMergeInstructions() : studyPackExtractionInstructions(),
-        input.session.studyPackLanguage === 'en'
-          ? 'Write every teaching title, explanation, reminder and example in English. The transcript may be Chinese; translate its meaning into English. Preserve only necessary original names, source quotations and mathematical notation. Do not copy Chinese teaching prose into an English pack.'
-          : 'Write every teaching title, explanation, reminder and example in Chinese (简体中文). Translate English source teaching prose; retain useful technical names and mathematical notation.',
-        'All required keys must be present. Every section and example needs commonMistakes (use [] if none). Every example needs given and steps arrays. Every reminder needs tentative: true for unconfirmed or conditional announcements, otherwise false. Omit optional fields with no value; never emit null. Never omit top-level content groups or citations.'
-      ].join('\n\n'),
-      JSON.stringify(
-        merge ? input : { session: input.session, segments: input.segments },
+    const baseInstructions = [
+      merge ? studyPackMergeInstructions() : studyPackExtractionInstructions(),
+      input.session.studyPackLanguage === 'en'
+        ? 'Write every teaching title, explanation, reminder and example in English. The transcript may be Chinese; translate its meaning into English. Preserve only necessary original names, source quotations and mathematical notation. Do not copy Chinese teaching prose into an English pack.'
+        : 'Write every teaching title, explanation, reminder and example in Chinese (简体中文). Translate English source teaching prose; retain useful technical names and mathematical notation.',
+      'All required keys must be present. Every section and example needs commonMistakes (use [] if none). Every example needs given and steps arrays. Every reminder needs tentative: true for unconfirmed or conditional announcements, otherwise false. Omit optional fields with no value; never emit null. Never omit top-level content groups or citations.',
+      'courseSummary.sections must contain at least one section. Never return an empty sections array, even for a very short transcript; summarize what the transcript says in one section.',
+    ].join('\n\n');
+    const userContent = JSON.stringify(
+      merge ? input : { session: input.session, segments: input.segments },
+    );
+    const knownIds = new Set(input.segments.map((s) => s.id));
+    const prepare = (content: unknown) => {
+      const normalized = normalizeTeachingOutput(content);
+      if (normalized.defaulted)
+        context?.onEvent?.({
+          stage: "output_normalized",
+          ok: true,
+          normalizationCount: normalized.changes.length,
+        });
+      const normalizedContent = normalized.value;
+      const candidate = isPlainObject(normalizedContent)
+        ? {
+            ...normalizedContent,
+            session: input.session,
+            provenance: {
+              generator: "cloud",
+              model: credentials.chatModel,
+              generatedAt: Date.now(),
+            },
+          }
+        : normalizedContent;
+      const result = validateLecturePackV3(candidate, knownIds);
+      context?.onEvent?.({ stage: "schema_validated", ok: result.ok });
+      return result;
+    };
+    const sectionsRejected = (errors: readonly string[]) =>
+      errors.some(
+        (error) =>
+          error === "courseSummary.sections: required" ||
+          error ===
+            "courseSummary.sections: at least one teaching section required",
+      );
+    let result = prepare(
+      await this.complete(
+        merge ? "merge" : "study pack",
+        baseInstructions,
+        userContent,
+        modelPolicy.maxTokens,
+        context,
+        { reasoningEffort: modelPolicy.reasoningEffort },
       ),
-      modelPolicy.maxTokens,
-      context,
-      { reasoningEffort: modelPolicy.reasoningEffort },
     );
-    const normalized = normalizeTeachingOutput(content);
-    if (normalized.defaulted)
-      context?.onEvent?.({
-        stage: "output_normalized",
-        ok: true,
-        normalizationCount: normalized.changes.length,
-      });
-    const normalizedContent = normalized.value;
-    const candidate = isPlainObject(normalizedContent)
-      ? {
-          ...normalizedContent,
-          session: input.session,
-          provenance: {
-            generator: "cloud",
-            model: credentials.chatModel,
-            generatedAt: Date.now(),
-          },
-        }
-      : normalizedContent;
-    const result = validateLecturePackV3(
-      candidate,
-      new Set(input.segments.map((s) => s.id)),
-    );
-    context?.onEvent?.({ stage: "schema_validated", ok: result.ok });
+    if (!result.ok && sectionsRejected(result.errors)) {
+      context?.onEvent?.({ stage: "schema_retry", ok: false });
+      result = prepare(
+        await this.complete(
+          merge ? "merge" : "study pack",
+          baseInstructions +
+            '\n\nREPAIR: The previous answer was rejected because courseSummary.sections was empty. Return the complete corrected JSON object with at least one teaching section built only from the transcript. Do not return an empty array and do not change unrelated fields.',
+          userContent,
+          modelPolicy.maxTokens,
+          context,
+          { reasoningEffort: modelPolicy.reasoningEffort },
+        ),
+      );
+    }
     if (!result.ok)
       throw new ApiError(
         502,
         "invalid_provider_response",
-        "Teaching pack failed schema validation.",
+        sectionsRejected(result.errors)
+          ? "The AI returned a study pack with no sections. Your transcript is saved; retry, or choose On-device Basic."
+          : "Teaching pack failed schema validation.",
         result.errors,
       );
     const languageMismatch = teachingLanguageMismatch(result.value);

@@ -30,7 +30,6 @@ describe('complete provider output contract matrix (mock only)',()=>{
  });
  const corruptions:[string,(raw:any)=>void][]=[
  ['missing summary',r=>{delete r.courseSummary;}],['missing overview',r=>{delete r.courseSummary.overview;}],
- ['missing sections',r=>{delete r.courseSummary.sections;}],['empty sections',r=>{r.courseSummary.sections=[];}],
  ['missing concepts',r=>{delete r.courseSummary.keyConcepts;}],['missing reminders',r=>{delete r.reminders;}],
  ['missing examples',r=>{delete r.classroomExamples;}],['missing explanation',r=>{delete r.courseSummary.sections[0].explanation;}],
  ['bad checklist',r=>{r.courseSummary.sections[0].commonMistakes='none';}],['null checklist',r=>{r.classroomExamples[0].commonMistakes=null;}],
@@ -70,6 +69,37 @@ describe('complete provider output contract matrix (mock only)',()=>{
  });
 });
 
+
+describe('repairs an empty courseSummary.sections exactly once (mock only)',()=>{
+ function mockSequence(raws:unknown[]){
+  let calls=0;
+  globalThis.fetch=(async()=>{const raw=raws[Math.min(calls,raws.length-1)];calls++;return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(raw)},finish_reason:'stop'}]}));}) as typeof fetch;
+  return ()=>calls;
+ }
+ it('retries once and accepts the repaired pack',async()=>{
+  const empty=rich();empty.courseSummary.sections=[];
+  const calls=mockSequence([empty,rich()]);
+  const result=await provider().teachingPack(input);
+  expect(result.courseSummary.sections).toHaveLength(1);
+  expect(calls()).toBe(2);
+ });
+ it('rejects with the no-sections message after exactly two calls',async()=>{
+  const empty=rich();empty.courseSummary.sections=[];
+  const calls=mockSequence([empty,empty]);
+  await expect(provider().teachingPack(input)).rejects.toMatchObject({
+   status:502,
+   code:'invalid_provider_response',
+   message:'The AI returned a study pack with no sections. Your transcript is saved; retry, or choose On-device Basic.',
+  });
+  expect(calls()).toBe(2);
+ });
+ it('does not retry a different schema failure',async()=>{
+  const raw=rich();delete raw.reminders;
+  const calls=mockSequence([raw,rich()]);
+  await expect(provider().teachingPack(input)).rejects.toThrow('schema validation');
+  expect(calls()).toBe(1);
+ });
+});
 
 describe('provider content IDs (mock transport, unchanged strict schema)',()=>{
  function collisionPack(){
