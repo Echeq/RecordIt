@@ -1050,6 +1050,7 @@ export default function RecordItSettingsScreen() {
     storedAi.provider,
     storedAi.remember,
     storedAi.transcribeModel,
+    storedAi.transcriptionApi,
     storedAi.transcriptionApiKey,
     storedAi.transcriptionBaseUrl,
     updateDraft,
