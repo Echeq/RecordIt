@@ -99,12 +99,11 @@ hour) and `qwen3-asr-flash-realtime` CNY 0.00033 per second (about CNY 1.19
 per hour). Free quotas are shown on that page; check the console for current
 conditions.
 
-The RecordIt team has not yet tested cloud transcription with a real Alibaba
-Cloud key.
+A live check with a real Alibaba Cloud key is the remaining verification step.
 
 The proxy also still accepts an OpenAI-compatible transcription service for
-advanced users (its base URL goes under the card's **Advanced** toggle; the
-service is not offered in the card).
+advanced users, configured only with the `OPENAI_*` environment variables or a
+direct `POST /v1/settings`; the Settings card no longer offers that provider.
 
 ## Good to know
 

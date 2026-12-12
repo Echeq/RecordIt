@@ -13,10 +13,12 @@ review artifact, not a substitute for the mobile app.
   - `GET /health` → `{"ok":true,"mode":"stub"}`
   - `POST /v1/translate` and `POST /v1/study-pack` (deterministic stub by
     default)
-  - `POST /v1/transcribe` (server-side Whisper; always live, needs a key)
+  - `POST /v1/transcribe` (Alibaba Cloud Qwen3-ASR server transcription;
+    always live, needs a key)
 - The web app is built with `EXPO_PUBLIC_MOCK_MODE=false`, so the browser uses
-  the **real microphone** (`navigator.mediaDevices.getUserMedia` /
-  `MediaRecorder`). In the default **Local mode**, transcription runs
+  the **real microphone** (`navigator.mediaDevices.getUserMedia`; audio is
+  captured as 16 kHz mono 16-bit PCM through an `AudioWorklet`). In the default
+  **Local mode**, transcription runs
   **in the browser** with Whisper (Transformers.js): on-device compute, no API
   key, and no audio upload — the engine bundle, **both** Whisper models and the
   ONNX Runtime WASM binaries are **vendored into the image** (see
@@ -24,7 +26,7 @@ review artifact, not a substitute for the mobile app.
   needs no CDN and no Hugging Face download. The two models are the Balanced
   `Xenova/whisper-base` and the Accurate `Xenova/whisper-small`; see
   [local-models.md](local-models.md) for the trade-offs. In **Cloud mode**, each 5 s
-  WebM/Opus segment is posted to the companion proxy for server-side
+  PCM buffer is posted to the companion proxy for server-side
   transcription. No mock replay or browser Web Speech API is wired into the
   container build.
 - `WEB_ROOT=/app/web`, `PORT=8080`, `STUB_MODE=true`, `NODE_ENV=production`;
@@ -73,10 +75,11 @@ The browser path keeps its repositories in memory and writes a snapshot of
 them through to IndexedDB, so a saved session survives a reload; without
 IndexedDB a session lives only for the tab. Jobs are not stored, and a pack
 from demo replay stays in memory only. Transcription quality and latency
-depend on the configured Whisper model and the provider round trip, not on
-the browser's speech service; Chrome-family browsers are still the reliable
-choice for `MediaRecorder`. Brave (Chromium), Google Chrome and Chromium on
-Windows desktop, and Brave (Chromium) on Linux desktop, have been tested — see
+depend on the configured model (local Whisper or Qwen3-ASR) and the provider
+round trip, not on the browser's speech service; Chrome-family browsers are
+still the reliable choice for `getUserMedia` and `AudioWorklet` capture. Brave
+(Chromium), Google Chrome and Chromium on Windows desktop, and Brave (Chromium)
+on Linux desktop, have been tested — see
 [browsers.md](browsers.md) for the tested surface, the untested list and the
 checklist to promote a browser.
 
@@ -162,12 +165,13 @@ form draft, so save the card first.
 
 - **Chat** sends one `chat/completions` request with a single `ping` message
   and `max_tokens: 1`, using the saved chat key, base URL and model.
-- **Transcription** uploads a **0.25 s silent WAV** generated in memory with
-  the saved model, to Alibaba Cloud Qwen3-ASR by default or to
-  `${baseUrl}/audio/transcriptions` for the OpenAI-compatible service. The
-  silent probe verifies the transcription key, base URL and model without
-  uploading real audio; some endpoints reject a zero-byte upload, which is why
-  it sends silence rather than an empty file.
+- **Transcription** sends a **0.25 s silent clip** generated in memory with
+  the saved model: a WAV data URI to Alibaba Cloud Qwen3-ASR (`qwen3-asr-flash`),
+  silent PCM over the realtime WebSocket (`qwen3-asr-flash-realtime`), or a
+  silent WAV to `${baseUrl}/audio/transcriptions` for the OpenAI-compatible
+  service. The silent probe verifies the transcription key, base URL and model
+  without uploading real audio; some endpoints reject a zero-byte upload, which
+  is why it sends silence rather than an empty file.
 
 A successful probe returns the status projection and **never the key**:
 
@@ -292,7 +296,7 @@ RecordIt → Settings has **two independent pipeline groups**, so where ASR runs
 and where translation and study packs run are chosen separately:
 
 1. **Voice → Transcription**: **Local** runs in-browser Whisper
-   (Transformers.js, in-page, no key); **API** posts 5 s segments to the
+   (Transformers.js, in-page, no key); **API** posts 5 s PCM buffers to the
    proxy's `POST /v1/transcribe`.
 2. **Translation + Study Pack**: **Local** uses on-device ML Kit and the local
    extractive pack (native only — a browser has no ML Kit); **API** calls the
@@ -330,11 +334,12 @@ automatically. Because transcription has its own credentials, any chat
 provider (OpenAI, DeepSeek, PPIO or Generic) can be combined with API
 transcription.
 
-For advanced users the proxy also still accepts an OpenAI-compatible
-transcription service, such as `whisper-1` or `gpt-4o-transcribe` at
-`/audio/transcriptions`. It is not offered in the card: it is configured with
-the `OPENAI_*` environment variables or with a direct `POST /v1/settings` that
-sends `transcriptionApi: "openai"`.
+The card offers the two Alibaba Cloud Qwen3-ASR models: `qwen3-asr-flash` for
+HTTP requests and `qwen3-asr-flash-realtime` for the WebSocket session. For
+advanced users the proxy also still accepts an OpenAI-compatible transcription
+service at `/audio/transcriptions`, configured only with the `OPENAI_*`
+environment variables or a direct `POST /v1/settings` that sends
+`transcriptionApi: "openai"`; it is not offered in the card.
 
 ## Local Whisper (in-browser, default)
 
@@ -438,49 +443,53 @@ microphone is opened; if no engine source loads, the error is
 
 ## Server transcription
 
-The web build records with `MediaRecorder` in **5 s segments** and posts each
-closed segment to `POST /v1/transcribe` with `content-type: audio/webm`,
-`x-language: zh` or `en`, and `x-consent: true`. The proxy owns the provider
-key and calls the transcription service configured for it: Alibaba Cloud
-Qwen3-ASR by default (key and model saved from the app's Settings card), or the
-OpenAI-compatible audio transcription endpoint configured through the
-environment. The browser never sees a secret. Segments are transcribed in
-recording order and have no interim text, so a final transcript row appears
-after each segment round trip, typically about **5-8 s** from the start of that
-segment.
+The web client captures audio with an AudioWorklet as **16 kHz mono 16-bit
+PCM** and posts each **5 s buffer** to `POST /v1/transcribe` with
+`content-type: audio/pcm;rate=16000`, `x-language: zh` or `en`, and
+`x-consent: true`. The proxy owns the provider key and transcribes with
+Alibaba Cloud Qwen3-ASR: `qwen3-asr-flash` over HTTP or
+`qwen3-asr-flash-realtime` over a WebSocket. Choose the model, the DashScope
+base URL and the separate ASR key in Settings → **Voice → Transcription →
+API**; the browser never sees a secret. Buffers are transcribed in recording
+order with no interim text, so a transcript row appears after each round trip,
+typically **5-8 s** after that buffer closes.
+
+| Model | Transport | Endpoint |
+| --- | --- | --- |
+| `qwen3-asr-flash` | HTTP | `https://dashscope.aliyuncs.com/api/v1` (native) or any host ending `/compatible-mode/v1` |
+| `qwen3-asr-flash-realtime` | WebSocket | `wss://<host>/api-ws/v1/realtime` |
+
+`OPENAI_API_KEY` and `OPENAI_TRANSCRIBE_MODEL` are legacy server-environment
+settings for an OpenAI-compatible transcription service. The Settings card no
+longer offers that provider, so use them only for a scripted or headless setup.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `OPENAI_API_KEY` | empty | Optional startup key for the OpenAI-compatible transcription service; also enables live translation and study packs when `STUB_MODE=false`. Settings → AI API is the runtime alternative. |
-| `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Speech-to-text model used by `/v1/transcribe` for the OpenAI-compatible service. |
+| `OPENAI_API_KEY` | empty | Legacy startup key for the OpenAI-compatible transcription service; also enables live translation and study packs when `STUB_MODE=false`. Settings → AI API is the runtime alternative. |
+| `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Legacy speech-to-text model used by `/v1/transcribe` for the OpenAI-compatible service. |
 | `STUB_MODE` | `false` in the server, `true` in the image | Set to `false` together with a key for real translation and study packs. Stub mode never enables transcription. |
 
-The two transcription defaults above configure the OpenAI-compatible service.
-The app's default, Alibaba Cloud Qwen3-ASR, is configured in Settings →
-**Voice → Transcription → API** instead, with its own key and model, and
-values saved there take the place of the environment defaults. The RecordIt
-team has not yet tested cloud transcription with a real Alibaba Cloud key.
-
-Each uploaded segment is limited to **10 MB**, and to 7 MB before encoding for
-the Qwen3-ASR HTTP models; larger bodies are rejected by the proxy before any
-provider call. Without a key configured in Settings or
-via `OPENAI_API_KEY`, `POST /v1/transcribe` returns **503** with a typed error
-instead of a transcript:
+A request is limited to **10 MB**, and to **7 MB of raw PCM** for the
+`qwen3-asr-flash` HTTP models; the proxy rejects larger bodies before any
+provider call. The provider deadline is **20 s**. Without a saved key,
+`POST /v1/transcribe` returns **503** with a typed error instead of a
+transcript:
 
 ```sh
+ffmpeg -i sample.wav -f s16le -ac 1 -ar 16000 /tmp/pcm.bin
 curl -s -o /tmp/tr.json -w "%{http_code}\n" \
   -X POST http://127.0.0.1:8080/v1/transcribe \
-  -H "content-type: audio/webm" -H "x-language: zh" -H "x-consent: true" \
-  --data-binary "dummy"
+  -H "content-type: audio/pcm;rate=16000" -H "x-language: zh" \
+  -H "x-consent: true" --data-binary @/tmp/pcm.bin
 # 503
 cat /tmp/tr.json
 # {"error":{"code":"transcription_unavailable","message":"Server transcription requires an API key. Set it in the proxy settings."}}
 ```
 
-To enable server transcription for the OpenAI-compatible service, pass a key
-at run time (never bake it into the image or an `EXPO_PUBLIC_*` variable). For
-the app's default, Alibaba Cloud Qwen3-ASR, no variable is needed: the key is
-saved in Settings → **Voice → Transcription → API**.
+To run real transcription, save the DashScope key in Settings → **Voice →
+Transcription → API**; no container variable is needed. The environment path
+still works for a headless test, but it uses the OpenAI-compatible provider and
+is not what the app offers:
 
 ```sh
 podman run -d --name bingyan-host -p 8080:8080 \
@@ -489,12 +498,12 @@ podman run -d --name bingyan-host -p 8080:8080 \
   bingyan-recordit:distroless
 ```
 
-`STUB_MODE=false` is only needed for real translation and study packs;
-transcription itself reads `OPENAI_API_KEY` directly for the
-OpenAI-compatible service. The current host can stay running without a key
-(`/health` still reports stub mode) until the key is supplied.
+`STUB_MODE=false` is only needed for real translation and study packs.
+Transcription reads the saved ASR key (or, on the legacy path,
+`OPENAI_API_KEY`) directly. The host can run without a key (`/health` still
+reports stub mode) until a key is saved.
 
-**Privacy:** each audio segment leaves the browser to the proxy container and
+**Privacy:** each audio buffer leaves the browser to the proxy container and
 then to the transcription provider. Record only with participant consent, and
 treat the proxy host as part of the processing boundary. Keep the key in the
 server process; it is never returned to the client or logged.
@@ -627,8 +636,8 @@ healthy
 
 $ curl -s -o /tmp/tr.json -w "%{http_code}\n" \
     -X POST http://127.0.0.1:8080/v1/transcribe \
-    -H "content-type: audio/webm" -H "x-language: zh" -H "x-consent: true" \
-    --data-binary "dummy"
+    -H "content-type: audio/pcm;rate=16000" -H "x-language: zh" \
+    -H "x-consent: true" --data-binary @/tmp/pcm.bin
 503
 $ cat /tmp/tr.json
 {"error":{"code":"transcription_unavailable","message":"Server transcription requires an API key. Set it in the proxy settings."}}

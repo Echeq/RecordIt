@@ -16,12 +16,18 @@ token is printed once in the container logs. Students generating a pack do not
 need the administrator token. Shared production credentials can instead be
 provided through server environment variables.
 
+API transcription uses Alibaba Cloud Qwen3-ASR, configured in Settings → Voice →
+Transcription → API with a separate DashScope key: `qwen3-asr-flash` over HTTP
+(DashScope native `https://dashscope.aliyuncs.com/api/v1` or any host ending
+`/compatible-mode/v1`) or `qwen3-asr-flash-realtime` over
+`wss://<host>/api-ws/v1/realtime`.
+
 | Environment variable | Purpose |
 | --- | --- |
 | `PORT` / `WEB_ROOT` | Proxy port and optional static web export directory |
-| `OPENAI_API_KEY` | Server-side default provider key |
-| `OPENAI_BASE_URL` / `OPENAI_MODEL` | OpenAI-compatible endpoint and chat model |
-| `OPENAI_TRANSCRIBE_MODEL` | API transcription model |
+| `OPENAI_API_KEY` | Legacy server-environment key for chat, translation, study packs and the OpenAI-compatible `/v1/transcribe` fallback; the app uses the Settings ASR key (Qwen3-ASR) |
+| `OPENAI_BASE_URL` / `OPENAI_MODEL` | OpenAI-compatible chat endpoint and model |
+| `OPENAI_TRANSCRIBE_MODEL` | Legacy `whisper-1` model for the OpenAI-compatible transcription fallback |
 | `SETTINGS_TOKEN` | Administrator token for changing settings |
 | `STUB_MODE` | Offline translation/demo mode; a runtime settings key enables live mode |
 | `STUDY_PACK_SKILL_DIR` | Optional root containing `study-pack/SKILL.md` |
@@ -35,7 +41,7 @@ provided through server environment variables.
 | `POST` / `DELETE /v1/settings` | Change/clear configuration; requires `x-settings-token` |
 | `POST /v1/settings/test` | Explicit provider test; may incur provider charges |
 | `POST /v1/translate` | Translate consented text using the selected language pair |
-| `POST /v1/transcribe` | Transcribe consented raw audio; no server-side audio storage |
+| `POST /v1/transcribe` | Transcribe consented 16 kHz mono 16-bit PCM (`content-type: audio/pcm;rate=16000`) with Qwen3-ASR (`qwen3-asr-flash` HTTP or `qwen3-asr-flash-realtime` WebSocket); no server-side audio storage |
 | `POST /v1/study-pack/v3` | Generate the teaching pack from `session`, `segments`, `consent` |
 | `POST /v1/study-pack/v3/merge` | Synthesize partial `packs` with the source session and transcript |
 

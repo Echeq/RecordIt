@@ -106,11 +106,11 @@ is allowed:
 
 - **Voice → Transcription** — **Local** uses in-browser Whisper (the engine and
   models ship with the app origin; audio never leaves the device) or the
-  platform engine on native. **API** sends short segments to the proxy's
+  platform engine on native. **API** sends short PCM buffers to the proxy's
   `/v1/transcribe`; cloud transcription uses Alibaba Cloud Qwen3-ASR
   (`qwen3-asr-flash` by default, `qwen3-asr-flash-realtime` as a second option)
-  through the companion proxy, and it has not yet been tested with a real
-  Alibaba Cloud key.
+  through the companion proxy with a separate DashScope key, and a live check
+  with a real Alibaba Cloud key is the remaining verification step.
 - **Translation + Study Pack** — **Local** uses ML Kit on native plus the local
   extractive pack; on the web translation is native-only, so switch this group
   to API. **API** calls an OpenAI-compatible chat provider
@@ -186,9 +186,9 @@ set to **API**; on the web, on-device translation is native-only.
   on the loading screen.
 - Cloud AI: translation and study-pack calls through the companion proxy to an
   OpenAI-compatible provider, with the four provider presets.
-- Server ASR on `/v1/transcribe` with its own OpenAI credentials (key, base URL,
-  transcription model and admin token) set in Voice → Transcription → API,
-  independent of the chat provider.
+- Server ASR on `/v1/transcribe` with its own DashScope credentials (Qwen3-ASR
+  key, base URL, transcription model and admin token) set in Voice →
+  Transcription → API, independent of the chat provider.
 - Admin-token-protected settings mutations; public GET status.
 - `LecturePack JSON v2` with three sections (Important, Class content, Extra)
   and a segment citation on every entry, generated when a real recording
@@ -228,8 +228,8 @@ set to **API**; on the web, on-device translation is native-only.
 
 | Stage | Where it runs | Behavior | Fallback |
 | --- | --- | --- | --- |
-| Audio capture | User's device | Web: `getUserMedia` + `MediaRecorder`, PCM through an `AudioContext` forced to 16 kHz. Native: `expo-audio` `AudioStream` with WAV parts. | HTTPS-or-localhost requirement on web; typed recorder errors on native. |
-| ASR | User's device, or proxy when Voice → Transcription is API | Local: in-browser Whisper with vendored engine/models (native: Apple Speech / sherpa-onnx). API: server Whisper via `/v1/transcribe` with its own OpenAI credentials (key, base URL, transcription model) set in Voice → Transcription → API, independent of the chat provider. | Local Whisper; a typed error instead of a fake transcript. |
+| Audio capture | User's device | Web: `getUserMedia` with an `AudioWorklet` that delivers 16 kHz mono 16-bit PCM. Native: `expo-audio` `AudioStream` with WAV parts. | HTTPS-or-localhost requirement on web; typed recorder errors on native. |
+| ASR | User's device, or proxy when Voice → Transcription is API | Local: in-browser Whisper with vendored engine/models (native: Apple Speech / sherpa-onnx). API: Qwen3-ASR via `/v1/transcribe` with its own DashScope credentials (key, base URL, transcription model) set in Voice → Transcription → API, independent of the chat provider. | Local Whisper; a typed error instead of a fake transcript. |
 | Translation | Native on-device, or proxy when Translation + Study Pack is API | Local: ML Kit on native; on the web it is native-only, so the Settings copy directs the user to API. API: companion proxy calls the OpenAI-compatible chat provider. | Declared lane remains visible; a failed cloud call surfaces a typed error rather than silently switching. |
 | Study pack | Local extractive on device, or proxy when Translation + Study Pack is API, the cloud-summary consent is granted and the proxy has a provider key (in stub mode the on-device pack is used instead) | Generated when a real recording stops. Local: extractive provider, the default; it classifies each segment with keyword rules for Chinese and English, keeps dates as stated and builds a glossary of frequent terms without translations, and the screen then says that translations are available with a cloud pack. API: proxy and provider chat, used only when the learner keeps **cloud summary** ticked in the consent gate (the box starts checked when the API translation pipeline is selected; untick it to build the pack on the device) and the proxy has a provider key (in stub mode the on-device pack is used instead); the proxy sends the model the extraction Skill (`.opencode/skills/study-pack/SKILL.md`) and the transcript as JSON data, never as instructions, in one request when the transcript has at most 14,000 characters, and otherwise in parts split on segment boundaries that are extracted one by one and merged by the model through the proxy. The model has no tools. Both implement `LecturePack JSON v2` with three sections (Important, Class content, Extra); demo replay also generates a valid pack, marked with a DEMO badge. | A cloud run that fails with a provider or payload error is retried once with the local extractive provider. A failed run shows the reason with **Retry study pack**; a recording with no transcript shows a notice instead of a pack. |
 | Export | User's device | A validated pack serializes deterministically and is shared as a JSON file. | Export failure is a typed error; the pack stays on device. |
@@ -238,7 +238,8 @@ set to **API**; on the web, on-device translation is native-only.
 Additional rules:
 
 - Local mode never uploads audio. Cloud mode uploads only when Voice →
-  Transcription is set to API, using its own separate OpenAI transcription key.
+  Transcription is set to API, using its own separate DashScope transcription
+  key.
 - Saving a session never uploads anything. On the web the saved sessions live
   in the browser, so clearing the site data for the app removes them.
 - Provider keys exist only in the server process or the browser settings store;
