@@ -124,6 +124,14 @@ export default function RecordItHubScreen() {
             title={tr("Settings")}
             tone="blue"
           />
+          <ActionCard
+            body={tr("The team behind RecordIt")}
+            icon="people-outline"
+            onPress={() => router.push("/recordit/credits")}
+            testID="recordit-credits"
+            title={tr("Credits")}
+            tone="blue"
+          />
         </View>
 
         <Pressable
