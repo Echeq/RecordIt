@@ -42,3 +42,4 @@ jobs:
             ${{ env.version != '' && format('ghcr.io/{0}:{1}', env.name, env.version) || '' }}
           cache-from: type=gha
           cache-to: type=gha
+          oci-mediatypes: false
