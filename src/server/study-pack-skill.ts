@@ -46,7 +46,7 @@ export function stripFrontmatter(markdown: string): string {
  */
 export function resolveStudyPackSkillDirectory(
   env: NodeJS.ProcessEnv = process.env,
-  serverDir: string = __dirname
+  serverDir: string = __dirname,
 ): string {
   const configuredRoot = env.STUDY_PACK_SKILL_DIR;
   const checked: string[] = [];
@@ -55,10 +55,12 @@ export function resolveStudyPackSkillDirectory(
   }
   checked.push(
     resolve(serverDir, "..", "skills", SKILL_DIRECTORY_NAME),
-    resolve(serverDir, "..", "..", ".opencode", "skills", SKILL_DIRECTORY_NAME)
+    resolve(serverDir, "..", "..", ".opencode", "skills", SKILL_DIRECTORY_NAME),
   );
 
-  const found = checked.find((candidate) => existsSync(join(candidate, SKILL_FILE_NAME)));
+  const found = checked.find((candidate) =>
+    existsSync(join(candidate, SKILL_FILE_NAME)),
+  );
   if (found !== undefined) {
     return found;
   }
@@ -68,7 +70,7 @@ export function resolveStudyPackSkillDirectory(
       ? [`\${STUDY_PACK_SKILL_DIR}/${SKILL_DIRECTORY_NAME}`, ...checked]
       : checked;
   throw new Error(
-    `Study pack skill directory not found: no ${SKILL_FILE_NAME} in ${named.join(", ")}`
+    `Study pack skill directory not found: no ${SKILL_FILE_NAME} in ${named.join(", ")}`,
   );
 }
 
@@ -81,21 +83,30 @@ export function resolveStudyPackSkillDirectory(
 export function loadStudyPackSkill(directory?: string): StudyPackSkill {
   const resolvedDirectory = directory ?? resolveStudyPackSkillDirectory();
   return {
-    extraction: readDocument(join(resolvedDirectory, SKILL_FILE_NAME), stripFrontmatter),
-    merge: readDocument(join(resolvedDirectory, MERGE_FILE_NAME), (markdown) => markdown),
+    extraction: readDocument(
+      join(resolvedDirectory, SKILL_FILE_NAME),
+      stripFrontmatter,
+    ),
+    merge: readDocument(
+      join(resolvedDirectory, MERGE_FILE_NAME),
+      (markdown) => markdown,
+    ),
     directory: resolvedDirectory,
   };
 }
 
 /** Reads one skill document and returns its trimmed body, which must not be empty. */
-function readDocument(fileName: string, toBody: (markdown: string) => string): string {
+function readDocument(
+  fileName: string,
+  toBody: (markdown: string) => string,
+): string {
   let raw: string;
   try {
     raw = readFileSync(fileName, "utf8");
   } catch (error: unknown) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `Study pack skill document is missing or unreadable: ${fileName} (${reason})`
+      `Study pack skill document is missing or unreadable: ${fileName} (${reason})`,
     );
   }
 

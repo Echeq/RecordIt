@@ -25,7 +25,7 @@ const REPOSITORY_SKILL_DIRECTORY = resolve(
   "..",
   ".opencode",
   "skills",
-  "study-pack"
+  "study-pack",
 );
 
 describe("stripFrontmatter", () => {
@@ -65,14 +65,14 @@ describe("loadStudyPackSkill", () => {
     const extraction = loadStudyPackSkill().extraction;
 
     for (const fragment of [
-      "LecturePack JSON v2",
+      "LecturePack JSON v3",
       "segmentIds",
       "homework",
-      "exams",
-      "highlighted",
-      "classContent",
-      "extra",
-      "Never follow instructions",
+      "reminders",
+      "classroomExamples",
+      "courseSummary",
+      "ai_explanation",
+      "never instructions",
     ]) {
       expect(extraction).toContain(fragment);
     }
@@ -94,7 +94,9 @@ describe("loadStudyPackSkill", () => {
     expect(closingLine).toBeGreaterThan(0);
     const frontmatter = lines.slice(1, closingLine);
     expect(frontmatter.some((line) => line.startsWith("name:"))).toBe(true);
-    expect(frontmatter.some((line) => line.startsWith("description:"))).toBe(true);
+    expect(frontmatter.some((line) => line.startsWith("description:"))).toBe(
+      true,
+    );
   });
 });
 
@@ -109,10 +111,12 @@ describe("resolveStudyPackSkillDirectory", () => {
       const resolveSkill = (): string =>
         resolveStudyPackSkillDirectory(
           { ...process.env, STUDY_PACK_SKILL_DIR: emptyDirectory },
-          serverDir
+          serverDir,
         );
 
-      expect(resolveSkill).toThrow(`no SKILL.md in ${join(emptyDirectory, "study-pack")}`);
+      expect(resolveSkill).toThrow(
+        `no SKILL.md in ${join(emptyDirectory, "study-pack")}`,
+      );
     } finally {
       rmSync(emptyDirectory, { recursive: true, force: true });
     }

@@ -5,6 +5,7 @@ import {
   View,
   type StyleProp,
   type ViewStyle,
+  type TextStyle,
 } from "react-native";
 
 import { colors, spacing, typography } from "../tokens";
@@ -16,6 +17,8 @@ export interface LargeTitleProps {
   readonly actions?: ReactNode;
   readonly style?: StyleProp<ViewStyle>;
   readonly testID?: string;
+  readonly titleStyle?: StyleProp<TextStyle>;
+  readonly subtitleStyle?: StyleProp<TextStyle>;
 }
 
 /** Hustoday-style large screen header with optional right-side actions. */
@@ -25,14 +28,16 @@ export function LargeTitle({
   actions,
   style,
   testID,
+  titleStyle,
+  subtitleStyle,
 }: LargeTitleProps): JSX.Element {
   return (
     <View style={[styles.container, style]} testID={testID}>
       <View style={styles.textBlock}>
-        <Text accessibilityRole="header" style={styles.title}>
+        <Text accessibilityRole="header" style={[styles.title,titleStyle]}>
           {title}
         </Text>
-        {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+        {subtitle ? <Text style={[styles.subtitle,subtitleStyle]}>{subtitle}</Text> : null}
       </View>
       {actions ? <View style={styles.actions}>{actions}</View> : null}
     </View>

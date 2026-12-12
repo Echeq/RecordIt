@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -19,8 +20,7 @@ import {
   layout,
   radii,
   spacing,
-  typography,
-} from "@/ui";
+  typography} from "@/ui";
 
 /** Hard budget for engine + model preparation; the screen never hangs. */
 const PRELOAD_TIMEOUT_MS = 45_000;
@@ -47,6 +47,7 @@ const INITIAL_STEPS: StepState = { engine: false, model: false, ready: false };
  * an `Error-…` param the record screen decodes into a banner.
  */
 export default function LoadingScreen() {
+  useUiLanguage();
   const params = useLocalSearchParams<{ pair?: string | string[] }>();
   const rawPair = Array.isArray(params.pair) ? params.pair[0] : params.pair;
   const pair = isLanguagePair(rawPair) ? rawPair : null;
@@ -152,11 +153,10 @@ export default function LoadingScreen() {
       <View style={styles.root}>
         <View style={styles.header}>
           <Text style={styles.title} testID="loading-title">
-            Preparing transcription…
-          </Text>
+            {tr("Preparing transcription…")}</Text>
           {pair !== null ? (
             <Text style={styles.pairLabel} testID="loading-pair">
-              {pairLabel(pair)}
+              {tr(pairLabel(pair))}
             </Text>
           ) : null}
         </View>
@@ -184,11 +184,11 @@ export default function LoadingScreen() {
                 <Text
                   style={[styles.stepLabel, done && styles.stepLabelDone]}
                 >
-                  {step.label}
+                  {tr(step.label)}
                 </Text>
                 {step.key === "model" && progress !== null ? (
                   <Text style={styles.stepPercent} testID="loading-progress">
-                    {`${progress}%`}
+                    {tr(`${progress}%`)}
                   </Text>
                 ) : null}
               </View>
@@ -199,7 +199,7 @@ export default function LoadingScreen() {
         {failure !== null ? (
           <View style={styles.errorCard} testID="loading-error">
             <Ionicons name="warning-outline" size={20} color={colors.danger} />
-            <Text style={styles.errorText}>{failure}</Text>
+            <Text style={styles.errorText}>{tr(failure)}</Text>
           </View>
         ) : null}
 
@@ -212,11 +212,11 @@ export default function LoadingScreen() {
             />
             <Text style={styles.warningText}>
               {
-                "Local transcription runs on this device's CPU/GPU. Low-end devices may be slow or fail. For phones, consider Cloud AI in Settings."
+                tr("Local transcription runs on this device's CPU/GPU. Low-end devices may be slow or fail. For phones, consider Cloud AI in Settings.")
               }
             </Text>
             <Pressable
-              accessibilityLabel="Dismiss the device capability warning"
+              accessibilityLabel={tr("Dismiss the device capability warning")}
               accessibilityRole="button"
               hitSlop={layout.hitSlop}
               onPress={() => setWarningVisible(false)}

@@ -4,8 +4,8 @@
  *
  * The API key only ever leaves the browser towards the proxy's runtime
  * `/v1/settings` endpoint. Nothing here logs it. The proxy keeps it in memory,
- * so a restart clears it; an optional copy in `localStorage` lets the app
- * restore the key after a reload when the user opts in.
+ * so a restart clears it. Only redacted provider metadata is persisted locally;
+ * secrets are cleared from client memory after submission.
  *
  * All `window` / `localStorage` access is guarded so native and Jest fall back
  * to an in-memory store without pretending to persist.
@@ -402,7 +402,9 @@ function asText(value: unknown, fallback: string): string {
 }
 
 function asNonEmptyText(value: unknown, fallback: string): string {
-  return typeof value === "string" && value.trim().length > 0 ? value : fallback;
+  return typeof value === "string" && value.trim().length > 0
+    ? value
+    : fallback;
 }
 
 function asProvider(
@@ -528,6 +530,7 @@ function normalize(settings: AiSettings): AiSettings {
  * saved with `remember: false` still works for the current process.
  */
 export function loadAiSettings(): AiSettings {
+  if (memory.apiKey || memory.transcriptionApiKey) return { ...memory };
   const store = resolveStorage();
   if (store !== null) {
     try {
@@ -536,6 +539,16 @@ export function loadAiSettings(): AiSettings {
         const parsed = parseStoredSettings(raw);
         if (parsed !== null) {
           memory = normalize(parsed);
+          if (memory.apiKey || memory.transcriptionApiKey)
+            store.setItem(
+              AI_SETTINGS_STORAGE_KEY,
+              JSON.stringify({
+                ...memory,
+                apiKey: "",
+                transcriptionApiKey: "",
+                remember: false,
+              }),
+            );
           return { ...memory };
         }
       }
@@ -559,7 +572,15 @@ export function saveAiSettings(settings: AiSettings): AiSettings {
   if (store !== null) {
     try {
       if (normalized.remember) {
-        store.setItem(AI_SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
+        store.setItem(
+          AI_SETTINGS_STORAGE_KEY,
+          JSON.stringify({
+            ...normalized,
+            apiKey: "",
+            transcriptionApiKey: "",
+            remember: false,
+          }),
+        );
       } else {
         store.removeItem(AI_SETTINGS_STORAGE_KEY);
       }
@@ -624,7 +645,9 @@ export function loadLocalModelChoice(): LocalModelChoice {
  * Failures are swallowed: the in-memory value still applies for this
  * process, which is all the current session needs.
  */
-export function saveLocalModelChoice(choice: LocalModelChoice): LocalModelChoice {
+export function saveLocalModelChoice(
+  choice: LocalModelChoice,
+): LocalModelChoice {
   const value = asLocalModelChoice(choice);
   const store = resolveStorage();
   if (store !== null) {
@@ -658,8 +681,7 @@ export const DEFAULT_DEV_PROXY_BASE_URL = "http://localhost:8787";
 export function apiBaseUrl(): string {
   const configured = process.env.EXPO_PUBLIC_API_BASE_URL;
   const isDevelopment = process.env.NODE_ENV === "development";
-  const raw =
-    configured ?? (isDevelopment ? DEFAULT_DEV_PROXY_BASE_URL : "");
+  const raw = configured ?? (isDevelopment ? DEFAULT_DEV_PROXY_BASE_URL : "");
   return raw.trim().replace(/\/+$/, "");
 }
 
@@ -673,8 +695,7 @@ function parseStatus(body: unknown): AiSettingsStatus {
       ? (body as Record<string, unknown>)
       : {};
   const nested =
-    typeof value.transcription === "object" &&
-    value.transcription !== null
+    typeof value.transcription === "object" && value.transcription !== null
       ? (value.transcription as Record<string, unknown>)
       : null;
   return {
@@ -688,7 +709,9 @@ function parseStatus(body: unknown): AiSettingsStatus {
     // single shared OpenAI credential, so they stand in for transcription.
     transcription: {
       configured:
-        nested !== null ? nested.configured === true : value.configured === true,
+        nested !== null
+          ? nested.configured === true
+          : value.configured === true,
       baseUrl:
         nested !== null
           ? asText(nested.baseUrl, "")
@@ -726,9 +749,12 @@ function errorMessage(error: unknown): string {
  * memory only; a failure never blocks the app because the app can still use
  * on-device processing or retry on the next load.
  */
-export async function syncAiSettingsToProxy(): Promise<AiSettingsSyncResult> {
+export async function syncAiSettingsToProxy(
+  options: { allowMetadata?: boolean; clearTranscription?: boolean } = {},
+): Promise<AiSettingsSyncResult> {
   const settings = loadAiSettings();
   if (
+    !options.allowMetadata &&
     settings.apiKey.length === 0 &&
     settings.transcriptionApiKey.length === 0
   ) {
@@ -746,7 +772,8 @@ export async function syncAiSettingsToProxy(): Promise<AiSettingsSyncResult> {
     return { kind: "failed", error: "Network requests are not available." };
   }
 
-  const body: Record<string, string> = { apiKey: settings.apiKey };
+  const body: Record<string, string> = {};
+  if (settings.apiKey) body.apiKey = settings.apiKey;
   if (settings.baseUrl.length > 0) {
     body.baseUrl = settings.baseUrl;
   }
@@ -756,7 +783,8 @@ export async function syncAiSettingsToProxy(): Promise<AiSettingsSyncResult> {
   if (settings.transcribeModel.length > 0) {
     body.transcribeModel = settings.transcribeModel;
   }
-  body.transcriptionApiKey = settings.transcriptionApiKey;
+  if (settings.transcriptionApiKey || options.clearTranscription)
+    body.transcriptionApiKey = settings.transcriptionApiKey;
   body.transcriptionBaseUrl = settings.transcriptionBaseUrl;
   body.provider = settings.provider;
 
@@ -775,7 +803,20 @@ export async function syncAiSettingsToProxy(): Promise<AiSettingsSyncResult> {
     if (!response.ok) {
       return { kind: "failed", error: await httpError(response) };
     }
-    return { kind: "synced", status: parseStatus(await response.json()) };
+    const status = parseStatus(await response.json());
+    memory = {
+      ...memory,
+      apiKey: "",
+      transcriptionApiKey: "",
+      remember: false,
+    };
+    try {
+      const storage = resolveStorage();
+      storage?.setItem(AI_SETTINGS_STORAGE_KEY, JSON.stringify(memory));
+    } catch {
+      /* optional storage */
+    }
+    return { kind: "synced", status };
   } catch (error) {
     return { kind: "failed", error: errorMessage(error) };
   }
@@ -870,7 +911,7 @@ export async function clearTranscriptionApi(
   }
 
   const body = {
-    apiKey: existing.apiKey,
+    ...(existing.apiKey ? { apiKey: existing.apiKey } : {}),
     baseUrl: existing.baseUrl,
     chatModel: existing.chatModel,
     transcribeModel: existing.transcribeModel,

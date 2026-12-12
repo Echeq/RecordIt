@@ -1,5 +1,7 @@
 /**
- * Deterministic transcript chunking.
+ * Deterministic transcript chunking shared by v2 compatibility and v3 teaching.
+ * V3 synthesis receives the ordered original segments as well as partial packs,
+ * so cross-chunk examples can recover context without splitting a source segment.
  *
  * A chunk never splits a segment and chunks are emitted in input order. Every
  * non-empty segment appears in exactly one chunk. Segment ids must be unique.

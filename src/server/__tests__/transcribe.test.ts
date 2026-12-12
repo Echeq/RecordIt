@@ -39,12 +39,6 @@ function fakeProvider(
   const calls: TranscribeRequestBody[] = [];
   const provider: Provider = {
     translate: async () => [],
-    studyPack: async () => {
-      throw new Error("studyPack is not used by transcribe tests");
-    },
-    mergeStudyPacks: async () => {
-      throw new Error("mergeStudyPacks is not used by transcribe tests");
-    },
     transcribe: async (audio, mimeType, language) => {
       calls.push({
         audio,

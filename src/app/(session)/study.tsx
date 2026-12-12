@@ -1,9 +1,12 @@
+import {PdfExportButton} from "@/features/study-pack-ui/components/PdfExportButton";
+import { LargeTitle } from "@/features/recordit/components";
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
+import { isTeachingPack, parseLecturePack } from "@/domain/lecturepack-v3";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Link, router, useLocalSearchParams } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { parseLecturePackV2 } from "@/domain/lecturepack-v2";
 import {
   StudyPackScreen,
   createExpoExportPort,
@@ -18,16 +21,14 @@ import {
   Badge,
   BottomTabBar,
   EmptyState,
-  LargeTitle,
-  Pill,
+    Pill,
   Screen,
   colors,
   layout,
   radii,
   spacing,
   typography,
-  type TabKey,
-} from "@/ui";
+  type TabKey} from "@/ui";
 
 const COMPLETE: JobStateView = { status: "complete" };
 
@@ -55,16 +56,16 @@ function countSegments(view: StudyPackView): number {
  * screen shows an empty state and a CTA back to the live session.
  */
 export default function StudyPackRoute() {
+  useUiLanguage();
   const params = useLocalSearchParams();
   const sessionId =
     typeof params.sessionId === "string" ? params.sessionId : undefined;
-  const packParam =
-    typeof params.pack === "string" ? params.pack : undefined;
+  const packParam = typeof params.pack === "string" ? params.pack : undefined;
   const [notice, setNotice] = useState<string | undefined>();
 
   const resolved = useMemo(() => {
     if (packParam !== undefined) {
-      const parsed = parseLecturePackV2(packParam);
+      const parsed = parseLecturePack(packParam);
       if (parsed.ok) {
         return { pack: parsed.value, origin: undefined, error: undefined };
       }
@@ -83,8 +84,16 @@ export default function StudyPackRoute() {
   }, [packParam, sessionId]);
 
   const pack = resolved.pack;
+  useEffect(() => {
+    if (pack && isTeachingPack(pack))
+      router.replace({
+        pathname: "/recordit/session",
+        params: { sessionId: pack.session.id, tab: "pack" },
+      });
+  }, [pack]);
   const view = useMemo(
-    () => (pack === null ? null : toStudyPackView(pack)),
+    () =>
+      pack === null || isTeachingPack(pack) ? null : toStudyPackView(pack),
     [pack],
   );
 
@@ -171,43 +180,54 @@ export default function StudyPackRoute() {
       ? "Post-class review"
       : `${view.session.title ?? "This session"} · ${durationMinutes} min`;
 
+  if (pack && isTeachingPack(pack))
+    return (
+      <Screen>
+        <Text>{tr("Opening saved study pack…")}</Text>
+      </Screen>
+    );
   return (
     <View style={styles.root}>
-      <Screen edges={["top", "left", "right"]} padded={false} style={styles.screen}>
+      <Screen
+        edges={["top", "left", "right"]}
+        padded={false}
+        style={styles.screen}
+      >
         <View style={styles.header}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Back to the live session"
+            accessibilityLabel={tr("Back to the live session")}
             hitSlop={layout.hitSlop}
             onPress={onBack}
             style={({ pressed }) => [styles.back, pressed && styles.pressed]}
           >
             <Ionicons name="chevron-back" size={24} color={colors.coral} />
           </Pressable>
-          <LargeTitle title="Study pack" subtitle={subtitle} style={styles.title} />
+          <LargeTitle
+            title={tr("Study pack")}
+            subtitle={tr(subtitle)}
+            style={styles.title}
+          />
         </View>
 
         {view === null ? (
           <View style={styles.empty}>
             <EmptyState
               body={
-                resolved.error ??
-                "Finish a live session to get the important information, the class content with its glossary, and the extra remarks."
+                tr(resolved.error ??
+                "Finish a live session to get the important information, the class content with its glossary, and the extra remarks.")
               }
               icon="document-text-outline"
-              title="No study pack yet"
+              title={tr("No study pack yet")}
               tone="coral"
             />
             <Link href="/live" asChild>
               <Pressable
                 accessibilityRole="link"
-                accessibilityLabel="Back to the live session"
-                style={({ pressed }) => [
-                  styles.cta,
-                  pressed && styles.pressed,
-                ]}
+                accessibilityLabel={tr("Back to the live session")}
+                style={({ pressed }) => [styles.cta, pressed && styles.pressed]}
               >
-                <Text style={styles.ctaLabel}>Back to live session</Text>
+                <Text style={styles.ctaLabel}>{tr("Back to live session")}</Text>
               </Pressable>
             </Link>
             {notice !== undefined ? (
@@ -220,24 +240,30 @@ export default function StudyPackRoute() {
           <>
             <View style={styles.pills}>
               {isDemo ? (
-                <Badge label="DEMO" testID="study-demo-badge" tone="mock" />
+                <Badge label={tr("DEMO")} testID="study-demo-badge" tone="mock" />
               ) : null}
               <Pill
-                label={isCloud ? "Cloud" : "On-device"}
+                label={tr(isCloud ? "Cloud" : "On-device")}
                 size="sm"
                 variant={isCloud ? "outline" : "mint"}
               />
-              <Pill label={`${durationMinutes} min`} size="sm" variant="neutral" />
+              <Pill
+                label={tr(`${durationMinutes} min`)}
+                size="sm"
+                variant="neutral"
+              />
               {segmentCount > 0 ? (
                 <Pill
-                  label={`${segmentCount} segments`}
+                  label={tr(`${segmentCount} segments`)}
                   size="sm"
                   variant="neutral"
                 />
               ) : null}
             </View>
+            <View style={{paddingHorizontal:20,gap:10,paddingBottom:12}}><PdfExportButton pack={pack!}/></View>
             <View style={styles.body}>
               <StudyPackScreen
+                showExport={false}
                 jobState={COMPLETE}
                 onCitationPress={onCitationPress}
                 onExport={onExport}

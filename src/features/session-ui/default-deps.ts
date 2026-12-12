@@ -1,3 +1,4 @@
+import {teachingModeForSession} from "@/features/study-pack/preferences";
 /**
  * Default dependency factory for the live-session screen.
  *
@@ -32,7 +33,6 @@ import {
   acquireMicStream,
   releaseMicStream,
 } from "@/features/recorder/mic-stream";
-import { MemoryChunkStore } from "@/features/study-pack";
 import type { TargetLang, TranslationMode } from "@/features/translation";
 
 import { getBrowserRepositories } from "./browser-repositories";
@@ -121,7 +121,11 @@ export function selectWebAsrMode(
   envOverride: string | undefined,
 ): WebAsrMode {
   const override = envOverride?.trim().toLowerCase();
-  if (override === "browser" || override === "server" || override === "whisper") {
+  if (
+    override === "browser" ||
+    override === "server" ||
+    override === "whisper"
+  ) {
     return override;
   }
   return asrMode === "api" ? "server" : "whisper";
@@ -170,7 +174,9 @@ function createTranscriptFeed(
     stop(): Promise<void>;
     pause?(): void;
     resume?(): void;
-    preload?(onProgress?: (percent: number, file?: string) => void): Promise<void>;
+    preload?(
+      onProgress?: (percent: number, file?: string) => void,
+    ): Promise<void>;
     warmup?(): Promise<void>;
   } | null,
   reason: string,
@@ -477,23 +483,27 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
           reason: "Local Whisper runs in your browser.",
         }
       : webAsrMode === "browser"
-      ? {
-          kind: "web",
-          supported: true,
-          source: "on_device",
-          adapter: asrFeature.createWebSpeechAdapter(),
-          reason: "Web uses the browser SpeechRecognition API.",
-        }
-      : {
-          kind: "web",
-          supported: true,
-          source: "cloud",
-          adapter: asrFeature.createWebServerAsrAdapter({ baseUrl }),
-          reason:
-            "Web records short segments and transcribes them through the companion proxy (experimental; only OpenAI tested).",
-        }
+        ? {
+            kind: "web",
+            supported: true,
+            source: "on_device",
+            adapter: asrFeature.createWebSpeechAdapter(),
+            reason: "Web uses the browser SpeechRecognition API.",
+          }
+        : {
+            kind: "web",
+            supported: true,
+            source: "cloud",
+            adapter: asrFeature.createWebServerAsrAdapter({ baseUrl }),
+            reason:
+              "Web records short segments and transcribes them through the companion proxy (experimental; only OpenAI tested).",
+          }
     : resolveNativeSelection();
-  const transcript = createTranscriptFeed(selection.adapter, selection.reason, source);
+  const transcript = createTranscriptFeed(
+    selection.adapter,
+    selection.reason,
+    source,
+  );
 
   let journal: string | null = null;
 
@@ -517,6 +527,8 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     recordingsDir,
     platform,
     targetLanguage: target,
+    sourceLanguage: source,
+    studyPackLanguage: target === "zh" ? "zh" : "en",
     asrEngine: selection.kind,
   });
 
@@ -541,7 +553,9 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     consentProvider: {
       async hasConsent(scope, sessionId) {
         const consent = await repos.consents.getConsentBySession(sessionId);
-        return consent !== null && consent.granted && consent.scopes.includes(scope);
+        return (
+          consent !== null && consent.granted && consent.scopes.includes(scope)
+        );
       },
     },
     mode: () => modeRef.current,
@@ -572,8 +586,8 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
       ? webAsrMode === "whisper"
         ? localWhisperLabel
         : webAsrMode === "browser"
-        ? "Browser speech"
-        : "Web server transcription (API, experimental)"
+          ? "Browser speech"
+          : "Web server transcription (API, experimental)"
       : selection.supported
         ? `${source.toUpperCase()} → ${target.toUpperCase()} on-device ASR (${selection.kind})${nativeFallbackReason !== undefined ? " · cloud ASR is web-only" : ""}`
         : `${source.toUpperCase()} → ${target.toUpperCase()} ASR unavailable`,
@@ -587,14 +601,13 @@ async function buildRealDeps(pair: LanguagePair): Promise<LiveSessionDeps> {
     cloudConfigured:
       settings.translationMode === "api" &&
       (isWeb ? settingsStatus.configured : true),
-    translationApiMode: settings.translationMode === "api",
+    translationApiMode: settings.translationMode === "api" && source !== target,
+    cloudSummaryDefault: true,
     segmentStore: repos.segments,
     studyPack: createStudyPackPort({
       repos,
-      translationMode: () => modeRef.current,
+      teachingMode: (sessionId) => teachingModeForSession(repos,sessionId),
       baseUrl,
-      chunkStore: new MemoryChunkStore(),
-      sourceLanguage: source,
     }),
   };
 }

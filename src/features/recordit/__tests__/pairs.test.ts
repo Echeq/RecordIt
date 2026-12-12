@@ -10,11 +10,17 @@ import {
   type LanguagePair,
 } from "@/features/recordit/pairs";
 
-const PAIRS: readonly LanguagePair[] = ["en-zh", "zh-en", "zh-es"];
+const PAIRS: readonly LanguagePair[] = [
+  "zh-zh",
+  "en-en",
+  "en-zh",
+  "zh-en",
+  "zh-es",
+];
 
 describe("PAIR_OPTIONS", () => {
-  it("lists exactly the three supported pairs in display order", () => {
-    expect(PAIR_OPTIONS).toHaveLength(3);
+  it("lists the four combinations and legacy Spanish supported pairs in display order", () => {
+    expect(PAIR_OPTIONS).toHaveLength(5);
     expect(PAIR_OPTIONS.map((option) => option.id)).toEqual([...PAIRS]);
   });
 
@@ -25,9 +31,9 @@ describe("PAIR_OPTIONS", () => {
       expect(option.description.length).toBeGreaterThan(0);
       expect(option.source.length).toBeGreaterThan(0);
       expect(option.target.length).toBeGreaterThan(0);
-      expect(option.audience === "chinese" || option.audience === "foreign").toBe(
-        true,
-      );
+      expect(
+        option.audience === "chinese" || option.audience === "foreign",
+      ).toBe(true);
     });
   });
 });

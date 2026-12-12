@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import type { JSX } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
@@ -10,11 +11,12 @@ export interface LaneBadgeProps {
 
 /** Small pill that tells the learner where a translation came from. */
 export function LaneBadge({ lane }: LaneBadgeProps): JSX.Element {
+  useUiLanguage();
   const label = laneLabel(lane);
   return (
     <View
       accessibilityRole="text"
-      accessibilityLabel={`Translation lane: ${label}`}
+      accessibilityLabel={tr(`Translation lane: ${label}`)}
       testID="lane-badge"
       style={[
         styles.badge,
@@ -31,7 +33,7 @@ export function LaneBadge({ lane }: LaneBadgeProps): JSX.Element {
           lane === "mock" && styles.mockLabel,
         ]}
       >
-        {label}
+        {tr(label)}
       </Text>
     </View>
   );

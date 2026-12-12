@@ -1,16 +1,16 @@
+import { PrimaryButton } from "@/features/recordit/components";
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import { useState, type JSX } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
   Card,
   IconTile,
-  PrimaryButton,
-  colors,
+    colors,
   layout,
   radii,
   spacing,
-  typography,
-} from "@/ui";
+  typography} from "@/ui";
 
 import type { ConsentSelection } from "../types";
 
@@ -45,6 +45,7 @@ export interface ConsentGateProps {
    * decides whether its description says the box is on.
    */
   cloudTranslationDefault?: boolean;
+  cloudSummaryDefault?: boolean;
 }
 
 interface CheckboxRowProps {
@@ -58,12 +59,14 @@ interface CheckboxRowProps {
 }
 
 function CheckboxRow(props: CheckboxRowProps): JSX.Element {
-  const { testID, label, description, required, checked, last, onToggle } = props;
+  useUiLanguage();
+  const { testID, label, description, required, checked, last, onToggle } =
+    props;
   return (
     <Pressable
       accessibilityRole="checkbox"
       accessibilityState={{ checked, disabled: false }}
-      accessibilityLabel={`${label}. ${required ? "Required." : "Optional."} ${description}`}
+      accessibilityLabel={tr(`${label}. ${required ? "Required." : "Optional."} ${description}`)}
       testID={testID}
       onPress={onToggle}
       style={({ pressed }) => [
@@ -73,16 +76,16 @@ function CheckboxRow(props: CheckboxRowProps): JSX.Element {
       ]}
     >
       <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
-        <Text style={styles.checkmark}>{checked ? "✓" : ""}</Text>
+        <Text style={styles.checkmark}>{tr(checked ? "✓" : "")}</Text>
       </View>
       <View style={styles.checkText}>
         <Text style={styles.checkLabel}>
-          {label}
+          {tr(label)}
           <Text style={styles.requirement}>
-            {required ? " (required)" : " (optional)"}
+            {tr(required ? " (required)" : " (optional)")}
           </Text>
         </Text>
-        <Text style={styles.checkDescription}>{description}</Text>
+        <Text style={styles.checkDescription}>{tr(description)}</Text>
       </View>
     </Pressable>
   );
@@ -104,7 +107,9 @@ export function ConsentGate({
   cloudTranscription,
   cloudConfigured,
   cloudTranslationDefault,
+  cloudSummaryDefault,
 }: ConsentGateProps): JSX.Element {
+  useUiLanguage();
   const [record, setRecord] = useState(initial?.record ?? false);
   const [transcribe, setTranscribe] = useState(initial?.transcribe ?? false);
   const [transcriptionCloud, setTranscriptionCloud] = useState(
@@ -112,10 +117,15 @@ export function ConsentGate({
   );
   const [cloudTranslation, setCloudTranslation] = useState(
     initial?.cloudTranslation ??
-      (cloudTranslationDefault ?? cloudConfigured ?? false),
+      cloudTranslationDefault ??
+      cloudConfigured ??
+      false,
   );
   const [cloudSummary, setCloudSummary] = useState(
-    initial?.cloudSummary ?? cloudTranslationDefault ?? false,
+    initial?.cloudSummary ??
+      cloudSummaryDefault ??
+      cloudTranslationDefault ??
+      false,
   );
   const [showPrivacy, setShowPrivacy] = useState(false);
 
@@ -131,9 +141,12 @@ export function ConsentGate({
 
   // The study-pack box starts checked only when the API pipeline is selected,
   // so its description may say it is on only in that case.
-  const cloudSummaryDescription = cloudTranslationDefault
-    ? "Transcript text is sent to the AI provider after the lecture to write the study pack. It is on because the API pipeline is selected; untick it to build the pack on this device."
-    : "Transcript text may be sent to the AI provider after the lecture to write the study pack.";
+  const cloudSummaryDescription =
+    cloudSummaryDefault !== undefined
+      ? "Cloud AI uses transcript text with your permission. Leave this off for On-device Basic. You can choose again on the saved course page."
+      : cloudTranslationDefault
+        ? "Transcript text is sent to the AI provider after the lecture to write the study pack. It is on because the API pipeline is selected; untick it to build the pack on this device."
+        : "Transcript text may be sent to the AI provider after the lecture to write the study pack.";
 
   const canAccept =
     record &&
@@ -146,67 +159,53 @@ export function ConsentGate({
       <View style={styles.headingRow}>
         <IconTile icon="shield-checkmark-outline" tone="coral" size={44} />
         <View style={styles.headingText}>
-          <Text style={styles.heading}>Before we start</Text>
-          <Text style={styles.caption}>Consent and privacy</Text>
+          <Text style={styles.heading}>{tr("Before we start")}</Text>
+          <Text style={styles.caption}>{tr("Consent and privacy")}</Text>
         </View>
       </View>
 
       <Text style={styles.body}>
-        Record a Chinese or English lecture. Everyone in the room must agree to
-        be recorded.{" "}
-        {requiresCloudTranscription
+        {tr("Record a Chinese or English lecture. Everyone in the room must agree to be recorded.")}{tr(" ")}
+        {tr(requiresCloudTranscription
           ? "Audio segments are sent to the transcription proxy when you tick the required box below."
-          : "Audio and on-device transcription stay on this device."}{" "}
-        Cloud translation and cloud summary are optional and only send
-        transcript text.
-      </Text>
+          : "Audio and on-device transcription stay on this device.")}{tr(" ")}
+        {tr("Cloud translation and cloud summary are optional and only send transcript text.")}</Text>
 
       {Platform.OS === "web" ? (
         <Text style={styles.webNote} testID="consent-web-mic-note">
-          Your browser will ask for microphone access when recording starts.
-          Microphone access requires HTTPS or localhost.
-        </Text>
+          {tr("Your browser will ask for microphone access when recording starts. Microphone access requires HTTPS or localhost.")}</Text>
       ) : null}
 
       {usesWebWhisper ? (
         <Text style={styles.webNote} testID="consent-web-whisper-note">
-          Whisper runs in your browser; the engine and model ship with this app - no CDN, no key. First use is instant.
-        </Text>
+          {tr("Whisper runs in your browser; the engine and model ship with this app - no CDN, no key. First use is instant.")}</Text>
       ) : null}
 
       {usesWebServerAsr ? (
         <Text style={styles.webNote} testID="consent-web-server-asr-note">
-          Audio segments are sent to the local companion proxy for
-          transcription. The proxy may forward them to its configured AI
-          provider.
-        </Text>
+          {tr("Audio segments are sent to the local companion proxy for transcription. The proxy may forward them to its configured AI provider.")}</Text>
       ) : null}
 
       {requiresCloudTranscription ? (
         <Text style={styles.webNote} testID="consent-cloud-transcription-note">
-          Cloud transcription is experimental — only OpenAI has been tested;
-          PPIO, DeepSeek and generic providers are unverified.
-        </Text>
+          {tr("Cloud transcription is experimental — only OpenAI has been tested; PPIO, DeepSeek and generic providers are unverified.")}</Text>
       ) : null}
 
       <View style={styles.lanes}>
         <View style={styles.laneRow}>
           <IconTile icon="phone-portrait-outline" tone="mint" size={32} />
           <View style={styles.laneText}>
-            <Text style={styles.laneTitle}>On-device</Text>
+            <Text style={styles.laneTitle}>{tr("On-device")}</Text>
             <Text style={styles.laneBody}>
-              Audio, transcription and on-device translation never leave this
-              phone.
-            </Text>
+              {tr("Audio, transcription and on-device translation never leave this phone.")}</Text>
           </View>
         </View>
         <View style={styles.laneRow}>
           <IconTile icon="cloud-outline" tone="blue" size={32} />
           <View style={styles.laneText}>
-            <Text style={styles.laneTitle}>Cloud</Text>
+            <Text style={styles.laneTitle}>{tr("Cloud")}</Text>
             <Text style={styles.laneBody}>
-              Only transcript text, only for the boxes you tick below.
-            </Text>
+              {tr("Only transcript text, only for the boxes you tick below.")}</Text>
           </View>
         </View>
       </View>
@@ -214,16 +213,16 @@ export function ConsentGate({
       <View style={styles.list}>
         <CheckboxRow
           testID="consent-record"
-          label="Record the lecture audio"
-          description="The microphone captures the lecture to a local audio file."
+          label={tr("Record the lecture audio")}
+          description={tr("The microphone captures the lecture to a local audio file.")}
           required
           checked={record}
           onToggle={() => setRecord((value) => !value)}
         />
         <CheckboxRow
           testID="consent-transcribe"
-          label="Transcribe the lecture"
-          description="Chinese or English speech is turned into text by the on-device speech model."
+          label={tr("Transcribe the lecture")}
+          description={tr("Chinese or English speech is turned into text by the on-device speech model.")}
           required
           checked={transcribe}
           onToggle={() => setTranscribe((value) => !value)}
@@ -231,8 +230,8 @@ export function ConsentGate({
         {requiresCloudTranscription ? (
           <CheckboxRow
             testID="consent-cloud-transcription"
-            label="Use cloud transcription"
-            description="Audio segments leave this device for the companion proxy, which may forward them to its configured AI provider."
+            label={tr("Use cloud transcription")}
+            description={tr("Audio segments leave this device for the companion proxy, which may forward them to its configured AI provider.")}
             required
             checked={transcriptionCloud}
             onToggle={() => setTranscriptionCloud((value) => !value)}
@@ -240,16 +239,16 @@ export function ConsentGate({
         ) : null}
         <CheckboxRow
           testID="consent-cloud-translation"
-          label="Use cloud translation"
-          description="Transcript text may be sent to the translation proxy when the on-device model is unavailable."
+          label={tr("Use cloud translation")}
+          description={tr("Transcript text may be sent to the translation proxy when the on-device model is unavailable.")}
           required={false}
           checked={cloudTranslation}
           onToggle={() => setCloudTranslation((value) => !value)}
         />
         <CheckboxRow
           testID="consent-cloud-summary"
-          label="Use cloud study-pack summary"
-          description={cloudSummaryDescription}
+          label={tr("Use cloud study-pack summary")}
+          description={tr(cloudSummaryDescription)}
           required={false}
           checked={cloudSummary}
           last
@@ -259,28 +258,27 @@ export function ConsentGate({
 
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel="Read the privacy note"
+        accessibilityLabel={tr("Read the privacy note")}
         testID="privacy-note-link"
         onPress={() => setShowPrivacy((value) => !value)}
-        style={({ pressed }) => [styles.link, pressed ? styles.pressed : undefined]}
+        style={({ pressed }) => [
+          styles.link,
+          pressed ? styles.pressed : undefined,
+        ]}
       >
         <Text style={styles.linkLabel}>
-          {showPrivacy ? "Hide privacy note" : "Read the privacy note"}
+          {tr(showPrivacy ? "Hide privacy note" : "Read the privacy note")}
         </Text>
       </Pressable>
 
       {showPrivacy ? (
         <Text style={styles.privacy} testID="privacy-note">
-          Audio stays on this device and is deleted with the session. On-device
-          transcription never uploads audio. Cloud translation and cloud summary
-          send only transcript text, only for the options you leave checked on
-          this screen, and never include the audio file or provider keys.
-        </Text>
+          {tr("Audio stays on this device and is deleted with the session. On-device transcription never uploads audio. Cloud translation and cloud summary send only transcript text, only for the options you leave checked on this screen, and never include the audio file or provider keys.")}</Text>
       ) : null}
 
       <PrimaryButton
-        label={busy ? "Starting…" : "Start recording"}
-        accessibilityLabel="Accept consent and start the session"
+        label={tr(busy ? "Starting…" : "Start recording")}
+        accessibilityLabel={tr("Accept consent and start the session")}
         disabled={!canAccept}
         testID="consent-accept"
         onPress={() =>
@@ -297,8 +295,7 @@ export function ConsentGate({
         fullWidth
       />
       <Text style={styles.footnote}>
-        Required consent is checked before the microphone is armed.
-      </Text>
+        {tr("Required consent is checked before the microphone is armed.")}</Text>
     </Card>
   );
 }

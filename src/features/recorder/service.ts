@@ -55,6 +55,8 @@ export interface RecorderServiceOptions {
   readonly recordingsDir?: string;
   readonly platform?: Platform;
   readonly targetLanguage?: TargetLanguage;
+  readonly sourceLanguage?: "zh" | "en";
+  readonly studyPackLanguage?: "zh" | "en";
   readonly asrEngine?: string;
 }
 
@@ -217,7 +219,8 @@ export function createRecorderService(
 
   const unsubscribeChunk = options.port.onPcmChunk(handleChunk);
   const unsubscribeLevel = options.port.onLevel(handleLevel);
-  const unsubscribeFile = options.port.onRecordingFileChanged(handleFileChanged);
+  const unsubscribeFile =
+    options.port.onRecordingFileChanged(handleFileChanged);
 
   async function start(sessionId: string): Promise<boolean> {
     const consent = await options.consents.getConsentBySession(sessionId);
@@ -271,6 +274,8 @@ export function createRecorderService(
         platform,
         asrEngine,
         targetLanguage,
+        sourceLanguage: options.sourceLanguage,
+        studyPackLanguage: options.studyPackLanguage,
         audioPath: filePath,
         packStatus: "none",
       });
@@ -448,7 +453,9 @@ export function createRecorderService(
       await clearJournal(options.journalStore).catch(() => undefined);
     }
 
-    const session = await options.sessions.getSession(sessionId).catch(() => null);
+    const session = await options.sessions
+      .getSession(sessionId)
+      .catch(() => null);
     const audioPath = session?.audioPath ?? filePathFor(sessionId);
     await files.delete(audioPath).catch(() => undefined);
 

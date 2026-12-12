@@ -1,3 +1,5 @@
+import { LargeTitle } from "@/features/recordit/components";
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useCallback } from "react";
@@ -6,16 +8,14 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   Card,
   IconTile,
-  LargeTitle,
-  Screen,
+    Screen,
   colors,
   layout,
   radii,
   spacing,
   typography,
   type IconName,
-  type IconTone,
-} from "@/ui";
+  type IconTone} from "@/ui";
 
 interface ActionCardProps {
   readonly title: string;
@@ -34,9 +34,10 @@ function ActionCard({
   onPress,
   testID,
 }: ActionCardProps) {
+  useUiLanguage();
   return (
     <Card
-      accessibilityLabel={`${title}. ${body}`}
+      accessibilityLabel={tr(`${title}. ${body}`)}
       onPress={onPress}
       padding={spacing.xl}
       style={styles.actionCard}
@@ -45,7 +46,7 @@ function ActionCard({
       <IconTile icon={icon} size={52} tone={tone} />
       <View style={styles.actionText}>
         <Text style={styles.actionTitle}>{title}</Text>
-        <Text style={styles.actionBody}>{body}</Text>
+        <Text style={styles.actionBody}>{tr(body)}</Text>
       </View>
       <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
     </Card>
@@ -54,6 +55,7 @@ function ActionCard({
 
 /** RecordIt hub: the three entry points into our app. */
 export default function RecordItHubScreen() {
+  useUiLanguage();
   const onBack = useCallback((): void => {
     if (router.canGoBack()) {
       router.back();
@@ -72,7 +74,7 @@ export default function RecordItHubScreen() {
       >
         <View style={styles.header}>
           <Pressable
-            accessibilityLabel="Back to Tools"
+            accessibilityLabel={tr("Back to Tools")}
             accessibilityRole="button"
             hitSlop={layout.hitSlop}
             onPress={onBack}
@@ -83,34 +85,43 @@ export default function RecordItHubScreen() {
           </Pressable>
           <LargeTitle
             style={styles.title}
-            subtitle="Live captioning and study notes for HUST"
-            title="RecordIt"
+            subtitle={tr("Live captioning and study notes for HUST")}
+            title={tr("RecordIt")}
           />
         </View>
 
         <View style={styles.actions}>
+
           <ActionCard
-            body="Chinese or English lecture, live translation"
+            body={tr("Chinese or English lecture, live translation")}
             icon="mic-outline"
             onPress={() => router.push("/recordit/record")}
             testID="recordit-record-now"
-            title="Record now"
+            title={tr("Record now")}
             tone="coral"
           />
           <ActionCard
-            body="Your saved sessions and study packs"
+            body={tr("Your saved sessions and study packs")}
             icon="bookmark-outline"
             onPress={() => router.push("/recordit/saved")}
             testID="recordit-saved"
-            title="Saved"
+            title={tr("Saved")}
             tone="mint"
           />
+            <ActionCard
+              body={tr("Generate from a saved transcript JSON")}
+              icon="document-text-outline"
+              onPress={() => router.push("/recordit/import")}
+              testID="recordit-import"
+              title={tr("Import transcript")}
+              tone="blue"
+            />
           <ActionCard
-            body="Processing mode and privacy"
+            body={tr("Processing mode and privacy")}
             icon="settings-outline"
             onPress={() => router.push("/recordit/settings")}
             testID="recordit-settings"
-            title="Settings"
+            title={tr("Settings")}
             tone="blue"
           />
         </View>
@@ -119,13 +130,10 @@ export default function RecordItHubScreen() {
           accessibilityRole="link"
           hitSlop={layout.hitSlop}
           onPress={() => router.push("/demo")}
-          style={({ pressed }) => [
-            styles.demoLink,
-            pressed && styles.pressed,
-          ]}
+          style={({ pressed }) => [styles.demoLink, pressed && styles.pressed]}
           testID="recordit-demo-link"
         >
-          <Text style={styles.demoLabel}>Demo &amp; diagnostics</Text>
+          <Text style={styles.demoLabel}>{tr("Demo &amp; diagnostics")}</Text>
         </Pressable>
       </Screen>
     </View>
@@ -138,6 +146,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
+    width: "100%", maxWidth: 960, alignSelf: "center",
     paddingBottom: spacing.xxxl,
     paddingHorizontal: layout.screenPadding,
     paddingTop: spacing.sm,
@@ -170,12 +179,12 @@ const styles = StyleSheet.create({
     minHeight: 104,
   },
   actionText: {
-    flex: 1,
+    flex: 1, minWidth: 0,
     gap: spacing.xs,
   },
   actionTitle: {
     ...typography.title,
-    color: colors.textPrimary,
+    color: "#C05616",
   },
   actionBody: {
     ...typography.body,

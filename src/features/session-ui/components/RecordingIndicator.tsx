@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import type { JSX } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -7,8 +8,7 @@ import {
   radii,
   shadow,
   spacing,
-  typography,
-} from "@/ui";
+  typography} from "@/ui";
 
 export interface RecordingIndicatorProps {
   readonly status: RecorderStatus;
@@ -53,6 +53,7 @@ export function RecordingIndicator({
   onStop,
   busy = false,
 }: RecordingIndicatorProps): JSX.Element {
+  useUiLanguage();
   const label = LABELS[status];
   const isRecording = status === "recording";
   const isPaused = status === "paused";
@@ -62,7 +63,7 @@ export function RecordingIndicator({
   return (
     <View
       accessibilityRole="text"
-      accessibilityLabel={`Recording status: ${label}. Elapsed time ${time}.`}
+      accessibilityLabel={tr(`Recording status: ${label}. Elapsed time ${time}.`)}
       testID="recording-indicator"
       style={styles.card}
     >
@@ -84,7 +85,7 @@ export function RecordingIndicator({
           />
         </View>
         <Text style={styles.label} testID="recording-label">
-          {label}
+          {tr(label)}
         </Text>
       </View>
 
@@ -95,7 +96,7 @@ export function RecordingIndicator({
       <View style={styles.controls}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={isPaused ? "Resume recording" : "Pause recording"}
+          accessibilityLabel={tr(isPaused ? "Resume recording" : "Pause recording")}
           accessibilityState={{ disabled: !canControl }}
           disabled={!canControl}
           testID="recording-toggle"
@@ -114,13 +115,13 @@ export function RecordingIndicator({
               !canControl && styles.controlLabelDisabled,
             ]}
           >
-            {isPaused ? "Resume" : "Pause"}
+            {tr(isPaused ? "Resume" : "Pause")}
           </Text>
         </Pressable>
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Stop recording"
+          accessibilityLabel={tr("Stop recording")}
           accessibilityState={{ disabled: !canControl }}
           disabled={!canControl}
           testID="recording-stop"
@@ -139,8 +140,7 @@ export function RecordingIndicator({
               !canControl && styles.controlLabelDisabled,
             ]}
           >
-            Stop
-          </Text>
+            {tr("Stop")}</Text>
         </Pressable>
       </View>
     </View>

@@ -1,3 +1,4 @@
+import {tr,useUiLanguage} from "@/features/recordit/i18n";
 import { router } from "expo-router";
 import { useCallback } from "react";
 import { StyleSheet, View } from "react-native";
@@ -140,6 +141,7 @@ function DisabledAppList({ apps }: { readonly apps: readonly AppEntry[] }) {
 
 /** Tools tab: the Hustoday-style catalog. RecordIt is the only live app. */
 export default function ToolsScreen() {
+  useUiLanguage();
   const openRecordIt = useCallback((): void => {
     router.push("/recordit");
   }, []);
@@ -167,7 +169,7 @@ export default function ToolsScreen() {
             accessibilityLabel="RecordIt. Record a lecture and get notes"
             icon={RECORDIT.icon}
             onPress={openRecordIt}
-            subtitle={RECORDIT.subtitle}
+            subtitle={tr(RECORDIT.subtitle)}
             testID="tool-recordit"
             title={RECORDIT.title}
             tone={RECORDIT.tone}

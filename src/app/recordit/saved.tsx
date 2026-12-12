@@ -1,6 +1,8 @@
+import { LargeTitle, PrimaryButton } from "@/features/recordit/components";
+import { tr, useUiLanguage, formatUiDate } from "@/features/recordit/i18n";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { router, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useState, useRef } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -9,12 +11,12 @@ import {
   View,
 } from "react-native";
 
-import type { LecturePackV2 } from "@/domain/lecturepack-v2";
+import type { LecturePack as LecturePackV2 } from "@/domain/lecturepack-v3";
 import {
-  formatGeneratedAt,
   getSavedRepositories,
   getStudyPackEntry,
   listSavedSessions,
+  removeStudyPack,
   type SavedSessionSummary,
 } from "@/features/study-pack-ui";
 import { getSavedStorageWarning } from "@/features/session-ui/browser-repositories";
@@ -22,25 +24,28 @@ import {
   Badge,
   Card,
   EmptyState,
-  LargeTitle,
-  ListRow,
-  Pill,
-  PrimaryButton,
-  Screen,
+    Pill,
+    Screen,
   colors,
   layout,
   radii,
   spacing,
-  typography,
-} from "@/ui";
+  typography} from "@/ui";
 
 /** Milliseconds in one minute. */
 const MS_PER_MINUTE = 60_000;
 
-function MetaRow({ label, value }: { readonly label: string; readonly value: string }) {
+function MetaRow({
+  label,
+  value,
+}: {
+  readonly label: string;
+  readonly value: string;
+}) {
+  useUiLanguage();
   return (
     <View style={styles.metaRow}>
-      <Text style={styles.metaLabel}>{label}</Text>
+      <Text style={styles.metaLabel}>{tr(label)}</Text>
       <Text numberOfLines={2} style={styles.metaValue}>
         {value}
       </Text>
@@ -57,18 +62,18 @@ function latestDemoPack(): LecturePackV2 | null {
 /** Label of the study pack stored for a session. */
 function packLabel(pack: SavedSessionSummary["pack"]): string {
   if (pack === "cloud") {
-    return "Cloud study pack";
+    return tr("Cloud study pack");
   }
   return pack === "local_extractive"
-    ? "On-device study pack"
-    : "No study pack yet";
+    ? tr("On-device study pack")
+    : tr("No study pack yet");
 }
 
 /** Second line of a session row: date, length, transcript size and pack. */
 function sessionSubtitle(session: SavedSessionSummary): string {
   const minutes = Math.max(1, Math.round(session.durationMs / MS_PER_MINUTE));
   const lineCount = `${session.segmentCount} ${session.segmentCount === 1 ? "line" : "lines"}`;
-  return `${formatGeneratedAt(session.startedAt)} · ${minutes} min · ${lineCount} · ${packLabel(session.pack)}`;
+  return `${tr(formatUiDate(session.startedAt))} · ${tr(`${minutes} min`)} · ${tr(lineCount)} · ${packLabel(session.pack)}`;
 }
 
 /**
@@ -89,32 +94,33 @@ async function loadSavedSessions(): Promise<readonly SavedSessionSummary[]> {
 
 /** The demo replay pack: labelled as a demo and always ready to open. */
 function DemoPackCard({ pack }: { readonly pack: LecturePackV2 }) {
+  useUiLanguage();
   const isCloud = pack.provenance.generator === "cloud";
   return (
     <Card style={styles.card} testID="saved-demo-card">
       <View style={styles.cardHeader}>
-        <Text style={styles.cardTitle}>Demo replay pack</Text>
-        <Badge label="DEMO" testID="saved-demo-badge" tone="mock" />
+        <Text style={styles.cardTitle}>{tr("Demo replay pack")}</Text>
+        <Badge label={tr("DEMO")} testID="saved-demo-badge" tone="mock" />
         <Pill
-          label={isCloud ? "Cloud" : "On-device"}
+          label={tr(isCloud ? "Cloud" : "On-device")}
           size="sm"
           variant={isCloud ? "outline" : "mint"}
         />
       </View>
       <View style={styles.meta}>
-        <MetaRow label="Session" value={pack.session.id} />
+        <MetaRow label={tr("Session")} value={pack.session.id} />
         <MetaRow
-          label="Date"
-          value={formatGeneratedAt(pack.session.startedAt)}
+          label={tr("Date")}
+          value={formatUiDate(pack.session.startedAt)}
         />
         <MetaRow
-          label="Provenance"
+          label={tr("Provenance")}
           value={isCloud ? "Cloud summary" : "On-device extractive"}
         />
       </View>
       <PrimaryButton
         fullWidth
-        label="Open study pack"
+        label={tr("Open study pack")}
         onPress={() => router.push("/study")}
         testID="saved-open-pack"
       />
@@ -127,18 +133,42 @@ function DemoPackCard({ pack }: { readonly pack: LecturePackV2 }) {
  * the demo replay pack on top when one is registered.
  */
 export default function SavedScreen() {
+  useUiLanguage();
+  const params = useLocalSearchParams();
+  const packsOnly = params.filter === "packs";
   // `null` until the saved sessions have been listed.
-  const [sessions, setSessions] = useState<readonly SavedSessionSummary[] | null>(
-    null,
-  );
+  const [sessions, setSessions] = useState<
+    readonly SavedSessionSummary[] | null
+  >(null);
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const deletingRef = useRef(false);
+  const confirmDelete = async () => {
+    if (!pendingDelete || deletingRef.current) return;
+    deletingRef.current = true; setDeleting(true); setDeleteError("");
+    try {
+      const repos = await getSavedRepositories();
+      if (!repos) throw new Error("Saved storage is unavailable.");
+      await repos.sessions.deleteSession(pendingDelete);
+      await repos.segments.deleteSegmentsBySession(pendingDelete);
+      removeStudyPack(pendingDelete);
+      const rows = await listSavedSessions(repos);
+      setSessions(packsOnly ? rows.filter(row => row.pack !== null) : rows);
+      setPendingDelete(null);
+    } catch { setDeleteError("Delete failed. Your record is still available. Try again."); }
+    finally { deletingRef.current = false; setDeleting(false); }
+  };
   const demoPack = latestDemoPack();
   const storageWarning = getSavedStorageWarning();
 
   const loadOnFocus = useCallback((): void => {
     // A load that finishes after the screen is gone only updates an unmounted
     // screen, which is a no-op.
-    void loadSavedSessions().then(setSessions);
-  }, []);
+    void loadSavedSessions().then((rows) =>
+      setSessions(packsOnly ? rows.filter((row) => row.pack !== null) : rows),
+    );
+  }, [packsOnly]);
 
   // The screen is focused when it mounts, so this keeps the first load, and
   // again every time the user returns to it, for example from a session that
@@ -163,7 +193,7 @@ export default function SavedScreen() {
       >
         <View style={styles.header}>
           <Pressable
-            accessibilityLabel="Back to RecordIt"
+            accessibilityLabel={tr("Back to RecordIt")}
             accessibilityRole="button"
             hitSlop={layout.hitSlop}
             onPress={onBack}
@@ -174,13 +204,13 @@ export default function SavedScreen() {
           </Pressable>
           <LargeTitle
             style={styles.title}
-            subtitle="Your sessions on this device"
-            title="Saved"
+            subtitle={tr("Your sessions on this device")}
+            title={tr(packsOnly ? "Study Packs" : "Saved")}
           />
         </View>
         {storageWarning === null ? null : (
           <Text style={styles.storageWarning} testID="saved-storage-warning">
-            {storageWarning}
+            {tr(storageWarning)}
           </Text>
         )}
 
@@ -199,10 +229,10 @@ export default function SavedScreen() {
                 label: "Record now",
                 onPress: () => router.push("/recordit/record"),
               }}
-              body="Finish a recording to save a study pack on this device."
+              body={tr("Finish a recording to save a study pack on this device.")}
               icon="bookmark-outline"
               testID="saved-empty"
-              title="No saved sessions yet"
+              title={tr("No saved sessions yet")}
               tone="mint"
             />
           </View>
@@ -212,19 +242,32 @@ export default function SavedScreen() {
             {sessions.length === 0 ? null : (
               <Card padding={0} style={styles.list} testID="saved-sessions">
                 {sessions.map((session) => (
-                  <ListRow
-                    icon="school-outline"
-                    key={session.sessionId}
-                    onPress={() => {
-                      router.push({
-                        pathname: "/recordit/session",
-                        params: { sessionId: session.sessionId },
-                      });
-                    }}
-                    subtitle={sessionSubtitle(session)}
-                    testID={`saved-session-${session.sessionId}`}
-                    title={session.title === "" ? "Lecture" : session.title}
-                  />
+                  <View key={session.sessionId} style={styles.courseRow}>
+                    <View style={styles.courseMain}>
+                      <Pressable accessibilityRole="button" accessibilityLabel={`${session.title || tr("Lecture")}. ${sessionSubtitle(session)}`}
+                        testID={`saved-session-${session.sessionId}`} style={styles.courseOpen}
+                        onPress={() => router.push({pathname:"/recordit/session",params:{sessionId:session.sessionId}})}>
+                        <View style={styles.courseCopy}>
+                          <Text numberOfLines={2} style={styles.courseTitle}>{session.title || tr("Lecture")}</Text>
+                          <Text numberOfLines={3} style={styles.courseSubtitle}>{sessionSubtitle(session)}</Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={20} color={colors.textTertiary}/>
+                      </Pressable>
+                      <Pressable accessibilityRole="button" accessibilityLabel={`${tr("Delete")} ${session.title || tr("Lecture")}`}
+                        testID={`saved-delete-${session.sessionId}`} disabled={deleting}
+                        style={styles.quickDelete} onPress={() => {setDeleteError("");setPendingDelete(session.sessionId);}}>
+                        <Ionicons name="trash-outline" size={22} color="#C05616"/>
+                      </Pressable>
+                    </View>
+                    {pendingDelete === session.sessionId && <View style={styles.deleteConfirmation} testID="saved-delete-confirmation">
+                      <Text style={styles.courseSubtitle}>{tr("Delete this record and its transcript and study pack?")}</Text>
+                      <View style={styles.deleteActions}>
+                        <PrimaryButton label={deleting?"Deleting…":"Delete"} testID="saved-delete-confirm" disabled={deleting} onPress={()=>{void confirmDelete();}}/>
+                        <PrimaryButton label="Cancel" testID="saved-delete-cancel" variant="secondary" disabled={deleting} onPress={()=>{setPendingDelete(null);setDeleteError("");}}/>
+                      </View>
+                      {deleteError!==""&&<Text accessibilityRole="alert" style={{fontSize:16,lineHeight:24,color:colors.danger}}>{tr(deleteError)}</Text>}
+                    </View>}
+                  </View>
                 ))}
               </Card>
             )}
@@ -236,11 +279,22 @@ export default function SavedScreen() {
 }
 
 const styles = StyleSheet.create({
+  courseRow:{borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:colors.separator},
+  courseMain:{flexDirection:"row",alignItems:"center",paddingRight:8},
+  courseOpen:{flex:1,minWidth:0,flexDirection:"row",alignItems:"center",gap:8,padding:16,minHeight:88},
+  courseCopy:{flex:1,minWidth:0,gap:6},
+  courseTitle:{fontSize:18,lineHeight:27,fontWeight:"600",color:colors.textPrimary},
+  courseSubtitle:{fontSize:16,lineHeight:24,color:colors.textSecondary},
+  quickDelete:{minWidth:48,minHeight:48,alignItems:"center",justifyContent:"center"},
+  deleteConfirmation:{padding:16,gap:12,backgroundColor:"#FFF7ED"},
+  deleteActions:{flexDirection:"row",flexWrap:"wrap",gap:10},
+
   root: {
     backgroundColor: colors.background,
     flex: 1,
   },
   content: {
+    width: "100%", maxWidth: 960, alignSelf: "center",
     paddingBottom: spacing.xxxl,
     paddingHorizontal: layout.screenPadding,
     paddingTop: spacing.sm,

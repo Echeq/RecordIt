@@ -28,8 +28,6 @@ export {
   type RuntimeCredentials,
 } from "./credentials";
 export {
-  handleStudyPack,
-  handleStudyPackMerge,
   handleTranslate,
   type HandlerDeps,
   type HandlerResult,

@@ -7,7 +7,7 @@
 
 import type { SQLiteBindValue } from "expo-sqlite";
 
-import type { LecturePackV2 } from "../lecturepack-v2";
+import type { LecturePack } from "../lecturepack-v3";
 import type {
   ConsentRecord,
   ConsentScope,
@@ -30,6 +30,8 @@ export interface SessionRow {
   readonly audio_path: string | null;
   readonly duration_ms: number | null;
   readonly pack_status: string;
+  readonly source_language?: string | null;
+  readonly study_pack_language?: string | null;
 }
 
 export interface ConsentRow {
@@ -98,6 +100,10 @@ export function mapSession(row: SessionRow): Session {
     audioPath: row.audio_path ?? undefined,
     durationMs: row.duration_ms ?? undefined,
     packStatus: row.pack_status as Session["packStatus"],
+    sourceLanguage: (row.source_language ??
+      undefined) as Session["sourceLanguage"],
+    studyPackLanguage: (row.study_pack_language ??
+      undefined) as Session["studyPackLanguage"],
   };
 }
 
@@ -114,6 +120,8 @@ export function sessionValues(session: Session): SQLiteBindValue[] {
     session.audioPath ?? null,
     session.durationMs ?? null,
     session.packStatus,
+    session.sourceLanguage ?? null,
+    session.studyPackLanguage ?? null,
   ];
 }
 
@@ -197,7 +205,7 @@ export function mapStudyPack(row: StudyPackRow): StudyPackRecord {
   return {
     sessionId: row.session_id,
     schemaVersion: row.schema_version,
-    content: JSON.parse(row.content) as LecturePackV2,
+    content: JSON.parse(row.content) as LecturePack,
     generator: row.generator as StudyPackRecord["generator"],
     status: row.status as StudyPackRecord["status"],
     updatedAt: row.updated_at,

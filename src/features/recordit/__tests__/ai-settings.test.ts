@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
 
 interface StorageLike {
   getItem(key: string): string | null;
@@ -65,7 +72,10 @@ interface FetchCallInit {
 const originalFetch = globalThis.fetch;
 const originalEnv = process.env.EXPO_PUBLIC_API_BASE_URL;
 const originalNodeEnv = process.env.NODE_ENV;
-const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+const originalStorage = Object.getOwnPropertyDescriptor(
+  globalThis,
+  "localStorage",
+);
 const originalSessionStorage = Object.getOwnPropertyDescriptor(
   globalThis,
   "sessionStorage",
@@ -149,7 +159,7 @@ describe("recordit AI settings", () => {
     ]);
   });
 
-  it("saves and reloads from localStorage when remembered", () => {
+  it("persists provider metadata but never API secrets", () => {
     const storage = createStorage();
     installStorage(storage);
     const ai = freshAi();
@@ -171,18 +181,22 @@ describe("recordit AI settings", () => {
     );
     const raw = storage.getItem(STORAGE_KEY);
     expect(raw).not.toBeNull();
-    expect(JSON.parse(raw ?? "{}")).toMatchObject({ apiKey: "sk-test" });
+    expect(JSON.parse(raw ?? "{}")).toMatchObject({
+      apiKey: "",
+      transcriptionApiKey: "",
+      remember: false,
+    });
 
     const reloaded = freshAi();
     expect(reloaded.loadAiSettings()).toEqual({
-      apiKey: "sk-test",
+      apiKey: "",
       baseUrl: "https://api.example.test/v1",
       chatModel: "gpt-4o",
       transcribeModel: "whisper-large-v3",
-      transcriptionApiKey: "sk-transcribe",
+      transcriptionApiKey: "",
       transcriptionBaseUrl: "https://asr.example.test/v1",
       provider: "openai",
-      remember: true,
+      remember: false,
     });
   });
 
@@ -244,17 +258,15 @@ describe("recordit AI settings", () => {
     expect(ai.normalizePpioBaseUrl("https://api.ppio.com/openai/v1")).toBe(
       "https://api.ppio.com/openai/v1",
     );
-    expect(
-      ai.normalizePpioBaseUrl("https://api.ppinfra.com/v3/openai"),
-    ).toBe("https://api.ppio.com/openai/v1");
+    expect(ai.normalizePpioBaseUrl("https://api.ppinfra.com/v3/openai")).toBe(
+      "https://api.ppio.com/openai/v1",
+    );
     expect(ai.normalizePpioBaseUrl("https://api.deepseek.com")).toBe(
       "https://api.deepseek.com",
     );
     expect(ai.isPpioBaseUrl("https://api.ppio.com/openai")).toBe(true);
     expect(ai.ppioBaseUrlNeedsV1("https://api.ppio.com/openai")).toBe(true);
-    expect(ai.ppioBaseUrlNeedsV1("https://api.ppio.com/openai/v1")).toBe(
-      false,
-    );
+    expect(ai.ppioBaseUrlNeedsV1("https://api.ppio.com/openai/v1")).toBe(false);
   });
 
   it("normalizes a stored PPIO base URL while loading", () => {
@@ -272,9 +284,7 @@ describe("recordit AI settings", () => {
     );
     const ai = freshAi();
 
-    expect(ai.loadAiSettings().baseUrl).toBe(
-      "https://api.ppio.com/openai/v1",
-    );
+    expect(ai.loadAiSettings().baseUrl).toBe("https://api.ppio.com/openai/v1");
   });
 
   it("exposes the three PPIO chat model tiers", () => {
@@ -322,16 +332,15 @@ describe("recordit AI settings", () => {
       ),
     );
     process.env.EXPO_PUBLIC_API_BASE_URL = "https://proxy.test/";
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse({
-          configured: true,
-          baseUrl: "https://api.example.test/v1",
-          chatModel: "gpt-4o",
-          transcribeModel: "whisper-1",
-          provider: "generic",
-          source: "runtime",
-        }),
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse({
+        configured: true,
+        baseUrl: "https://api.example.test/v1",
+        chatModel: "gpt-4o",
+        transcribeModel: "whisper-1",
+        provider: "generic",
+        source: "runtime",
+      }),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -354,7 +363,6 @@ describe("recordit AI settings", () => {
       baseUrl: "https://api.example.test/v1",
       chatModel: "gpt-4o",
       transcribeModel: "whisper-1",
-      transcriptionApiKey: "",
       transcriptionBaseUrl: "https://api.openai.com/v1",
       provider: "generic",
     });
@@ -414,16 +422,15 @@ describe("recordit AI settings", () => {
       ),
     );
     process.env.EXPO_PUBLIC_API_BASE_URL = "https://proxy.test/";
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse({
-          configured: true,
-          baseUrl: "https://api.ppio.com/openai/v1",
-          chatModel: "zai-org/glm-5.3-flash",
-          transcribeModel: "whisper-1",
-          provider: "generic",
-          source: "runtime",
-        }),
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse({
+        configured: true,
+        baseUrl: "https://api.ppio.com/openai/v1",
+        chatModel: "zai-org/glm-5.3-flash",
+        transcribeModel: "whisper-1",
+        provider: "generic",
+        source: "runtime",
+      }),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -457,13 +464,12 @@ describe("recordit AI settings", () => {
       ),
     );
     process.env.EXPO_PUBLIC_API_BASE_URL = "";
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse({
-          configured: true,
-          provider: "openai",
-          source: "runtime",
-        }),
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse({
+        configured: true,
+        provider: "openai",
+        source: "runtime",
+      }),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -492,9 +498,8 @@ describe("recordit AI settings", () => {
     );
     installStorage(storage);
     process.env.EXPO_PUBLIC_API_BASE_URL = "";
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse({ configured: false }),
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse({ configured: false }),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -517,9 +522,8 @@ describe("recordit AI settings", () => {
 
   it("does not call the proxy when no key is stored", async () => {
     installStorage(createStorage());
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse({ configured: false }),
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse({ configured: false }),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -564,9 +568,8 @@ describe("recordit AI settings", () => {
         }),
       ),
     );
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse({ configured: false }),
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse({ configured: false }),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -589,17 +592,17 @@ describe("recordit AI settings", () => {
         }),
       ),
     );
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse(
-          {
-            error: {
-              code: "settings_locked",
-              message: "Settings are locked. Enter the admin token from the proxy logs (Settings → AI API → Admin token).",
-            },
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse(
+        {
+          error: {
+            code: "settings_locked",
+            message:
+              "Settings are locked. Enter the admin token from the proxy logs (Settings → AI API → Admin token).",
           },
-          401,
-        ),
+        },
+        401,
+      ),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -628,9 +631,8 @@ describe("recordit AI settings", () => {
       }),
     );
     installStorage(storage);
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse({ configured: false }),
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse({ configured: false }),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -693,14 +695,13 @@ describe("recordit AI settings", () => {
 
   it("POSTs a chat credential test and returns a typed ok result", async () => {
     process.env.EXPO_PUBLIC_API_BASE_URL = "https://proxy.test/";
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse({
-          ok: true,
-          detail: "Chat model responded.",
-          model: "gpt-4o-mini",
-          baseUrl: "https://api.openai.com/v1",
-        }),
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse({
+        ok: true,
+        detail: "Chat model responded.",
+        model: "gpt-4o-mini",
+        baseUrl: "https://api.openai.com/v1",
+      }),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -727,9 +728,8 @@ describe("recordit AI settings", () => {
   });
 
   it("maps a 401 credential test to locked", async () => {
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse({ error: { code: "settings_locked" } }, 401),
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse({ error: { code: "settings_locked" } }, 401),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -744,17 +744,16 @@ describe("recordit AI settings", () => {
   });
 
   it("maps a provider error credential test to a typed message", async () => {
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse(
-          {
-            error: {
-              code: "provider_error",
-              message: "The model `whisper-1` does not exist.",
-            },
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse(
+        {
+          error: {
+            code: "provider_error",
+            message: "The model `whisper-1` does not exist.",
           },
-          502,
-        ),
+        },
+        502,
+      ),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -783,20 +782,19 @@ describe("recordit AI settings", () => {
     );
     installStorage(storage);
     process.env.EXPO_PUBLIC_API_BASE_URL = "https://proxy.test/";
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse({
-          configured: true,
-          baseUrl: "https://api.example.test/v1",
-          chatModel: "chat-model-x",
-          transcribeModel: "whisper-1",
-          provider: "generic",
-          transcription: {
-            configured: false,
-            baseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
-          },
-          source: "runtime",
-        }),
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse({
+        configured: true,
+        baseUrl: "https://api.example.test/v1",
+        chatModel: "chat-model-x",
+        transcribeModel: "whisper-1",
+        provider: "generic",
+        transcription: {
+          configured: false,
+          baseUrl: DEFAULT_TRANSCRIPTION_BASE_URL,
+        },
+        source: "runtime",
+      }),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -825,14 +823,14 @@ describe("recordit AI settings", () => {
 
     const stored = JSON.parse(storage.getItem(STORAGE_KEY) ?? "{}");
     expect(stored).toEqual({
-      apiKey: "sk-chat",
+      apiKey: "",
       baseUrl: "https://api.example.test/v1",
       chatModel: "chat-model-x",
       transcribeModel: "whisper-1",
       transcriptionApiKey: "",
       transcriptionBaseUrl: "https://api.openai.com/v1",
       provider: "generic",
-      remember: true,
+      remember: false,
     });
   });
 
@@ -851,9 +849,8 @@ describe("recordit AI settings", () => {
         }),
       ),
     );
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse({ error: { message: "Settings are locked." } }, 401),
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse({ error: { message: "Settings are locked." } }, 401),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -867,9 +864,8 @@ describe("recordit AI settings", () => {
   });
 
   it("returns locked without a request when no admin token is set", async () => {
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse({ ok: true }),
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse({ ok: true }),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -949,9 +945,8 @@ describe("recordit local model choice", () => {
     installStorage(storage);
     storage.setItem(LOCAL_MODEL_KEY, JSON.stringify("small"));
     process.env.EXPO_PUBLIC_API_BASE_URL = "";
-    const fetchMock = jest.fn(
-      async (_input: string, _init?: FetchCallInit) =>
-        jsonResponse({ configured: true, provider: "openai", source: "runtime" }),
+    const fetchMock = jest.fn(async (_input: string, _init?: FetchCallInit) =>
+      jsonResponse({ configured: true, provider: "openai", source: "runtime" }),
     );
     (globalThis as { fetch?: unknown }).fetch = fetchMock;
     const ai = freshAi();
@@ -966,7 +961,6 @@ describe("recordit local model choice", () => {
       baseUrl: "https://api.openai.com/v1",
       chatModel: "gpt-4o-mini",
       transcribeModel: "whisper-1",
-      transcriptionApiKey: "",
       transcriptionBaseUrl: "https://api.openai.com/v1",
       provider: "openai",
     });

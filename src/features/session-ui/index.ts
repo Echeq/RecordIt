@@ -26,7 +26,6 @@ export type {
 
 export {
   createStudyPackPort,
-  selectStudyPackGenerator,
 } from "./study-pack-port";
 export type { StudyPackPortOptions } from "./study-pack-port";
 

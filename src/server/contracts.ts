@@ -32,9 +32,7 @@ export type AudioMimeType = (typeof ALLOWED_AUDIO_MIME_TYPES)[number];
 export const MAX_TRANSCRIBE_AUDIO_BYTES = 10 * 1024 * 1024;
 
 /** Returns true when `value` is an accepted raw-audio MIME type. */
-export function isAllowedAudioMimeType(
-  value: string,
-): value is AudioMimeType {
+export function isAllowedAudioMimeType(value: string): value is AudioMimeType {
   return (ALLOWED_AUDIO_MIME_TYPES as readonly string[]).includes(value);
 }
 
@@ -337,6 +335,19 @@ function isSupportedPair(source: SourceLang, target: TargetLang): boolean {
   return SUPPORTED_PAIRS.has(`${source}:${target}`);
 }
 
+/** Course metadata also supports same-language study packs. Translation keeps its own rules. */
+const STUDY_PACK_PAIRS: ReadonlySet<string> = new Set([
+  ...SUPPORTED_PAIRS,
+  "zh:zh",
+  "en:en",
+]);
+function isSupportedStudyPackPair(
+  source: SourceLang,
+  target: TargetLang,
+): boolean {
+  return STUDY_PACK_PAIRS.has(`${source}:${target}`);
+}
+
 function readArray(
   obj: Obj,
   key: string,
@@ -550,7 +561,7 @@ function readSession(
 
   if (
     targetLanguage !== undefined &&
-    !isSupportedPair(sourceLanguage ?? "zh", targetLanguage)
+    !isSupportedStudyPackPair(sourceLanguage ?? "zh", targetLanguage)
   ) {
     errors.push(
       `session.sourceLanguage: unsupported language pair ${
@@ -559,11 +570,7 @@ function readSession(
     );
   }
 
-  if (
-    startedAt !== undefined &&
-    endedAt !== undefined &&
-    endedAt < startedAt
-  ) {
+  if (startedAt !== undefined && endedAt !== undefined && endedAt < startedAt) {
     errors.push("session.endedAt: must not be before startedAt");
   }
 
@@ -634,23 +641,11 @@ export function validateStudyPackBody(
       const startMs = readNumber(entry, "startMs", base, errors);
       const endMs = readNumber(entry, "endMs", base, errors);
       const zh = readString(entry, "zh", base, errors);
-      const confidence = readUnitInterval(
-        entry,
-        "confidence",
-        base,
-        errors,
-      );
-      if (
-        startMs !== undefined &&
-        endMs !== undefined &&
-        endMs < startMs
-      ) {
+      const confidence = readUnitInterval(entry, "confidence", base, errors);
+      if (startMs !== undefined && endMs !== undefined && endMs < startMs) {
         errors.push(`${base}.endMs: must not be before startMs`);
       }
-      if (
-        segmentIndex !== undefined &&
-        segmentIndex < 0
-      ) {
+      if (segmentIndex !== undefined && segmentIndex < 0) {
         errors.push(`${base}.index: must not be negative`);
       }
       if (
@@ -758,7 +753,10 @@ export function validateStudyPackMergeBody(
   const packs: LecturePackV2[] = [];
   const rawPacks = readArray(body, "packs", "", errors);
   if (rawPacks !== undefined) {
-    if (rawPacks.length < MIN_MERGE_PACKS || rawPacks.length > MAX_MERGE_PACKS) {
+    if (
+      rawPacks.length < MIN_MERGE_PACKS ||
+      rawPacks.length > MAX_MERGE_PACKS
+    ) {
       errors.push(
         `packs: expected between ${MIN_MERGE_PACKS} and ${MAX_MERGE_PACKS} entries`,
       );

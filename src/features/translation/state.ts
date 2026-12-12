@@ -15,14 +15,8 @@ import type {
   TranslationLane,
 } from "../../domain/types";
 import type { TranslationRepository } from "../../domain/repositories";
-import {
-  ConfidenceTracker,
-  LatencyTracker,
-  decideEngine,
-} from "./policy";
-import {
-  isSupportedPair,
-} from "./types";
+import { ConfidenceTracker, LatencyTracker, decideEngine } from "./policy";
+import { isSupportedPair } from "./types";
 import type {
   SourceLang,
   TargetLang,
@@ -34,10 +28,7 @@ import type {
 
 /** Consent lookup, either as a function or as a provider object. */
 export type ConsentProvider =
-  | ((
-      scope: ConsentScope,
-      sessionId: string,
-    ) => boolean | Promise<boolean>)
+  | ((scope: ConsentScope, sessionId: string) => boolean | Promise<boolean>)
   | {
       hasConsent(
         scope: ConsentScope,
@@ -130,9 +121,7 @@ export interface LanguageStore {
 }
 
 /** Creates a language store that defaults to English. */
-export function createLanguageState(
-  initial: TargetLang = "en",
-): LanguageStore {
+export function createLanguageState(initial: TargetLang = "en"): LanguageStore {
   let state: LanguageState = { target: initial };
   const listeners = new Set<(lang: TargetLang) => void>();
 
@@ -346,6 +335,15 @@ export function createTranslationCoordinator(
     lang: TargetLang,
   ): Promise<TranslationResult> => {
     assertFinal(segment);
+    if (sourceLanguage === lang)
+      return {
+        segmentId: segment.id,
+        lang,
+        text: segment.zh,
+        lane: "on_device",
+        confidence: 1,
+        createdAt: Date.now(),
+      };
     assertPair(lang);
     setStatus("translating");
 
@@ -424,6 +422,15 @@ export function createTranslationCoordinator(
     lang: TargetLang,
   ): Promise<TranslationResult> => {
     assertFinal(segment);
+    if (sourceLanguage === lang)
+      return {
+        segmentId: segment.id,
+        lang,
+        text: segment.zh,
+        lane: "on_device",
+        confidence: 1,
+        createdAt: Date.now(),
+      };
     assertPair(lang);
     setStatus("translating");
 
@@ -441,7 +448,9 @@ export function createTranslationCoordinator(
         "translation_cloud",
         segment.sessionId,
       );
-      const blocked = consent ? "offline" : "cloud translation consent not granted";
+      const blocked = consent
+        ? "offline"
+        : "cloud translation consent not granted";
       const next: TranslationStatus = consent ? "degraded" : "blocked_consent";
       fail(blocked, next);
       throw new TranslationUnavailableError(next, blocked);

@@ -1,3 +1,6 @@
+import { PrimaryButton } from "@/features/recordit/components";
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
+import { GenerationStatus } from "@/features/study-pack-ui/components/GenerationStatus";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Link, Stack, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -32,20 +35,19 @@ import type {
 import {
   Card,
   Pill,
-  PrimaryButton,
-  Screen,
+    Screen,
   colors,
   layout,
   radii,
   spacing,
-  typography,
-} from "@/ui";
+  typography} from "@/ui";
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 export default function LiveSessionScreen() {
+  useUiLanguage();
   const params = useLocalSearchParams<{ pair?: string | string[] }>();
   const rawPair = Array.isArray(params.pair) ? params.pair[0] : params.pair;
   const pair = isLanguagePair(rawPair) ? rawPair : "zh-es";
@@ -80,8 +82,7 @@ export default function LiveSessionScreen() {
   // Stop drains the transcript first and only then stops the recorder, so the
   // screen must react from the moment the button is pressed.
   const busy = session.status === "stopping" || session.stopPending;
-  const active =
-    session.status === "recording" || session.status === "paused";
+  const active = session.status === "recording" || session.status === "paused";
   const stopped = session.status === "stopped";
   // A successful translation proves consent and the model are fine: the
   // global error card and the "cloud translation off" hint only make sense
@@ -110,12 +111,12 @@ export default function LiveSessionScreen() {
 
   const confirmDelete = (): void => {
     Alert.alert(
-      "Delete this session?",
-      "The audio file, transcript and translations will be removed from this device.",
+      tr("Delete this session?"),
+      tr("The audio file, transcript and translations will be removed from this device."),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: tr("Cancel"), style: "cancel" },
         {
-          text: "Delete",
+          text: tr("Delete"),
           style: "destructive",
           onPress: () => {
             void session.actions.deleteSession();
@@ -170,7 +171,7 @@ export default function LiveSessionScreen() {
         <Link href="/" asChild>
           <Pressable
             accessibilityRole="link"
-            accessibilityLabel="Back to home"
+            accessibilityLabel={tr("Back to home")}
             hitSlop={layout.hitSlop}
             style={({ pressed }) => [
               styles.back,
@@ -181,7 +182,7 @@ export default function LiveSessionScreen() {
           </Pressable>
         </Link>
         <View style={styles.headerText}>
-          <Text style={styles.headerTitle}>Live session</Text>
+          <Text style={styles.headerTitle}>{tr("Live session")}</Text>
           <Text style={styles.headerSubtitle}>{pairLabel(pair)}</Text>
         </View>
         <View style={styles.headerSpacer} />
@@ -190,11 +191,11 @@ export default function LiveSessionScreen() {
       {loadError !== undefined ? (
         <View style={styles.centered}>
           <Card style={styles.errorCard}>
-            <Text style={styles.errorTitle}>The session could not start</Text>
-            <Text style={styles.errorBody}>{loadError}</Text>
+            <Text style={styles.errorTitle}>{tr("The session could not start")}</Text>
+            <Text style={styles.errorBody}>{tr(loadError)}</Text>
             <PrimaryButton
-              label="Retry"
-              accessibilityLabel="Retry preparing the session"
+              label={tr("Retry")}
+              accessibilityLabel={tr("Retry preparing the session")}
               onPress={retry}
               size="sm"
               style={styles.retry}
@@ -204,7 +205,7 @@ export default function LiveSessionScreen() {
       ) : deps === null ? (
         <View style={styles.loading}>
           <ActivityIndicator size="large" color={colors.coral} />
-          <Text style={styles.loadingText}>Preparing the session…</Text>
+          <Text style={styles.loadingText}>{tr("Preparing the session…")}</Text>
         </View>
       ) : consent === null ? (
         <ScrollView
@@ -217,6 +218,7 @@ export default function LiveSessionScreen() {
             cloudTranscription={deps?.cloudTranscription ?? false}
             cloudConfigured={deps?.cloudConfigured ?? false}
             cloudTranslationDefault={deps?.translationApiMode ?? false}
+            cloudSummaryDefault={deps?.cloudSummaryDefault}
           />
         </ScrollView>
       ) : (
@@ -242,15 +244,17 @@ export default function LiveSessionScreen() {
                 }}
               />
             ) : (
-              <Pill label="ZH" variant="neutral" testID="lang-static-zh" />
+              <Pill label={tr("ZH")} variant="neutral" testID="lang-static-zh" />
             )}
             <Text style={styles.asrLabel}>{session.asrLabel}</Text>
           </View>
 
           {session.transcriptionLoading ? (
-            <Text style={styles.transcriptionLoading} testID="transcription-loading">
-              Loading transcription engine…
-            </Text>
+            <Text
+              style={styles.transcriptionLoading}
+              testID="transcription-loading"
+            >
+              {tr("Loading transcription engine…")}</Text>
           ) : null}
 
           {session.degraded !== undefined &&
@@ -264,8 +268,7 @@ export default function LiveSessionScreen() {
 
           {session.degraded === "cloud_consent_denied" && noTranslations ? (
             <Text style={styles.cloudHint} testID="cloud-translation-off-hint">
-              Cloud translation off — enable in Settings.
-            </Text>
+              {tr("Cloud translation off — enable in Settings.")}</Text>
           ) : null}
 
           {session.translationError !== undefined && noTranslations ? (
@@ -275,18 +278,15 @@ export default function LiveSessionScreen() {
               accessibilityRole="alert"
             >
               <Text style={styles.translationErrorTitle}>
-                Translation failed
-              </Text>
+                {tr("Translation failed")}</Text>
               <Text selectable style={styles.translationErrorMessage}>
                 {session.translationError}
               </Text>
               <Text style={styles.translationErrorHint}>
-                Open Settings → Translation + Study Pack → API → Test connection
-                to verify the key.
-              </Text>
+                {tr("Open Settings → Translation + Study Pack → API → Test connection to verify the key.")}</Text>
               <PrimaryButton
-                label="Open Settings"
-                accessibilityLabel="Open translation settings"
+                label={tr("Open Settings")}
+                accessibilityLabel={tr("Open translation settings")}
                 onPress={() => router.push("/recordit/settings")}
                 size="sm"
                 style={styles.translationErrorAction}
@@ -297,7 +297,7 @@ export default function LiveSessionScreen() {
 
           {session.error !== undefined ? (
             <View style={styles.errorDetails} testID="session-error-details">
-              <Text style={styles.errorDetailsLabel}>Details</Text>
+              <Text style={styles.errorDetailsLabel}>{tr("Details")}</Text>
               <Text selectable style={styles.inlineError}>
                 {session.error}
               </Text>
@@ -306,8 +306,8 @@ export default function LiveSessionScreen() {
 
           {!active && session.status !== "stopped" ? (
             <PrimaryButton
-              label="Start recording"
-              accessibilityLabel="Start recording"
+              label={tr("Start recording")}
+              accessibilityLabel={tr("Start recording")}
               onPress={() => void session.actions.start()}
               fullWidth
             />
@@ -315,22 +315,32 @@ export default function LiveSessionScreen() {
 
           {mockTranslationHint ? (
             <Text style={styles.stubHint} testID="stub-translation-hint">
-              {"Translations are running in stub mode. Add an API key in Settings → Translation + Study Pack → API."}
+              {
+                tr("Translations are running in stub mode. Add an API key in Settings → Translation + Study Pack → API.")
+              }
             </Text>
           ) : null}
 
           <View style={styles.lane}>
             <DualLane
               rows={session.rows}
-              listening={session.status === "recording" || session.status === "armed"}
+              listening={
+                session.status === "recording" || session.status === "armed"
+              }
             />
           </View>
 
           <View style={styles.footer}>
+            {stopped && session.packStatus === "generating" && (
+              <GenerationStatus
+                progress={session.packProgress}
+                onCancel={() => session.actions.cancelPack()}
+              />
+            )}
             {stopped && session.packStatus === "generating" ? (
               <PrimaryButton
-                label="Generating study pack…"
-                accessibilityLabel="Generating the study pack"
+                label={tr("Generating study pack…")}
+                accessibilityLabel={tr("Generating the study pack")}
                 onPress={() => undefined}
                 loading
                 fullWidth
@@ -338,8 +348,8 @@ export default function LiveSessionScreen() {
               />
             ) : stopped && session.packStatus === "ready" ? (
               <PrimaryButton
-                label="View study pack"
-                accessibilityLabel="View the study pack"
+                label={tr("View study pack")}
+                accessibilityLabel={tr("View the study pack")}
                 onPress={() =>
                   router.push({
                     pathname: "/study",
@@ -351,11 +361,11 @@ export default function LiveSessionScreen() {
               />
             ) : (
               <PrimaryButton
-                label="View study pack"
+                label={tr("View study pack")}
                 accessibilityLabel={
-                  stopped
+                  tr(stopped
                     ? "View the study pack. The study pack is not available yet."
-                    : "View the study pack. Available after you stop the recording."
+                    : "View the study pack. Available after you stop the recording.")
                 }
                 onPress={() => undefined}
                 disabled
@@ -371,7 +381,7 @@ export default function LiveSessionScreen() {
                   {session.packError}
                 </Text>
                 <PrimaryButton
-                  label="Retry study pack"
+                  label={tr("Retry study pack")}
                   onPress={() => void session.actions.generatePack()}
                   size="sm"
                   testID="pack-retry"
@@ -382,14 +392,14 @@ export default function LiveSessionScreen() {
             {stopped && session.packStatus === "unavailable" ? (
               <Text style={styles.packNote} testID="pack-unavailable">
                 {
-                  "Study pack generation is not available in this build. Use Demo replay to see a pack."
+                  tr("Study pack generation is not available in this build. Use Demo replay to see a pack.")
                 }
               </Text>
             ) : null}
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Delete this session"
+              accessibilityLabel={tr("Delete this session")}
               accessibilityState={{ disabled: busy }}
               disabled={busy}
               onPress={confirmDelete}
@@ -399,7 +409,7 @@ export default function LiveSessionScreen() {
                 pressed && !busy ? styles.pressed : undefined,
               ]}
             >
-              <Text style={styles.deleteLabel}>Delete session</Text>
+              <Text style={styles.deleteLabel}>{tr("Delete session")}</Text>
             </Pressable>
           </View>
         </View>
@@ -486,6 +496,7 @@ const styles = StyleSheet.create({
   toolbar: {
     alignItems: "center",
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: spacing.md,
     justifyContent: "space-between",
   },

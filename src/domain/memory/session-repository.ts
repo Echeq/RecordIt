@@ -5,6 +5,7 @@ import { copySession } from "./clone";
 
 /** In-memory session repository. */
 export class MemorySessionRepository implements SessionRepository {
+  constructor(private readonly onDelete?: (id: string) => Promise<void>) {}
   private readonly sessions = new Map<string, Session>();
 
   async createSession(session: Session): Promise<Session> {
@@ -41,6 +42,7 @@ export class MemorySessionRepository implements SessionRepository {
   }
 
   async deleteSession(id: string): Promise<void> {
+    await this.onDelete?.(id);
     this.sessions.delete(id);
   }
 }

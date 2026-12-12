@@ -19,12 +19,17 @@ export type { MemoryRepositoryOptions } from "./options";
 export function createMemoryRepositories(
   options: MemoryRepositoryOptions = {},
 ): Repositories {
+  const studyPacks = new MemoryStudyPackRepository();
+  const segments = new MemorySegmentRepository();
   return {
-    sessions: new MemorySessionRepository(),
+    sessions: new MemorySessionRepository(async (id) => {
+      await studyPacks.deletePack(id);
+      await segments.deleteSegmentsBySession(id);
+    }),
     consents: new MemoryConsentRepository(),
-    segments: new MemorySegmentRepository(),
+    segments,
     translations: new MemoryTranslationRepository(),
-    studyPacks: new MemoryStudyPackRepository(),
+    studyPacks,
     jobs: new MemoryJobRepository(options),
   };
 }

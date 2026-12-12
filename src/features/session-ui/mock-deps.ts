@@ -13,7 +13,6 @@ import { createRecorderService } from "@/features/recorder/service";
 import type { PcmChunk, RecorderPort } from "@/features/recorder/types";
 import type { LanguagePair } from "@/features/recordit/pairs";
 import { pairSource, pairTarget } from "@/features/recordit/pairs";
-import { MemoryChunkStore } from "@/features/study-pack";
 import { createLanguageState } from "@/features/translation";
 import type {
   TargetLang,
@@ -330,11 +329,9 @@ export function createMockLiveDeps(
     online: () => true,
     segmentStore: repos.segments,
     studyPack: createStudyPackPort({
+      teachingMode: () => 'basic',
       repos,
-      translationMode: () => "on_device_only",
       baseUrl: "",
-      chunkStore: new MemoryChunkStore(),
-      sourceLanguage: source,
     }),
   };
 }

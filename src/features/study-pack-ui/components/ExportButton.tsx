@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -11,13 +12,15 @@ type ExportStatus = "idle" | "busy" | "success" | "error";
 export interface ExportButtonProps {
   readonly onExport: () => Promise<void>;
   readonly disabled?: boolean;
+  readonly label?: string;
 }
 
 /**
  * Exports the pack through the injected handler. A dismissed share sheet is a
  * non-error; real failures surface a readable message.
  */
-export function ExportButton({ onExport, disabled = false }: ExportButtonProps) {
+export function ExportButton({ onExport, disabled = false, label = "Export study pack" }: ExportButtonProps) {
+  useUiLanguage();
   const [status, setStatus] = useState<ExportStatus>("idle");
   const [message, setMessage] = useState<string | undefined>();
 
@@ -46,7 +49,7 @@ export function ExportButton({ onExport, disabled = false }: ExportButtonProps) 
       <Pressable
         testID="export-button"
         accessibilityRole="button"
-        accessibilityLabel="Export study pack"
+        accessibilityLabel={tr(label)}
         accessibilityState={{ disabled: blocked, busy }}
         disabled={blocked}
         onPress={() => {
@@ -68,13 +71,13 @@ export function ExportButton({ onExport, disabled = false }: ExportButtonProps) 
             blocked && styles.disabledLabel,
           ]}
         >
-          {busy
+          {tr(busy
             ? "Exporting…"
             : status === "success"
               ? "Exported"
               : status === "error"
                 ? "Try export again"
-                : "Export study pack"}
+                : label)}
         </Text>
       </Pressable>
       {message !== undefined ? (
@@ -82,7 +85,7 @@ export function ExportButton({ onExport, disabled = false }: ExportButtonProps) 
           accessibilityLiveRegion="polite"
           style={[styles.message, status === "error" && styles.errorMessage]}
         >
-          {message}
+          {tr(message)}
         </Text>
       ) : null}
     </View>

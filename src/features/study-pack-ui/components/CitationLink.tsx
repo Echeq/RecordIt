@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import { Pressable, StyleSheet, Text } from "react-native";
 
 import { colors, radii, spacing, typography } from "@/ui";
@@ -56,6 +57,7 @@ export function CitationLink({
   additionalCount = 0,
   onPress,
 }: CitationLinkProps) {
+  useUiLanguage();
   const time = startMs === undefined ? SOURCE_LABEL : formatTimestamp(startMs);
   const label = additionalCount > 0 ? `${time} +${additionalCount}` : time;
   const target: CitationTarget =
@@ -64,13 +66,13 @@ export function CitationLink({
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={accessibilityLabel(startMs, additionalCount)}
+      accessibilityLabel={tr(accessibilityLabel(startMs, additionalCount))}
       accessibilityHint="Opens the live session transcript at this moment."
       onPress={() => onPress(target)}
       hitSlop={8}
       style={({ pressed }) => [styles.link, pressed && styles.pressed]}
     >
-      <Text style={styles.text}>{label}</Text>
+      <Text style={styles.text}>{tr(label)}</Text>
     </Pressable>
   );
 }

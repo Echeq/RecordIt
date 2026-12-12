@@ -1,5 +1,7 @@
 /**
- * Deterministic merge of chunk-scoped LecturePack JSON v2 documents.
+ * Compatibility merge of historical LecturePack JSON v2 documents.
+ * New v3 teaching synthesis is implemented by teaching-pipeline and the proxy,
+ * with original segments available to rebuild cross-chunk reasoning.
  *
  * The merge only combines material that is already in the chunk packs, in
  * lecture order: the first topic, the summaries one after another and every

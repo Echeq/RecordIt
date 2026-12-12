@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import type { JSX } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -6,8 +7,7 @@ import {
   colors,
   radii,
   spacing,
-  typography,
-} from "@/ui";
+  typography} from "@/ui";
 
 import type { DegradedReason } from "../types";
 
@@ -111,6 +111,7 @@ export function DegradedBanner({
   onDismiss,
   detail,
 }: DegradedBannerProps): JSX.Element {
+  useUiLanguage();
   const copy = copyFor(reason, detail);
   const isRecovered = reason === "recovered";
   const showDetail =
@@ -121,27 +122,27 @@ export function DegradedBanner({
   return (
     <View
       accessibilityRole="alert"
-      accessibilityLabel={`${copy.title}. ${copy.body}${
-        showDetail ? `. ${detail}` : ""
-      }`}
+      accessibilityLabel={tr(`${tr(copy.title)}. ${tr(copy.body)}${
+        showDetail ? `. ${tr(detail)}` : ""
+      }`)}
       testID="degraded-banner"
       style={styles.banner}
     >
       <View style={styles.headerRow}>
         <IconTile icon="alert-circle-outline" tone="peach" size={36} />
         <View style={styles.textBlock}>
-          <Text style={styles.title}>{copy.title}</Text>
-          <Text style={styles.body}>{copy.body}</Text>
+          <Text style={styles.title}>{tr(copy.title)}</Text>
+          <Text style={styles.body}>{tr(copy.body)}</Text>
           {showDetail ? (
             <Text selectable testID="degraded-detail" style={styles.detail}>
-              {detail}
+              {tr(detail)}
             </Text>
           ) : null}
         </View>
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={copy.action}
+        accessibilityLabel={tr(copy.action)}
         testID="degraded-action"
         onPress={() => {
           if (isRecovered) {
@@ -155,7 +156,7 @@ export function DegradedBanner({
           pressed ? styles.pressed : undefined,
         ]}
       >
-        <Text style={styles.actionLabel}>{copy.action}</Text>
+        <Text style={styles.actionLabel}>{tr(copy.action)}</Text>
       </Pressable>
     </View>
   );

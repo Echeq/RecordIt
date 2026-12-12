@@ -48,6 +48,38 @@ ios
 *.key
 *.mobileprovision
 
+# Private keys and signing certificates (beyond the mobile credentials above)
+*.pem
+*.keystore
+*.der
+*.crt
+
+# Local data files and backups
+*.sqlite
+*.sqlite3
+*.db
+*.bak
+
+# Package-manager credentials (the builder installs from package-lock.json)
+.npmrc
+*.npmrc
+auth.json
+.netrc
+
+# Credential dumps, root only: an unanchored pattern would also drop
+# src/server/credentials.ts and break `npm run server:build`
+/credentials*
+/secrets*
+
+# Source maps are never shipped in the distroless image
+*.map
+
+# Stray root-level files from accidental shell redirections
+/bing
+/bingy
+/bingyan-recordit
+/buil
+
 # Project documentation and planning material
 docs
 product

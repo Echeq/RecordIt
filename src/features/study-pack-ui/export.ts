@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 /**
  * LecturePack JSON v2 export through the system share sheet.
  *
@@ -7,9 +8,9 @@
  */
 
 import {
-  serializeLecturePackV2,
-  type LecturePackV2,
-} from "@/domain/lecturepack-v2";
+  serializeLecturePack as serializeLecturePackV2,
+  type LecturePack as LecturePackV2,
+} from "@/domain/lecturepack-v3";
 
 import type { ExportPort, ExportPortOptions } from "./types";
 
@@ -50,7 +51,9 @@ function isCancellation(cause: unknown): boolean {
 
 /** Slugifies the session id into a safe file name stem. */
 function fileStem(sessionId: string): string {
-  const cleaned = sessionId.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+  const cleaned = sessionId
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
   return cleaned.length > 0 ? cleaned : "session";
 }
 
@@ -59,6 +62,21 @@ function fileStem(sessionId: string): string {
  * writes to the cache directory; `expo-sharing` opens the system share sheet.
  */
 export function createExpoExportPort(): ExportPort {
+  if (Platform.OS === "web")
+    return {
+      async writeTempJson(name, content) {
+        const blob = new Blob([content], { type: "application/json" });
+        return `${URL.createObjectURL(blob)}#${encodeURIComponent(name)}`;
+      },
+      async share(uri) {
+        const [url, name] = uri.split("#");
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = decodeURIComponent(name ?? "recordit.json");
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
+    };
   return {
     async writeTempJson(name: string, content: string): Promise<string> {
       const fileSystem = await import("expo-file-system");

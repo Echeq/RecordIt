@@ -1,0 +1,65 @@
+{
+  "schemaVersion": "RecordIt Transcript JSON v1",
+  "session": {
+    "id": "diagnostic-mental-health",
+    "title": "心理健康课：压力与支持（6段诊断）",
+    "startedAt": 0,
+    "endedAt": 300000,
+    "durationMs": 300000,
+    "platform": "web",
+    "asrEngine": "synthetic-fixture",
+    "sourceLanguage": "zh",
+    "targetLanguage": "zh",
+    "studyPackLanguage": "zh"
+  },
+  "segments": [
+    {
+      "id": "diagnostic-mental-health-01",
+      "index": 0,
+      "startMs": 0,
+      "endMs": 50000,
+      "zh": "同学们好，这节是大学生心理健康教育，主题是认识压力、理解情绪和学习求助。它是一节面向普通学生的教育课，不是诊断门诊。下面出现的人名和对话都是虚构案例，不对应班上任何同学，也不要求大家在课堂公开个人隐私。",
+      "confidence": 0.96
+    },
+    {
+      "id": "diagnostic-mental-health-02",
+      "index": 1,
+      "startMs": 50000,
+      "endMs": 100000,
+      "zh": "本节使用事件、解释、情绪与行动四个观察角度。它们是帮助整理经历的课堂工具，不是一条解释所有心理问题的万能公式。一个人的经济处境、关系环境和身体状况也可能重要。我们不会把所有困难都归因为你想得不够积极。",
+      "confidence": 0.96
+    },
+    {
+      "id": "diagnostic-mental-health-03",
+      "index": 2,
+      "startMs": 100000,
+      "endMs": 150000,
+      "zh": "现在进入课堂案例。虚构学生小林连续几天准备课堂展示，收到组员一句还需要再改改，就想自己完全没有能力。他感到很紧张，随后一直不打开小组消息。案例没有提供完整生活史，也没有给出临床评估结果，所以不能从这段文字判断他患了某种障碍。",
+      "confidence": 0.96
+    },
+    {
+      "id": "diagnostic-mental-health-04",
+      "index": 3,
+      "startMs": 150000,
+      "endMs": 200000,
+      "zh": "第一步分开记录。事件是组员建议修改，解释是我完全没有能力，情绪是紧张，行为是回避消息。请注意，我完全没有能力是小林的想法，不是教师认可的事实。学习包整理这个案例时，也应该保留这个层次，不能把角色的自我评价写成客观结论。",
+      "confidence": 0.96
+    },
+    {
+      "id": "diagnostic-mental-health-05",
+      "index": 4,
+      "startMs": 200000,
+      "endMs": 250000,
+      "zh": "如果压力持续影响学习、睡眠、人际或日常生活，或者你难以独自应对，可以向学校相关支持服务或有资质的专业人员咨询。是否需要进一步评估，要结合具体情况，不能由今天的课堂案例代替。求助也不需要等到自己能够给问题起一个诊断名称。",
+      "confidence": 0.96
+    },
+    {
+      "id": "diagnostic-mental-health-06",
+      "index": 5,
+      "startMs": 250000,
+      "endMs": 300000,
+      "zh": "最后确认，本节不布置课后作业，不要求提交情绪日记，没有宣布考试日期或心理量表测试。今天两项活动都是自愿的课堂练习。请不要替同学保存或公开他们的心理经历。课程到这里，大家带着更具体的观察语言，而不是新的标签离开教室。",
+      "confidence": 0.96
+    }
+  ]
+}

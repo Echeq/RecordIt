@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "@/features/recordit/i18n";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { colors, radii, spacing, typography } from "@/ui";
@@ -11,19 +12,18 @@ export interface JobStateProps {
 
 /** Queued, running, complete and failed states for pack generation. */
 export function JobState({ state, onRetry }: JobStateProps) {
+  useUiLanguage();
   if (state.status === "complete") {
     return (
       <View
         accessible
         accessibilityRole="text"
-        accessibilityLabel="Study pack generation complete"
+        accessibilityLabel={tr("Study pack generation complete")}
         style={[styles.card, styles.complete]}
       >
-        <Text style={[styles.title, styles.completeText]}>Study pack ready</Text>
+        <Text style={[styles.title, styles.completeText]}>{tr("Study pack ready")}</Text>
         <Text style={styles.detail}>
-          Important information, class content and extra notes are ready to
-          review.
-        </Text>
+          {tr("Important information, class content and extra notes are ready to review.")}</Text>
       </View>
     );
   }
@@ -33,25 +33,24 @@ export function JobState({ state, onRetry }: JobStateProps) {
       <View
         accessible
         accessibilityRole="text"
-        accessibilityLabel={`Study pack generation failed. ${
+        accessibilityLabel={tr(`Study pack generation failed. ${
           state.error ?? "Unknown error."
-        }`}
+        }`)}
         style={[styles.card, styles.failed]}
       >
         <Text style={[styles.title, styles.failedText]}>
-          Study pack generation failed
-        </Text>
+          {tr("Study pack generation failed")}</Text>
         <Text style={styles.detail}>
           {state.error ?? "The pack could not be generated."}
         </Text>
         {onRetry !== undefined ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Retry study pack generation"
+            accessibilityLabel={tr("Retry study pack generation")}
             onPress={onRetry}
             style={({ pressed }) => [styles.retry, pressed && styles.pressed]}
           >
-            <Text style={styles.retryText}>Retry</Text>
+            <Text style={styles.retryText}>{tr("Retry")}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -72,21 +71,21 @@ export function JobState({ state, onRetry }: JobStateProps) {
     <View
       accessible
       accessibilityRole="text"
-      accessibilityLabel={`Study pack ${state.status}. ${progressLabel}.`}
+      accessibilityLabel={tr(`Study pack ${state.status}. ${progressLabel}.`)}
       style={[styles.card, styles.pending]}
     >
       <Text style={[styles.title, styles.pendingText]}>
-        {running ? "Generating study pack" : "Study pack queued"}
+        {tr(running ? "Generating study pack" : "Study pack queued")}
       </Text>
       <Text style={styles.detail}>
-        {running
+        {tr(running
           ? `Summarising the transcript in chunks. ${progressLabel}.`
-          : "The pack will start as soon as the device is ready."}
+          : "The pack will start as soon as the device is ready.")}
       </Text>
       {hasProgress ? (
         <View
           accessibilityRole="progressbar"
-          accessibilityLabel="Study pack generation progress"
+          accessibilityLabel={tr("Study pack generation progress")}
           accessibilityValue={{ min: 0, max: total, now: Math.min(done, total) }}
           style={styles.track}
         >
