@@ -7,7 +7,7 @@ three install guides.
 | --- | --- | --- |
 | **Start here** | | |
 | [Install and start with npm](install-npm.md) | Start the app from its source code on Linux, macOS or Windows | 2 min |
-| [Install and start with Podman (or Docker)](install-podman.md) | Start the app in a container, with no Node.js | 3 min |
+| [Install and start with Podman (or Docker)](install-podman.md) | Run the published image, or build it, with no Node.js | 3 min |
 | [Install and start with an AI prompt](install-ai.md) | Let an AI coding agent install and start the app | 3 min |
 | **Use the app** | | |
 | [Study Pack v3](study-pack-v3.md) | Current teaching generation, imports, exports and acceptance | 4 min |
