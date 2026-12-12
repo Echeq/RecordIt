@@ -39,16 +39,19 @@ Full guide: [With npm](docs/install-npm.md).
 
 ### 2. With Podman or Docker
 
-You need Podman or Docker.
+You need Podman or Docker. The published image needs no clone and no build.
 
 ```sh
-podman build --format docker -f Containerfile -t bingyan-recordit:distroless .
-podman run -d --name bingyan-host -p 8080:8080 bingyan-recordit:distroless
+podman run -d --name bingyan-host -p 8080:8080 ghcr.io/echeq/recordit:latest
 ```
 
-Open http://localhost:8080.
+The first run pulls about 520 MB. Then open http://localhost:8080.
 
-Full guide: [With Podman or Docker](docs/install-podman.md).
+The image is amd64 only. On Apple Silicon add `--platform linux/amd64`, which is
+emulated and slower, or build from source.
+
+Full guide, with the fast path and the build from source:
+[With Podman or Docker](docs/install-podman.md).
 
 ### 3. With an AI prompt
 

@@ -471,7 +471,39 @@ then to the transcription provider. Record only with participant consent, and
 treat the proxy host as part of the processing boundary. Keep the key in the
 server process; it is never returned to the client or logged.
 
-## Build and run
+## Run the published image
+
+The image is published as `ghcr.io/echeq/recordit` and is ready to run, with no
+build. The package is public, so an anonymous pull works:
+
+```sh
+podman run -d --name bingyan-host -p 8080:8080 ghcr.io/echeq/recordit:latest
+```
+
+It contains the web export, the companion proxy, the `study-pack` skill and
+both Whisper models, serves port 8080 and keeps the `HEALTHCHECK`. The default
+mode is stub: without a provider key, translation and study packs return
+deterministic output, and the admin token appears in `podman logs` as
+`[server] settings token: XXXXXXXX`.
+
+The package publishes three tags: `latest`, `sha-<7>` for every publish and
+`<version>` for each `v*` release. They are built and pushed by
+[`.github/workflows/publish-image.yml`](../.github/workflows/publish-image.yml)
+on GitHub Actions, on `workflow_dispatch` and on a push of a `v*` tag.
+
+The image is **`linux/amd64` only**. On Apple Silicon add
+`--platform linux/amd64` to the run command: Podman emulates the image, so it is
+slower. Building from source is the alternative.
+
+To update, pull the new image, remove the container and run it again:
+
+```sh
+podman pull ghcr.io/echeq/recordit:latest
+podman rm -f bingyan-host
+podman run -d --name bingyan-host -p 8080:8080 ghcr.io/echeq/recordit:latest
+```
+
+## Build from source
 
 Requirements: Podman, network access to Docker Hub (`node:22-bookworm-slim`)
 and `gcr.io` (the distroless runtime), plus roughly 2 GB of free disk while
