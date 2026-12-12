@@ -580,6 +580,30 @@ describe("RecordIt settings screen", () => {
     expect(view.queryByTestId("ai-transcribe-model")).toBeNull();
   });
 
+  it("shows a single DashScope provider pill on the transcription card", async () => {
+    const view = await render(<SettingsScreen />);
+
+    await fireEvent.press(view.getByTestId("asr-option-api"));
+
+    const providerTabs = within(view.getByTestId("asr-provider-tabs"));
+    expect(providerTabs.getAllByRole("tab")).toHaveLength(1);
+    const dashscope = providerTabs.getByTestId("tab-qwen-asr");
+    expect(dashscope.props.accessibilityState.selected).toBe(true);
+    expect(
+      providerTabs.getByText("Alibaba Cloud Bailian (Qwen3-ASR)"),
+    ).toBeTruthy();
+    // No OpenAI pill survives on the ASR card.
+    expect(providerTabs.queryByTestId("tab-openai")).toBeNull();
+
+    // The key copy names DashScope instead of the retired OpenAI label.
+    expect(view.getByText("Alibaba Cloud (DashScope) API key")).toBeTruthy();
+    expect(view.queryByText("OpenAI API key")).toBeNull();
+    // The ASR option card repeats this copy, so scope to the field sublabel.
+    expect(view.getByTestId("asr-api-sublabel").children).toEqual([
+      "Qwen3-ASR · Alibaba Cloud DashScope",
+    ]);
+  });
+
   it("shows Saved ✓, re-fetches status and masks the key after a chat save", async () => {
     setSettingsToken("TEST2345");
     let saved = false;

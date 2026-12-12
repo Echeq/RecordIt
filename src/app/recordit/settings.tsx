@@ -44,11 +44,13 @@ import {
   setSettingsToken,
   syncAiSettingsToProxy,
   testAiConnection,
+  transcriptionApiPresets,
   type AiProviderSetting,
   type AiSettings,
   type AiSettingsStatus,
   type ChatModelPreset,
   type LocalModelChoice,
+  type TranscriptionApi,
 } from "@/features/recordit/ai-settings";
 import {
   getSettings,
@@ -187,6 +189,7 @@ interface AiDraft {
   readonly chatModel: string;
   readonly transcribeModel: string;
   readonly transcriptionApiKey: string;
+  readonly transcriptionApi: TranscriptionApi;
   readonly transcriptionBaseUrl: string;
   readonly provider: AiProviderSetting;
   readonly remember: boolean;
@@ -244,6 +247,7 @@ function draftFromSettings(settings: AiSettings): AiDraft {
     chatModel: settings.chatModel,
     transcribeModel: settings.transcribeModel,
     transcriptionApiKey: "",
+    transcriptionApi: settings.transcriptionApi,
     transcriptionBaseUrl: settings.transcriptionBaseUrl,
     provider: settings.provider,
     remember: settings.remember,
@@ -253,6 +257,12 @@ function draftFromSettings(settings: AiSettings): AiDraft {
 const PROVIDER_PRESETS = providerPresets();
 
 const PROVIDER_TABS = PROVIDER_PRESETS.map((preset) => ({
+  key: preset.id,
+  label: preset.label,
+}));
+
+/** One pill per transcription preset; the app currently ships only DashScope. */
+const TRANSCRIPTION_PROVIDER_TABS = transcriptionApiPresets().map((preset) => ({
   key: preset.id,
   label: preset.label,
 }));
@@ -758,6 +768,26 @@ export default function RecordItSettingsScreen() {
     [draft.chatModel, updateDraft],
   );
 
+  const onSelectTranscriptionProvider = useCallback(
+    (choice: string): void => {
+      const preset = transcriptionApiPresets().find(
+        (candidate) => candidate.id === choice,
+      );
+      if (preset === undefined) {
+        return;
+      }
+      // A preset owns its endpoint and default model, so reset the Custom
+      // state the same way the chat provider row does.
+      setCustomTranscribe(false);
+      updateDraft({
+        transcriptionApi: preset.id,
+        transcriptionBaseUrl: preset.baseUrl,
+        transcribeModel: preset.model,
+      });
+    },
+    [updateDraft],
+  );
+
   const onSelectChatModel = useCallback(
     (choice: string): void => {
       if (choice === "custom") {
@@ -1239,11 +1269,22 @@ export default function RecordItSettingsScreen() {
                   {tr(transcriptionStatusLabel)}
                 </Text>
               </View>
+              <View style={styles.field}>
+                <Text style={styles.fieldLabel}>{tr("Provider")}</Text>
+                <SegmentedTabs
+                  accessibilityLabel={tr("Transcription provider")}
+                  items={TRANSCRIPTION_PROVIDER_TABS}
+                  onChange={onSelectTranscriptionProvider}
+                  style={styles.providerTabs}
+                  testID="asr-provider-tabs"
+                  value={draft.transcriptionApi}
+                />
+              </View>
               <SecretKeyField
                 configured={asrKeyPresent}
                 editing={editingAsrKey}
                 inputTestID="asr-api-key"
-                label={tr("OpenAI API key")}
+                label={tr("Alibaba Cloud (DashScope) API key")}
                 onCancel={onCancelAsrKey}
                 onChangeText={(value) =>
                   updateDraft({ transcriptionApiKey: value })
@@ -1257,7 +1298,7 @@ export default function RecordItSettingsScreen() {
                 <View style={styles.sectionHeader}>
                   <Text style={styles.fieldLabel}>{tr("Transcription model")}</Text>
                   <Text style={styles.optionSublabel} testID="asr-api-sublabel">
-                    {tr("Experimental — only OpenAI tested")}</Text>
+                    {tr("Qwen3-ASR · Alibaba Cloud DashScope")}</Text>
                 </View>
                 <SegmentedTabs
                   accessibilityLabel={tr("Transcription model")}
@@ -1301,6 +1342,7 @@ export default function RecordItSettingsScreen() {
                 testID="asr-advanced-toggle"
               >
                 <AiField
+                  hint={tr("DashScope native /api/v1 or /compatible-mode/v1.")}
                   keyboardType="url"
                   label={tr("Base URL")}
                   onChangeText={(value) =>
@@ -1380,7 +1422,7 @@ export default function RecordItSettingsScreen() {
                       style={styles.summaryValue}
                       testID="asr-summary-provider"
                     >
-                      {tr("OpenAI")}</Text>
+                      {tr("Alibaba Cloud Bailian (Qwen3-ASR)")}</Text>
                   </View>
                   <View style={styles.summaryRow}>
                     <Text style={styles.summaryLabel}>{tr("Key")}</Text>
