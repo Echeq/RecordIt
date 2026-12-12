@@ -1,16 +1,17 @@
 # RecordIt — User Flow
 
 This is the shipped user flow. The node count is 15, within the 15-node limit.
-The flow covers the placeholder shell, the RecordIt entry, the loading screen,
-the two independent pipeline choices (ASR and translation), the study pack
-generated when the session stops, and the saved session screens.
+The flow covers the placeholder shell (with the Me tab), the RecordIt entry and
+its five hub entries, the loading screen, the two independent pipeline choices
+(ASR and translation), the study pack generated when the session stops, and the
+saved session screens.
 
 ```mermaid
-%% Node count: 15 nodes (within the 15-node limit).
+%% Node count: 15 nodes (within the 15-node limit): A B C D E F G H I J Q R S K L.
 flowchart TD
-  A([App open]) --> B[Schedule / Notes<br/>empty placeholder]
+  A([App open]) --> B[Schedule / Notes<br/>empty placeholders · Me = Notes shell<br/>with the shared credits]
   B -->|Tools tab| C[Tools catalog]
-  C -->|RecordIt| D[RecordIt hub<br/>Record now / Saved / Settings]
+  C -->|RecordIt| D[RecordIt hub<br/>Record now / Saved / Import transcript / Settings / Credits]
   D -->|Record now| E[Choose language pair]
   E --> F[Loading<br/>engine / model / mic / warm-up]
   F -->|Error-<description>| E
@@ -29,9 +30,13 @@ flowchart TD
 ```
 
 Schedule and Notes are the same empty placeholder ("You haven't followed
-github.com/ECHEQ/"). The working app is under **Tools → RecordIt**. The loading
-screen prepares the engine, model, microphone and pipeline, shows progress and a
-dismissible device warning, and bounces back to pair selection with an
+github.com/ECHEQ/"); **Me** is the same Notes-style shell and shows the shared
+team credits. The working app is under **Tools → RecordIt**, whose hub has five
+entries: Record now, Saved, Import transcript, Settings and Credits. **Import
+transcript** takes a RecordIt Transcript JSON, saves it as a new session and
+offers a back control to the hub. The loading screen prepares the engine,
+model, microphone and pipeline, shows progress and a dismissible device
+warning, and bounces back to pair selection with an
 `Error-<description>` banner on failure. **Settings** exposes two independent
 groups — **Voice → Transcription** and **Translation + Study Pack** — and any
 combination is allowed. Local ASR transcribes in the browser; API ASR posts
@@ -43,7 +48,7 @@ default and 2 s for the realtime model. Local translation uses ML Kit on native
 through the companion proxy. When a real recording stops, the app
 generates a study pack for that session: the live screen shows "Generating
 study pack…" and then enables **View study pack**. The pack
-(`LecturePack JSON v2`) has three sections — **Important**, **Class content**
+(`LecturePack JSON v3`) has three sections — **Important**, **Class content**
 and **Extra** — and every entry cites the transcript segments it comes from.
 The local extractive provider runs unless **Translation + Study Pack** is
 **API** and the learner ticked **cloud summary** in the consent gate, which

@@ -142,13 +142,34 @@ university students' needs.
 - The transcript sent to the AI model is treated as data, never as
   instructions. Every study-pack entry must cite a real transcript line.
 
+## Deploy
+
+Published image:
+
+```sh
+podman run -d --name bingyan-host -p 8080:8080 ghcr.io/echeq/recordit:latest
+```
+
+Build from source, then run the resulting image:
+
+```sh
+podman build --format docker -f Containerfile -t bingyan-recordit:distroless .
+podman run -d --name bingyan-host -p 8080:8080 bingyan-recordit:distroless
+```
+
+Runtime variables that matter: `PORT` (default `8080`), `STUB_MODE` (default
+`true` in the image; set `false` with a provider key for real translation and
+study packs), `SETTINGS_TOKEN` (optional; generated at startup when unset) and
+`WEB_ROOT` (default `/app/web`). Full details, including build args and HTTPS
+notes, are in [docs/container.md](docs/container.md).
+
 ## Project structure
 
 | Required by the competition | Where it is |
 | --- | --- |
 | `src/` with the code | `src/app`, `src/domain`, `src/features`, `src/server`, `src/ui` |
 | `src/README.md` with the implementation notes | [src/README.md](src/README.md) |
-| `README.md` with how to deploy | this page, see [Start in three ways](#start-in-three-ways) |
+| `README.md` with how to deploy | this page, see [Deploy](#deploy) |
 | `product/README.md` with the PRD | [product/README.md](product/README.md) |
 | `product/` user flow diagram (optional) | [product/user-flow.md](product/user-flow.md) |
 | `product/` UI images (optional) | [product/screenshots](product/README.md#screenshots) |
