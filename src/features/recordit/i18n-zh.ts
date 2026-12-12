@@ -18,7 +18,6 @@ export const zh: Record<string,string> = {
   "Your saved sessions and study packs": "查看已保存的课程、转录和学习包",
   "Generate from a saved transcript JSON": "导入 Transcript JSON，生成教学学习包",
   "Processing mode and privacy": "界面语言、语音转录与 AI 服务",
-  "Demo &amp; diagnostics": "演示与诊断",
   "Demo & diagnostics": "演示与诊断",
   "Back to Tools": "返回工具",
   "Back to RecordIt": "返回 RecordIt",

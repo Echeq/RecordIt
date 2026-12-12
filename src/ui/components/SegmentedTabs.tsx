@@ -64,6 +64,7 @@ export function SegmentedTabs({
             ]}
           >
             <Text
+              numberOfLines={1}
               style={[
                 styles.label,
                 compact ? styles.labelCompact : undefined,
@@ -97,12 +98,14 @@ const styles = StyleSheet.create({
   },
   tab: {
     alignItems: "center",
+    flexShrink: 0,
     paddingBottom: 7,
     paddingTop: spacing.md,
   },
   label: {
     ...typography.headline,
     color: colors.textSecondary,
+    flexShrink: 0,
   },
   labelCompact: {
     ...typography.caption,

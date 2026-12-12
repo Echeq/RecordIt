@@ -141,7 +141,7 @@ export default function RecordItHubScreen() {
           style={({ pressed }) => [styles.demoLink, pressed && styles.pressed]}
           testID="recordit-demo-link"
         >
-          <Text style={styles.demoLabel}>{tr("Demo &amp; diagnostics")}</Text>
+          <Text style={styles.demoLabel}>{tr("Demo & diagnostics")}</Text>
         </Pressable>
       </Screen>
     </View>
