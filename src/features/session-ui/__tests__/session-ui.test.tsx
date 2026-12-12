@@ -1234,20 +1234,43 @@ describe("study pack", () => {
     expect(result.current.packStatus).toBe("unavailable");
   });
 
+  it("retries once when the transcript was still settling, then succeeds", async () => {
+    const { port, generate } = studyPackDouble();
+    generate
+      .mockRejectedValueOnce(
+        new StudyPackPipelineError("no_segments", "No finalized transcript."),
+      )
+      .mockResolvedValueOnce({ pack: PACK_STUB, generator: "local_extractive" });
+    const result = await stopSession(recordingDeps({ studyPack: port }));
+
+    await waitFor(
+      () => {
+        expect(result.current.packStatus).toBe("ready");
+      },
+      { timeout: 3_000 },
+    );
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(result.current.packError).toBeUndefined();
+    expect(result.current.packGenerator).toBe("local_extractive");
+  });
+
   it("explains a failed pack when the session has no transcript", async () => {
     const { port, generate } = studyPackDouble();
     generate.mockRejectedValue(
-      new StudyPackPipelineError(
-        "no_segments",
-        "Session has no transcript segments",
-      ),
+      new StudyPackPipelineError("no_segments", "No finalized transcript."),
     );
     const result = await stopSession(recordingDeps({ studyPack: port }));
 
-    await waitFor(() => {
-      expect(result.current.packStatus).toBe("failed");
-    });
+    await waitFor(
+      () => {
+        expect(result.current.packStatus).toBe("failed");
+      },
+      { timeout: 3_000 },
+    );
+    // One retry happened before the transcript was declared missing.
+    expect(generate).toHaveBeenCalledTimes(2);
     expect(result.current.packError).toBe(NO_TRANSCRIPT_MESSAGE);
+    expect(result.current.packError).not.toContain("No finalized transcript.");
     expect(result.current.packGenerator).toBeUndefined();
   });
 
@@ -1264,6 +1287,8 @@ describe("study pack", () => {
     await waitFor(() => {
       expect(result.current.packStatus).toBe("failed");
     });
+    // Other error codes are reported immediately, without a retry.
+    expect(generate).toHaveBeenCalledTimes(1);
     expect(result.current.packError).toMatch(/^Study pack failed: /);
   });
 
@@ -1282,8 +1307,8 @@ describe("study pack", () => {
     await act(async () => {
       first.reject(
         new StudyPackPipelineError(
-          "no_segments",
-          "Session has no transcript segments",
+          "provider_http_error",
+          "The provider returned HTTP 500",
         ),
       );
     });

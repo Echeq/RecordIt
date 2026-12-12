@@ -16,6 +16,7 @@ import {
 import type { Session, Segment } from "@/domain/types";
 import { chunkTranscript } from "./chunker";
 import { extractLocalPack } from "./local-extractive";
+import { StudyPackPipelineError } from "./types";
 import type { TeachingRequest } from "@/server/teaching-contracts";
 
 export type TeachingMode = "cloud" | "basic";
@@ -177,7 +178,10 @@ export async function runTeachingPack(
     if (!session) throw new Error("Session not found.");
     const segments = await repos.segments.listSegments(sessionId);
     if (!segments.length || !segments.some((s) => s.zh.trim()))
-      throw new Error("No finalized transcript.");
+      throw new StudyPackPipelineError(
+        "no_segments",
+        "No finalized transcript.",
+      );
     await repos.sessions.updateSession(sessionId, { packStatus: "running" });
     let pack: LecturePackV3;
     if (mode === "basic") {

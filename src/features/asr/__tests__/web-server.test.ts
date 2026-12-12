@@ -165,6 +165,20 @@ function installHungFetch(): FetchCall[] {
   return calls;
 }
 
+/** A fetch that answers after `delayMs`, like a slow final upload. */
+function installDelayedFetch(delayMs: number, text: string): FetchCall[] {
+  const calls: FetchCall[] = [];
+  defineGlobal("fetch", (url: string, init: FetchCall["init"]) => {
+    calls.push({ url, init });
+    return new Promise<FakeResponse>((resolve) => {
+      setTimeout(() => {
+        resolve(okResponse(text));
+      }, delayMs);
+    });
+  });
+  return calls;
+}
+
 function okResponse(text: string): FakeResponse {
   return {
     ok: true,
@@ -577,11 +591,48 @@ describe("web server ASR adapter", () => {
     }
     expect(stopped).toBe(false);
 
-    await jest.advanceTimersByTimeAsync(3000);
+    await jest.advanceTimersByTimeAsync(12000);
     await stopping;
 
     expect(stopped).toBe(true);
     expect(calls).toHaveLength(1);
+  });
+
+  it("waits for a segment still uploading when stop() is called instead of dropping it", async () => {
+    jest.useFakeTimers();
+    installMic();
+    const calls = installDelayedFetch(4000, "final-tail");
+    const finals: RawSegment[] = [];
+    const errors: Error[] = [];
+    const adapter = createWebServerAsrAdapter();
+
+    await adapter.start(
+      startOptions({
+        onFinal: (segment) => finals.push(segment),
+        onError: (error) => errors.push(error),
+      }),
+    );
+    push(pcm(5000, 0.5));
+    await waitFor(() => calls.length === 1);
+
+    // The upload is still in flight when the user presses Stop.
+    let stopped = false;
+    const stopping = adapter.stop().then(() => {
+      stopped = true;
+    });
+    for (let tick = 0; tick < 20; tick += 1) {
+      await Promise.resolve();
+    }
+    expect(stopped).toBe(false);
+
+    // The upload lands well after the old 3 s cutoff but inside the new one.
+    await jest.advanceTimersByTimeAsync(4000);
+    await stopping;
+
+    expect(stopped).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(finals.map((segment) => segment.text)).toEqual(["final-tail"]);
+    expect(errors).toHaveLength(0);
   });
 
   it("turns a non-2xx proxy response into a Transcription: error", async () => {

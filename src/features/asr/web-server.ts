@@ -39,8 +39,13 @@ export { pcm16Rms } from "./pcm-capture";
 const DEFAULT_SEGMENT_MS = 5000;
 const MIN_SEGMENT_MS = 500;
 const CONFIDENCE = 0.9;
-/** stop() stops waiting for the upload queue after this long. */
-const STOP_TIMEOUT_MS = 3000;
+/**
+ * stop() waits this long for the upload queue to drain. It is deliberately
+ * patient: the final buffer may still be uploading when Stop is pressed, and
+ * cutting the drain short would drop the last transcript segment. Only a hung
+ * upload hits this ceiling.
+ */
+const STOP_TIMEOUT_MS = 12000;
 
 /** Bytes of 16 kHz mono 16-bit PCM in one millisecond of audio. */
 const PCM_BYTES_PER_MS = (PCM_SAMPLE_RATE * 2) / 1000;

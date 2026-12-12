@@ -33,8 +33,12 @@ import type {
 } from "./types";
 import { withTimeout } from "./with-timeout";
 
-/** Hard budget for the transcription stop; Stop must never hang on ASR. */
-const TRANSCRIPT_STOP_TIMEOUT_MS = 8_000;
+/**
+ * Hard budget for the transcription stop; Stop must never hang on ASR. It is
+ * longer than the web-server adapter's own drain (12 s) so the hook does not
+ * cut short the final segment's upload.
+ */
+const TRANSCRIPT_STOP_TIMEOUT_MS = 15_000;
 /** Hard budget for the recorder stop; Stop must never hang on the mic. */
 const RECORDER_STOP_TIMEOUT_MS = 5_000;
 /**
@@ -50,6 +54,11 @@ const RECORDER_START_TIMEOUT_HINT =
   " Try again, or use Cloud AI in Settings if your device is low-end.";
 const PACK_NO_TRANSCRIPT_MESSAGE =
   "No transcript was captured, so there is nothing to turn into a study pack.";
+/**
+ * How long to wait before retrying a pack whose transcript was still settling.
+ * The final segment's write can land just after the generator read it.
+ */
+const PACK_NO_SEGMENTS_RETRY_DELAY_MS = 1_200;
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -617,13 +626,18 @@ export function useLiveSession(
     // must be written (or have failed) before the job starts.
     await Promise.allSettled([...pendingSegmentWritesRef.current]);
 
-    try {
+    const runGeneration = async () => {
       const { generator } = await studyPack.generate({
         sessionId,
         isCurrent: () => packRunRef.current === run,
         signal: packController.current?.signal,
         onState: setPackProgress,
       });
+      return generator;
+    };
+
+    try {
+      const generator = await runGeneration();
       if (packRunRef.current === run) {
         setPackGenerator(generator);
         setPackStatus("ready");
@@ -632,11 +646,43 @@ export function useLiveSession(
       if (packRunRef.current !== run) {
         return;
       }
+
+      // The generator reads the persisted transcript, and the last segment's
+      // write may still be settling when Stop fires. Retry a missing
+      // transcript once after a short pause instead of dropping the pack; any
+      // other failure is reported straight away.
+      let failure = cause;
+      if (
+        failure instanceof StudyPackPipelineError &&
+        failure.code === "no_segments"
+      ) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, PACK_NO_SEGMENTS_RETRY_DELAY_MS);
+        });
+        if (packRunRef.current !== run) {
+          return;
+        }
+        try {
+          const generator = await runGeneration();
+          if (packRunRef.current === run) {
+            setPackGenerator(generator);
+            setPackStatus("ready");
+          }
+          return;
+        } catch (retryCause) {
+          if (packRunRef.current !== run) {
+            return;
+          }
+          failure = retryCause;
+        }
+      }
+
       setPackStatus("failed");
       setPackError(
-        cause instanceof StudyPackPipelineError && cause.code === "no_segments"
+        failure instanceof StudyPackPipelineError &&
+          failure.code === "no_segments"
           ? PACK_NO_TRANSCRIPT_MESSAGE
-          : `Study pack failed: ${messageOf(cause)}`,
+          : `Study pack failed: ${messageOf(failure)}`,
       );
     } finally {
       packController.current = null;

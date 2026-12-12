@@ -1,6 +1,7 @@
 import { describe, it, expect } from "@jest/globals";
 import { createMemoryRepositories } from "@/domain/memory";
 import { runTeachingPack } from "../teaching-pipeline";
+import { StudyPackPipelineError } from "../types";
 import { validateLecturePackV3 } from "@/domain/lecturepack-v3";
 import type { TeachingRequest } from "@/server/teaching-contracts";
 import type { Session } from "@/domain/types";
@@ -279,6 +280,30 @@ describe("teaching pipeline with actual calculus fixture (no paid provider)", ()
       }),
     ).rejects.toThrow("no longer active");
     expect(await repos.studyPacks.getPack(session.id)).toBeNull();
+  });
+  it("raises a typed no_segments error for an empty session", async () => {
+    const repos = createMemoryRepositories();
+    const session: Session = {
+      ...fixture.session,
+      targetLanguage: "en",
+      studyPackLanguage: "en",
+      status: "stopped",
+      packStatus: "none",
+    };
+    await repos.sessions.createSession(session);
+
+    const error = await runTeachingPack({
+      repos,
+      sessionId: session.id,
+      mode: "basic",
+    }).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(StudyPackPipelineError);
+    expect(error).toMatchObject({
+      name: "StudyPackPipelineError",
+      code: "no_segments",
+      message: "No finalized transcript.",
+    });
   });
   it("keeps teaching, injection, uncertainty and truthful reminder instructions", () => {
     const skill = loadStudyPackSkill();
