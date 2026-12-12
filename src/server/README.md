@@ -41,9 +41,26 @@ Transcription → API with a separate DashScope key: `qwen3-asr-flash` over HTTP
 | `POST` / `DELETE /v1/settings` | Change/clear configuration; requires `x-settings-token` |
 | `POST /v1/settings/test` | Explicit provider test; may incur provider charges |
 | `POST /v1/translate` | Translate consented text using the selected language pair |
-| `POST /v1/transcribe` | Transcribe consented 16 kHz mono 16-bit PCM (`content-type: audio/pcm;rate=16000`) with Qwen3-ASR (`qwen3-asr-flash` HTTP or `qwen3-asr-flash-realtime` WebSocket); no server-side audio storage |
+| `POST /v1/transcribe` | Transcribe consented 16 kHz mono 16-bit PCM (`content-type: audio/pcm;rate=16000`) with Qwen3-ASR (`qwen3-asr-flash` HTTP or `qwen3-asr-flash-realtime` WebSocket; 5 s buffers, 2 s for realtime); no server-side audio storage |
 | `POST /v1/study-pack/v3` | Generate the teaching pack from `session`, `segments`, `consent` |
 | `POST /v1/study-pack/v3/merge` | Synthesize partial `packs` with the source session and transcript |
+
+`POST /v1/settings` accepts partial updates. Omitting `apiKey` keeps the current
+chat credentials, so a transcription-only body is valid when it carries at
+least one of `transcriptionApiKey`, `transcriptionBaseUrl`, `transcriptionApi`
+or `transcribeModel`. The ASR card sends exactly those fields:
+
+```json
+{
+  "transcriptionApiKey": "sk-…",
+  "transcriptionBaseUrl": "https://dashscope.aliyuncs.com/api/v1",
+  "transcriptionApi": "qwen-asr",
+  "transcribeModel": "qwen3-asr-flash"
+}
+```
+
+Clearing the key sends `transcriptionApiKey: ""`. A body with neither `apiKey`
+nor a transcription field returns `400 invalid_credentials`.
 
 Cloud study-pack output is **LecturePack JSON v3**: `courseSummary`, `reminders`,
 `classroomExamples`, the exact session metadata and actual provider provenance.
@@ -60,7 +77,11 @@ it is not a second cloud generation pipeline.
 
 Generation uses shared, bounded time budgets, upstream cancellation and request
 IDs. There is no automatic paid retry after a timeout and no silent Basic
-fallback. A failed course keeps its transcript for explicit manual retry.
+fallback. A failed course keeps its transcript for explicit manual retry. The
+one exception is a schema repair, not a timeout retry: a model answer with an
+empty `courseSummary.sections` is retried once with a corrective repair prompt,
+and if it is still empty the request fails with a 502 that says the transcript
+is saved and suggests retrying or choosing On-device Basic.
 Provider-only normalization handles safe format variations, including repeated
 content IDs; it preserves facts, formulas and citation IDs. Strict schema,
 language, source and uncertainty checks still run afterward.

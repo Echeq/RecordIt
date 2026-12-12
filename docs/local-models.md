@@ -80,7 +80,7 @@ See [container.md](container.md) for the full vendor layout and build commands.
 | Mode | Compute | Network | Notes |
 | --- | --- | --- | --- |
 | Local | The user's device CPU/GPU (WASM, with WebGPU when available) | None after the page and assets load | Audio never leaves the device; no key. Speed follows the hardware. |
-| Cloud AI | The companion proxy and the provider API | Yes | Recommended for low-end phones: the device only records and uploads 5 s segments. |
+| Cloud AI | The companion proxy and the provider API | Yes | Recommended for low-end phones: the device only records and uploads PCM buffers (5 s by default, 2 s with the realtime model). |
 
 Local quality and latency therefore depend on both the device and the chosen
 model. A desktop with the small model is the strongest local setup; a phone is
@@ -115,15 +115,16 @@ model runs, what it costs, and which model ids are available.
 | Runs on | The user's device (WASM/WebGPU) | The companion proxy and Alibaba Cloud Model Studio (Bailian) |
 | Cost | Free — no key, no per-minute billing | Paid per audio minute by Alibaba Cloud |
 | Models | `whisper-base` (Balanced) or `whisper-small` (Accurate) | `qwen3-asr-flash` (default), `qwen3-asr-flash-realtime`, or Custom |
-| Audio leaves the device | No | Yes — each 5 s segment is uploaded |
+| Audio leaves the device | No | Yes — each PCM buffer is uploaded (5 s by default, 2 s with the realtime model) |
 | Credentials | None | Its own Alibaba Cloud API key, model and admin token from **Voice → Transcription → API** |
 
 **API transcription model options:**
 
-- `qwen3-asr-flash` — the default model. Each 5-second clip is sent to
+- `qwen3-asr-flash` — the default model. Each 5-second buffer is sent to
   Alibaba Cloud as one request.
-- `qwen3-asr-flash-realtime` — the realtime service. The app still sends the
-  audio in 5-second clips.
+- `qwen3-asr-flash-realtime` — the realtime service. The app sends 2-second
+  buffers so rows appear sooner; each finalized row still feeds translation and
+  the study pack unchanged.
 - **Custom** — another model id that Alibaba Cloud Bailian accepts. The
   selector reveals a free-text field for the id.
 

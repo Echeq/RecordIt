@@ -66,9 +66,10 @@ The Settings field stores only the base URL; a stored `.../openai` or legacy
 
 The **Voice → Transcription → API** card holds the key for cloud speech
 recognition: Alibaba Cloud Model Studio (百炼, Bailian) transcribes the recorded
-audio with its Qwen models (Qwen3-ASR). Setting it up takes two values, like
-the **Translation + Study Pack** card: the Alibaba Cloud API key and the admin
-token of the companion proxy.
+audio with its Qwen models (Qwen3-ASR). The card has a single provider pill,
+**Alibaba Cloud Bailian (Qwen3-ASR)**; no other cloud ASR provider is offered.
+Setting it up takes two values, like the **Translation + Study Pack** card: the
+Alibaba Cloud API key and the admin token of the companion proxy.
 
 1. Create an API key at
    [bailian.console.aliyun.com](https://bailian.console.aliyun.com).
@@ -80,16 +81,23 @@ token of the companion proxy.
 4. Press **Test connection**.
 5. Choose **API** for **Voice → Transcription**.
 
-The card offers these model tabs:
+The card offers the two Qwen3-ASR models and a Custom id:
 
 | Model | How it is sent | Price per hour |
 | --- | --- | --- |
-| `qwen3-asr-flash` (default) | Each 5-second clip is sent as one request | About CNY 0.79 |
+| `qwen3-asr-flash` (default) | Each 5-second buffer is sent as one request | About CNY 0.79 |
 | `qwen3-asr-flash-realtime` | The realtime service; the app sends **2-second buffers** so rows appear sooner | About CNY 1.19 |
 | Custom | Another model id that Alibaba Cloud Bailian accepts | Depends on the model |
 
-Shorter buffers only change how soon a row appears: each finalized row still
-feeds translation and the study pack unchanged.
+The default model buffers 5 s of PCM per request; the realtime model buffers
+2 s. Shorter buffers only change how soon a row appears: each finalized row
+still feeds translation and the study pack unchanged.
+
+The ASR card saves on its own. Its **Save** sends only `transcriptionApiKey`,
+`transcriptionBaseUrl`, `transcriptionApi` and `transcribeModel`, so cloud
+transcription can be configured without a chat key. Omitting `apiKey` keeps the
+current chat credentials, and **Clear** sends `transcriptionApiKey: ""` while
+leaving them intact.
 
 The base URL is under the card's **Advanced** toggle. If the Bailian console
 shows the account a workspace-specific address (it then contains the workspace
@@ -120,7 +128,9 @@ direct `POST /v1/settings`; the Settings card no longer offers that provider.
   read back from the proxy. The key is shown masked as `sk-…` plus the last
   four characters. The full key never leaves the proxy and is never shown
   again.
-- **Clear** removes the chat key with `DELETE /v1/settings`.
+- **Clear** on the **Translation + Study Pack** card removes the chat key with
+  `DELETE /v1/settings`. **Clear** on the ASR card sends a partial update with
+  `transcriptionApiKey: ""`, so the chat key stays.
 - Use `localhost` or HTTPS, and never expose the proxy publicly: anyone who
   can reach it could use the configured keys.
 
@@ -156,9 +166,10 @@ allowed:
 
 1. **Voice → Transcription**. **Local** runs in-browser Whisper (Balanced
    `base` or Accurate `small` model) with no key and no audio upload. **API**
-   posts short segments to the companion proxy's server transcription
-   endpoint (`POST /v1/transcribe`), using the separate Alibaba Cloud key
-   and Qwen model set in the ASR API card.
+   posts PCM buffers (5 s by default, 2 s with the realtime model) to the
+   companion proxy's server transcription endpoint (`POST /v1/transcribe`),
+   using the separate Alibaba Cloud key and Qwen model set in the ASR API
+   card.
 2. **Translation + Study Pack**. **Local** uses ML Kit on native and the local
    extractive study-pack provider; on the web translation is native-only, so
    switch this group to API. **API** calls the configured provider's chat
@@ -199,6 +210,10 @@ allowed:
   extracted part by part and merged by the model through the proxy.
 - The proxy and the app reject any pack entry that cites a segment that does
   not exist. The provider key never enters a prompt, a log or a response.
+- If the model returns a pack with an empty `courseSummary.sections`, the proxy
+  retries once with a corrective repair prompt. If the correction is still
+  empty, the error says the transcript is saved and suggests retrying or
+  choosing On-device Basic.
 - The Skill file can be edited and re-run without rebuilding.
   `.opencode/skills/study-pack/references/testing.md` explains the workflow.
 - To run the same extraction on a saved transcript and print the pack, use

@@ -25,10 +25,10 @@ review artifact, not a substitute for the mobile app.
   [Self-hosted Whisper vendor](#self-hosted-whisper-vendor)), so first use
   needs no CDN and no Hugging Face download. The two models are the Balanced
   `Xenova/whisper-base` and the Accurate `Xenova/whisper-small`; see
-  [local-models.md](local-models.md) for the trade-offs. In **Cloud mode**, each 5 s
-  PCM buffer is posted to the companion proxy for server-side
-  transcription. No mock replay or browser Web Speech API is wired into the
-  container build.
+  [local-models.md](local-models.md) for the trade-offs. In **Cloud mode**, each
+  5 s PCM buffer (2 s with the realtime model) is posted to the companion proxy
+  for server-side transcription. No mock replay or browser Web Speech API is
+  wired into the container build.
 - `WEB_ROOT=/app/web`, `PORT=8080`, `STUB_MODE=true`, `NODE_ENV=production`;
   `SETTINGS_TOKEN` is optional and generated at startup when unset.
 
@@ -98,10 +98,11 @@ Study Pack → API** configures the chat provider: pick the provider pill
 API key and the admin token, then press **Save**. The base URL and default chat
 model are filled automatically, and the model tabs show the exact model id.
 Each card keeps its base URL under an **Advanced** toggle, collapsed by default.
-**Voice → Transcription → API** configures server transcription with its own
-**Alibaba Cloud API key**, **Transcription model** (Qwen3-ASR,
-`qwen3-asr-flash` by default) and **Admin token**, independent of the chat
-provider; see [Transcription key](ai-setup.md#transcription-key).
+**Voice → Transcription → API** configures server transcription with a single
+provider pill, **Alibaba Cloud Bailian**, its own **Alibaba Cloud API key**,
+**Transcription model** (Qwen3-ASR, `qwen3-asr-flash` by default) and **Admin
+token**, independent of the chat provider; see
+[Transcription key](ai-setup.md#transcription-key).
 
 The **PPIO** pill auto-fills the OpenAI-compatible base URL
 `https://api.ppio.com/openai/v1` (the proxy appends `/chat/completions`, so the
@@ -120,7 +121,13 @@ normalized to `https://api.ppio.com/openai/v1` on load.
 
 The browser posts to the proxy's `POST /v1/settings`, so no
 `-e OPENAI_API_KEY` is needed and the keys are never returned to the client.
-**Clear** deletes the chat key with `DELETE /v1/settings`.
+**Clear** on the chat card deletes the chat key with `DELETE /v1/settings`.
+
+`POST /v1/settings` accepts partial updates: omitting `apiKey` keeps the
+current chat credentials, so the ASR card sends only `transcriptionApiKey`,
+`transcriptionBaseUrl`, `transcriptionApi` and `transcribeModel`; clearing the
+ASR key sends `transcriptionApiKey: ""`. A body with neither `apiKey` nor a
+transcription field is a `400 invalid_credentials`.
 
 `POST /v1/settings` accepts the transcription credentials as separate fields,
 `transcriptionApiKey`, `transcriptionBaseUrl` and `transcriptionApi`
@@ -296,8 +303,8 @@ RecordIt → Settings has **two independent pipeline groups**, so where ASR runs
 and where translation and study packs run are chosen separately:
 
 1. **Voice → Transcription**: **Local** runs in-browser Whisper
-   (Transformers.js, in-page, no key); **API** posts 5 s PCM buffers to the
-   proxy's `POST /v1/transcribe`.
+   (Transformers.js, in-page, no key); **API** posts PCM buffers to the proxy's
+   `POST /v1/transcribe` (5 s by default, 2 s with the realtime model).
 2. **Translation + Study Pack**: **Local** uses on-device ML Kit and the local
    extractive pack (native only — a browser has no ML Kit); **API** calls the
    configured provider's chat endpoint through the proxy.
@@ -325,8 +332,8 @@ setup and prices); Local stays free and on-device:
 
 | API transcription model | Notes |
 | --- | --- |
-| `qwen3-asr-flash` (default) | Each 5-second clip is sent as one request |
-| `qwen3-asr-flash-realtime` | The realtime service; the app still sends the audio in 5-second clips |
+| `qwen3-asr-flash` (default) | Each 5-second buffer is sent as one request |
+| `qwen3-asr-flash-realtime` | The realtime service; the app sends 2-second buffers so rows appear sooner |
 | Custom | Another model id that Alibaba Cloud Bailian accepts |
 
 The card fills in the base URL `https://dashscope.aliyuncs.com/api/v1`
@@ -454,7 +461,10 @@ API**; the browser never sees a secret. Buffers are transcribed in recording
 order with no interim text, so a transcript row appears after each round trip,
 typically **5-8 s** after that buffer closes. The realtime model uses **2 s
 buffers** so rows appear sooner, while each finalized row still feeds
-translation and the study pack unchanged.
+translation and the study pack unchanged. On **Stop**, the adapter flushes the
+current buffer and waits up to **12 s** for the final upload; the live-session
+hook allows **15 s**. The study pack then waits for pending segment writes and,
+if it still sees none, retries once after **1.2 s**.
 
 | Model | Transport | Endpoint |
 | --- | --- | --- |
