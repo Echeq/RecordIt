@@ -35,9 +35,12 @@ dismissible device warning, and bounces back to pair selection with an
 `Error-<description>` banner on failure. **Settings** exposes two independent
 groups — **Voice → Transcription** and **Translation + Study Pack** — and any
 combination is allowed. Local ASR transcribes in the browser; API ASR posts
-segments to the proxy (experimental, OpenAI tested). Local translation uses
-ML Kit on native (native only, so the web must use API); API translation calls
-the provider through the companion proxy. When a real recording stops, the app
+16 kHz PCM buffers to the proxy's `/v1/transcribe`, which calls Alibaba Cloud
+Qwen3-ASR (`qwen3-asr-flash`, or `qwen3-asr-flash-realtime` over WebSocket)
+with its own DashScope key, separate from the chat provider; buffers are 5 s by
+default and 2 s for the realtime model. Local translation uses ML Kit on native
+(native only, so the web must use API); API translation calls the provider
+through the companion proxy. When a real recording stops, the app
 generates a study pack for that session: the live screen shows "Generating
 study pack…" and then enables **View study pack**. The pack
 (`LecturePack JSON v2`) has three sections — **Important**, **Class content**
@@ -70,13 +73,15 @@ screens are pushed above it:
 - **Tools** (`/tools`) — the app catalog. RecordIt is the only active app and
   opens the RecordIt hub; Lab, iXuanxiu, 1037.wiki, 1037.life and Badminton with
   You are shown muted and disabled.
-- **Me** (`/me`) — profile summary, data-handling and privacy notes, and app
-  information.
+- **Me** (`/me`) — profile summary, data-handling and privacy notes, app
+  information, and the same team GitHub and project-repository credits as the
+  Credits screen.
 
 Pushed screens:
 
-- **RecordIt hub** (`/recordit`) — Record now, Saved, Settings, and a small
-  Demo & diagnostics link. It is the only entry point to the demo.
+- **RecordIt hub** (`/recordit`) — Record now, Saved, Import transcript,
+  Settings, Credits, and a small Demo & diagnostics link. It is the only entry
+  point to the demo.
 - **Record now** (`/recordit/record`) — two pair sections, **For Chinese
   Students** (English → Chinese, the default) and **For Foreign Students**
   (Chinese → English, Chinese → Spanish), then start. A loading failure returns
@@ -87,10 +92,16 @@ Pushed screens:
   back on failure.
 - **Settings** (`/recordit/settings`) — two independent groups. **Voice →
   Transcription** picks Local (browser Whisper / native engine, with the Local
-  model selector on web) or API (server transcription; experimental, OpenAI
-  tested). **Translation + Study Pack** picks Local (native ML Kit + local
-  extractive pack; web must use API) or API (provider pills, key, base URL, chat
-  and transcription models, admin token and the remember switch).
+  model selector on web) or API (server transcription with Qwen3-ASR through
+  the companion proxy, its own DashScope key and a choice of `qwen3-asr-flash`
+  or `qwen3-asr-flash-realtime`). **Translation + Study Pack** picks Local
+  (native ML Kit + local extractive pack; web must use API) or API (provider
+  pills, chat key, base URL, chat model, admin token and the remember switch).
+- **Credits** (`/recordit/credits`) — the two team members' GitHub profiles and
+  the project repository; the `Me` tab reuses the same credits block.
+- **Import transcript** (`/recordit/import`) — choose a RecordIt Transcript
+  JSON and generate a study pack from it; each import is saved as a new
+  session. A back control returns to the RecordIt hub.
 - **Saved** (`/recordit/saved`) — every session saved on the device, most
   recent first: date, duration, number of transcript lines and whether it has
   a cloud or an on-device study pack. A pack from demo replay stays at the top
@@ -114,5 +125,6 @@ Pushed screens:
 - **Demo** (`/demo`) — fixture replay and preflight checks, reachable only from
   the RecordIt hub.
 
-The RecordIt, loading, live, session and study-pack routes sit above the tab
-bar, so the bar keeps its place while the user prepares or records.
+The RecordIt, loading, live, session, study-pack, credits and import routes sit
+above the tab bar, so the bar keeps its place while the user prepares or
+records.

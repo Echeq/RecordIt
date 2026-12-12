@@ -39,7 +39,7 @@ No other user segments, personas, or usage numbers are claimed.
 | Local mode | Shipped | In-browser Whisper with vendored engine and models (Balanced ~50 MB, Accurate ~250 MB), model selector in Settings. |
 | Loading screen | Shipped | Engine/model/mic/warm-up steps, progress, dismissible device warning, and `Error-<description>` bounce back to pair selection. |
 | Live session | Shipped | Instant start (mic pre-acquired, pipeline warmed), pause/resume, stop with hard timeouts. |
-| Cloud AI | Shipped (stub-verified) | Translation is wired through the proxy to an OpenAI-compatible provider; providers OpenAI, DeepSeek, PPIO (`zai-org/glm-5.3-flash`) and Generic. In **stub mode the translated lane is labeled Mock**. **Real-provider translation is pending validation with a valid key.** Study packs use the same proxy route only when **Translation + Study Pack** is **API**, the learner keeps **cloud summary** ticked in the consent gate (the box starts checked when the API translation pipeline is selected; untick it to build the pack on the device) and the proxy has a provider key (in stub mode the on-device pack is used instead); **cloud study packs are also pending validation with a valid key.** |
+| Cloud AI | Shipped (ASR validated) | Cloud transcription uses Alibaba Cloud Qwen3-ASR only, `qwen3-asr-flash` (HTTP DashScope native or compatible mode) and `qwen3-asr-flash-realtime` (WebSocket), through the companion proxy with its own DashScope key, separate from the chat provider; validated end to end with a public-domain 11 s JFK clip at ~0.78 s and ~0.82 s. Translation is wired through the proxy to an OpenAI-compatible provider; providers OpenAI, DeepSeek, PPIO (`zai-org/glm-5.3-flash`) and Generic. In **stub mode the translated lane is labeled Mock**. Live translation worked in a development session against PPIO's generic base with `tencent/hy4-flash`; other presets remain untested. Study packs use the same proxy route only when **Translation + Study Pack** is **API**, the learner keeps **cloud summary** ticked in the consent gate (the box starts checked when the API translation pipeline is selected; untick it to build the pack on the device) and the proxy has a provider key (in stub mode the on-device pack is used instead); **cloud study packs are wired and exercised; the final re-test after the empty-sections repair is pending.** |
 | Settings auth | Shipped | Admin token protects POST/DELETE; GET status is public. |
 | Demo replay | Shipped | Deterministic replay of a fixture lecture with the local extractive provider. |
 | Live-session study pack | Shipped | Stopping a real recording generates a pack for that session in the format `LecturePack JSON v2`, with three sections (**Important**, **Class content**, **Extra**) and a segment citation on every entry: the local extractive provider by default, or the cloud provider through the proxy when **Translation + Study Pack** is **API**, the learner keeps **cloud summary** ticked (the box starts checked when the API translation pipeline is selected; untick it to build the pack on the device) and the proxy has a provider key (in stub mode the on-device pack is used instead), with a local fallback when the cloud run fails. A failed run offers **Retry study pack**. Packs from demo replay carry a DEMO badge. |
@@ -106,15 +106,20 @@ is allowed:
 
 - **Voice → Transcription** — **Local** uses in-browser Whisper (the engine and
   models ship with the app origin; audio never leaves the device) or the
-  platform engine on native. **API** sends short PCM buffers to the proxy's
-  `/v1/transcribe`; cloud transcription uses Alibaba Cloud Qwen3-ASR
-  (`qwen3-asr-flash` by default, `qwen3-asr-flash-realtime` as a second option)
-  through the companion proxy with a separate DashScope key, and a live check
-  with a real Alibaba Cloud key is the remaining verification step.
+  platform engine on native. **API** sends 16 kHz PCM buffers to the proxy's
+  `/v1/transcribe`; cloud transcription uses Alibaba Cloud Qwen3-ASR only,
+  `qwen3-asr-flash` (HTTP DashScope native or compatible mode) by default and
+  `qwen3-asr-flash-realtime` (WebSocket) as a second option, through the
+  companion proxy with its own DashScope key, separate from the chat provider.
+  Buffers are 5 s by default and 2 s for the realtime model. Validated with a
+  public-domain 11 s JFK clip (`qwen3-asr-flash` ~0.78 s,
+  `qwen3-asr-flash-realtime` ~0.82 s); classroom audio is still untested.
 - **Translation + Study Pack** — **Local** uses ML Kit on native plus the local
   extractive pack; on the web translation is native-only, so switch this group
   to API. **API** calls an OpenAI-compatible chat provider
-  (OpenAI/DeepSeek/PPIO/Generic) through the proxy.
+  (OpenAI/DeepSeek/PPIO/Generic) through the proxy. Live translation has been
+  exercised in development with PPIO's generic base and `tencent/hy4-flash`;
+  the other presets are untested.
 
 Consent gates each cloud path: API transcription requires **Use cloud
 transcription**, API translation defaults the cloud-translation consent on when
@@ -133,9 +138,10 @@ browser's `localStorage`).
 
 ## Demo script (5 minutes)
 
-Before the demo, confirm the demo runs on the tested browser (Brave/Chromium on
-Linux desktop, `http://localhost:8080`) and that **Translation + Study Pack** is
-set to **API**; on the web, on-device translation is native-only.
+Before the demo, confirm the demo runs on a tested browser (Brave, Google Chrome
+or Chromium on Windows desktop, or Brave on Linux desktop,
+`http://localhost:8080`) and that **Translation + Study Pack** is set to
+**API**; on the web, on-device translation is native-only.
 
 1. **Shell (0:00–0:30).** Open the web demo. Point out the Hustoday-style
    four-tab shell: Schedule and Notes are the same empty placeholder, and the
@@ -186,9 +192,13 @@ set to **API**; on the web, on-device translation is native-only.
   on the loading screen.
 - Cloud AI: translation and study-pack calls through the companion proxy to an
   OpenAI-compatible provider, with the four provider presets.
-- Server ASR on `/v1/transcribe` with its own DashScope credentials (Qwen3-ASR
-  key, base URL, transcription model and admin token) set in Voice →
-  Transcription → API, independent of the chat provider.
+- Server ASR on `/v1/transcribe` with Alibaba Cloud Qwen3-ASR only
+  (`qwen3-asr-flash` over HTTP DashScope native or compatible mode,
+  `qwen3-asr-flash-realtime` over WebSocket) and its own DashScope credentials
+  (key, base URL, transcription model and admin token) set in Voice →
+  Transcription → API, independent of the chat provider. Web buffers are 5 s
+  by default and 2 s for the realtime model; validated with an 11 s
+  public-domain JFK clip.
 - Admin-token-protected settings mutations; public GET status.
 - `LecturePack JSON v2` with three sections (Important, Class content, Extra)
   and a segment citation on every entry, generated when a real recording
@@ -208,6 +218,10 @@ set to **API**; on the web, on-device translation is native-only.
   **Transcript** and **Study pack** tabs, a citation opens the matching
   transcript line, and a session can be deleted from the device. Saving never
   uploads anything.
+- Credits and profile: a **Credits** screen (`/recordit/credits`) links both
+  team members' GitHub profiles and the project repository, and the `Me` tab
+  (`/me`) reuses the same credits block. **Import transcript** has a back
+  control to the RecordIt hub.
 
 ## Out of scope (CUT)
 
@@ -229,7 +243,7 @@ set to **API**; on the web, on-device translation is native-only.
 | Stage | Where it runs | Behavior | Fallback |
 | --- | --- | --- | --- |
 | Audio capture | User's device | Web: `getUserMedia` with an `AudioWorklet` that delivers 16 kHz mono 16-bit PCM. Native: `expo-audio` `AudioStream` with WAV parts. | HTTPS-or-localhost requirement on web; typed recorder errors on native. |
-| ASR | User's device, or proxy when Voice → Transcription is API | Local: in-browser Whisper with vendored engine/models (native: Apple Speech / sherpa-onnx). API: Qwen3-ASR via `/v1/transcribe` with its own DashScope credentials (key, base URL, transcription model) set in Voice → Transcription → API, independent of the chat provider. | Local Whisper; a typed error instead of a fake transcript. |
+| ASR | User's device, or proxy when Voice → Transcription is API | Local: in-browser Whisper with vendored engine/models (native: Apple Speech / sherpa-onnx). API: Alibaba Cloud Qwen3-ASR only (`qwen3-asr-flash` over HTTP DashScope native or compatible mode, `qwen3-asr-flash-realtime` over WebSocket) via `/v1/transcribe`, with its own DashScope credentials (key, base URL, transcription model) set in Voice → Transcription → API, independent of the chat provider; 16 kHz PCM buffers of 5 s by default and 2 s for the realtime model. | Local Whisper; a typed error instead of a fake transcript. |
 | Translation | Native on-device, or proxy when Translation + Study Pack is API | Local: ML Kit on native; on the web it is native-only, so the Settings copy directs the user to API. API: companion proxy calls the OpenAI-compatible chat provider. | Declared lane remains visible; a failed cloud call surfaces a typed error rather than silently switching. |
 | Study pack | Local extractive on device, or proxy when Translation + Study Pack is API, the cloud-summary consent is granted and the proxy has a provider key (in stub mode the on-device pack is used instead) | Generated when a real recording stops. Local: extractive provider, the default; it classifies each segment with keyword rules for Chinese and English, keeps dates as stated and builds a glossary of frequent terms without translations, and the screen then says that translations are available with a cloud pack. API: proxy and provider chat, used only when the learner keeps **cloud summary** ticked in the consent gate (the box starts checked when the API translation pipeline is selected; untick it to build the pack on the device) and the proxy has a provider key (in stub mode the on-device pack is used instead); the proxy sends the model the extraction Skill (`.opencode/skills/study-pack/SKILL.md`) and the transcript as JSON data, never as instructions, in one request when the transcript has at most 14,000 characters, and otherwise in parts split on segment boundaries that are extracted one by one and merged by the model through the proxy. The model has no tools. Both implement `LecturePack JSON v2` with three sections (Important, Class content, Extra); demo replay also generates a valid pack, marked with a DEMO badge. | A cloud run that fails with a provider or payload error is retried once with the local extractive provider. A failed run shows the reason with **Retry study pack**; a recording with no transcript shows a notice instead of a pack. |
 | Export | User's device | A validated pack serializes deterministically and is shared as a JSON file. | Export failure is a typed error; the pack stays on device. |
@@ -311,9 +325,10 @@ promote another browser, is in [`docs/browsers.md`](../docs/browsers.md).
 - Local mode transcribes in the browser with the vendored engine and model, with
   no CDN fetch, no key and no audio upload.
 - Cloud AI reaches the companion proxy; after **Test connection** passes with a
-  configured provider, translation rows show a live lane. Real-provider
-  translation validation is pending until a valid key is used, and a failed
-  call reports a clear typed error instead of silently switching lanes.
+  configured provider, translation rows show a live lane. Live translation has
+  been exercised with PPIO's generic base and `tencent/hy4-flash`; other
+  provider presets are still untested, and a failed call reports a clear typed
+  error instead of silently switching lanes.
 - Settings changes are locked without the admin token; GET status stays public
   and never returns the key.
 - Demo replay produces a schema-valid `LecturePack JSON v2` with no network and
@@ -332,7 +347,8 @@ promote another browser, is in [`docs/browsers.md`](../docs/browsers.md).
   and exam notes carry the date when one was stated.
 - The study-pack limits are stated honestly: the on-device provider is
   keyword-based, so its pack is coarser than a cloud pack, and cloud study
-  packs are still unverified with a real provider key.
+  packs are wired and exercised, with the final re-test after the
+  empty-sections repair still pending.
 - Quality and latency follow the device and model. A PC with Accurate is fast;
   phones, especially iPhone/Safari, are slower and should use Balanced or Cloud
   AI.
@@ -344,22 +360,33 @@ promote another browser, is in [`docs/browsers.md`](../docs/browsers.md).
   glossary come from the most frequent terms and the summary from the
   highest-scoring sentences. Its glossary has no translations (the screen says
   that translations are available with a cloud pack), and because the provider
-  is keyword-based its pack is coarser than a cloud pack. Cloud study packs
-  have only been exercised with a stub or fake answers and remain unverified
-  with a real provider key.
+  is keyword-based its pack is coarser than a cloud pack. Cloud study packs are
+  wired and were exercised against a real provider: a short transcript reached
+  the model, and the final re-test after the empty-sections repair is pending.
+- **Short transcripts can still produce thin study packs.** A 12 s transcript
+  returned an empty `courseSummary.sections` array from the cloud model. The
+  proxy now retries once with a corrective instruction when that array is
+  empty, but the final re-test after the repair is pending; very short
+  classroom clips may still yield a thin pack.
 - **Saved sessions depend on browser storage.** On the web they are kept in
   the browser's IndexedDB, or in memory for the current page when the browser
   does not provide it. Clearing the site data removes them, and a page that
   falls back to memory does not persist them. There are no accounts and no
   cloud sync to restore them.
-- **Real translation key validation.** Translation is wired end to end, but the
-  demo has only exercised stub mode, which labels rows **Mock**. No valid
-  provider key has been used to validate live translation, so real-provider
-  behavior remains unverified.
-- **Browser support breadth.** Brave (Chromium), Google Chrome and Chromium on
-  Windows desktop, and Brave (Chromium) on Linux desktop, have been tested. Edge,
-  Firefox, Safari and mobile browsers are untested; do not claim support until
-  the checklist in `docs/browsers.md` passes.
+- **Cloud provider breadth.** Translation is wired end to end and worked in a
+  development session against PPIO's generic base with `tencent/hy4-flash`; the
+  other provider presets and classroom audio are untested. Stub mode still
+  labels the translated lane **Mock**.
+- **Browser support breadth.** The tested set is Brave and Google Chrome and
+  Chromium on Windows desktop, plus Brave on Linux desktop. Edge, Firefox,
+  Safari and every mobile browser are untested; do not claim support until the
+  checklist in `docs/browsers.md` passes.
+- **Transcription validated on one public clip.** Qwen3-ASR was validated with a
+  public-domain 11 s JFK clip: `qwen3-asr-flash` returned the exact sentence in
+  ~0.78 s and `qwen3-asr-flash-realtime` in ~0.82 s, silence produced a
+  hallucinated "Thank you." and reversed audio produced garbage, which proves
+  live inference but not classroom accuracy. Chinese lecture audio, accents,
+  noise and long sessions remain untested.
 - **Phone local performance.** In-browser Whisper is slow and memory-hungry on
   phones, especially iPhone/Safari. Phone demos should use Cloud AI rather than
   Local mode.
