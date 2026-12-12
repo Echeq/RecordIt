@@ -43,3 +43,14 @@ coverage/
 
 # Local dev state (PID files and logs)
 .run/
+
+# Keys, tokens and local credential stores
+*.pem
+*.der
+auth.json
+.netrc
+*.sqlite
+*.sqlite3
+*.db
+/secrets*
+/credentials*
