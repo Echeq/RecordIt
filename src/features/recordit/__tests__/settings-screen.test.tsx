@@ -1053,14 +1053,10 @@ describe("RecordIt settings screen", () => {
       await view.findByText("Transcription API: Not configured"),
     ).toBeTruthy();
     expect(posted).toEqual({
-      apiKey: "sk-chat-1234",
-      baseUrl: "https://api.example.test/v1",
-      chatModel: "chat-model-x",
-      transcribeModel: "qwen3-asr-flash",
       transcriptionApiKey: "",
       transcriptionBaseUrl: QWEN_ASR_BASE_URL,
       transcriptionApi: "qwen-asr",
-      provider: "generic",
+      transcribeModel: "qwen3-asr-flash",
     });
     // The ASR draft fields reset to the cleared/default values.
     expect(view.getByTestId("asr-api-key").props.value).toBe("");
@@ -1068,7 +1064,8 @@ describe("RecordIt settings screen", () => {
       QWEN_ASR_BASE_URL,
     );
 
-    // Chat fields are untouched, locally and in the posted payload.
+    // Chat fields are untouched locally; the clear sends only transcription
+    // fields, so the proxy keeps the chat credentials.
     const stored = JSON.parse(
       values.get("recordit-ai-settings") ?? "{}",
     ) as Record<string, unknown>;

@@ -921,7 +921,10 @@ export default function RecordItSettingsScreen() {
         remember: false,
       });
 
-      const result = await syncAiSettingsToProxy({ allowMetadata: true });
+      const result = await syncAiSettingsToProxy({
+        allowMetadata: true,
+        source: source === "transcription" ? "transcription" : "chat",
+      });
 
       if (result.kind === "synced") {
         // Read the proxy again so the summary shows what it actually keeps.

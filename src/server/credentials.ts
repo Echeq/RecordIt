@@ -107,7 +107,12 @@ export interface PublicCredentials {
 export interface CredentialStore {
   /** Current credentials, including the key. Server-only. */
   get(): RuntimeCredentials;
-  /** Replaces the runtime credentials and returns the new values. */
+  /**
+   * Merges an update into the runtime credentials and returns the new values.
+   *
+   * A transcription-only update (no `apiKey`) keeps the current chat
+   * credentials, and omitted transcription fields keep their current values.
+   */
   set(input: unknown): RuntimeCredentials;
   /** Drops runtime credentials, falling back to the environment defaults. */
   clear(): void;
@@ -336,6 +341,9 @@ function toPublic(value: RuntimeCredentials): PublicCredentials {
 /**
  * Creates the credential store with environment-derived defaults.
  *
+ * `set()` merges a partial update: an update without `apiKey` is treated as a
+ * transcription-only change and keeps the current chat credentials, and any
+ * omitted transcription field keeps its current value instead of resetting.
  * `clear()` restores exactly these defaults, so an environment key becomes
  * active again after a runtime override is removed.
  */
@@ -362,47 +370,71 @@ export function createCredentialStore(
         }
       }
 
-      const apiKey = readApiKey(input.apiKey, errors);
-      const baseUrl = readBaseUrl(input.baseUrl, defaults.baseUrl, errors);
+      const hasTranscriptionUpdate =
+        input.transcriptionApiKey !== undefined ||
+        input.transcriptionBaseUrl !== undefined ||
+        input.transcriptionApi !== undefined ||
+        input.transcribeModel !== undefined;
+
+      // Without an `apiKey` the update only touches the transcription card, so
+      // the current chat values stand in for the defaults. Transcription fields
+      // always keep their current value when omitted. A transcription-only
+      // update must not trip the `apiKey` requirement.
+      const apiKey =
+        input.apiKey === undefined && hasTranscriptionUpdate
+          ? undefined
+          : readApiKey(input.apiKey, errors);
+      const baseUrl = readBaseUrl(
+        input.baseUrl,
+        apiKey === undefined ? current.baseUrl : defaults.baseUrl,
+        errors,
+      );
       const chatModel = readModel(
         input.chatModel,
         "chatModel",
-        defaults.chatModel,
+        apiKey === undefined ? current.chatModel : defaults.chatModel,
         errors,
       );
       const transcribeModel = readModel(
         input.transcribeModel,
         "transcribeModel",
-        defaults.transcribeModel,
+        current.transcribeModel,
         errors,
       );
       const transcriptionApiKey = readOptionalSecret(
         input.transcriptionApiKey,
         "transcriptionApiKey",
-        defaults.transcriptionApiKey ?? "",
+        current.transcriptionApiKey,
         errors,
       );
       const transcriptionBaseUrl = readOptionalBaseUrl(
         input.transcriptionBaseUrl,
         "transcriptionBaseUrl",
-        defaults.transcriptionBaseUrl ?? DEFAULT_TRANSCRIPTION_BASE_URL,
+        current.transcriptionBaseUrl,
         errors,
       );
       const transcriptionApi = readTranscriptionApi(
         input.transcriptionApi,
-        defaults.transcriptionApi,
+        current.transcriptionApi,
         errors,
       );
-      const provider = readProvider(input.provider, defaults.provider ?? "openai", errors);
+      const provider = readProvider(
+        input.provider,
+        apiKey === undefined ? current.provider : (defaults.provider ?? "openai"),
+        errors,
+      );
 
-      if (errors.length > 0 || apiKey === undefined) {
+      if (
+        errors.length > 0 ||
+        (apiKey === undefined && !hasTranscriptionUpdate)
+      ) {
         throw invalid(
           errors.length > 0 ? errors : ["apiKey: missing required field"],
         );
       }
 
       current = {
-        apiKey,
+        apiKey: apiKey ?? current.apiKey,
         baseUrl,
         chatModel,
         transcribeModel,

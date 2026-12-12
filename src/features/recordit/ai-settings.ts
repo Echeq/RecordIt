@@ -878,12 +878,19 @@ function errorMessage(error: unknown): string {
 /**
  * Pushes the stored key and provider settings to the proxy.
  *
- * No stored key means no request. The proxy validates and keeps the key in
- * memory only; a failure never blocks the app because the app can still use
- * on-device processing or retry on the next load.
+ * No stored key means no request. The proxy merges the update into the runtime
+ * credentials; `source: "transcription"` sends only the transcription fields
+ * so the chat credentials are preserved, while the default (or
+ * `source: "chat"`) sends the whole credential set. A failure never blocks the
+ * app because the app can still use on-device processing or retry on the next
+ * load.
  */
 export async function syncAiSettingsToProxy(
-  options: { allowMetadata?: boolean; clearTranscription?: boolean } = {},
+  options: {
+    allowMetadata?: boolean;
+    clearTranscription?: boolean;
+    source?: "chat" | "transcription";
+  } = {},
 ): Promise<AiSettingsSyncResult> {
   const settings = loadAiSettings();
   if (
@@ -906,21 +913,34 @@ export async function syncAiSettingsToProxy(
   }
 
   const body: Record<string, string> = {};
-  if (settings.apiKey) body.apiKey = settings.apiKey;
-  if (settings.baseUrl.length > 0) {
-    body.baseUrl = settings.baseUrl;
+  if (options.source === "transcription") {
+    // Only touch the transcription credentials; the proxy keeps the current
+    // chat key, base URL, model and provider.
+    if (settings.transcriptionApiKey || options.clearTranscription) {
+      body.transcriptionApiKey = settings.transcriptionApiKey;
+    }
+    body.transcriptionBaseUrl = settings.transcriptionBaseUrl;
+    body.transcriptionApi = settings.transcriptionApi;
+    if (settings.transcribeModel.length > 0) {
+      body.transcribeModel = settings.transcribeModel;
+    }
+  } else {
+    if (settings.apiKey) body.apiKey = settings.apiKey;
+    if (settings.baseUrl.length > 0) {
+      body.baseUrl = settings.baseUrl;
+    }
+    if (settings.chatModel.length > 0) {
+      body.chatModel = settings.chatModel;
+    }
+    if (settings.transcribeModel.length > 0) {
+      body.transcribeModel = settings.transcribeModel;
+    }
+    if (settings.transcriptionApiKey || options.clearTranscription)
+      body.transcriptionApiKey = settings.transcriptionApiKey;
+    body.transcriptionBaseUrl = settings.transcriptionBaseUrl;
+    body.transcriptionApi = settings.transcriptionApi;
+    body.provider = settings.provider;
   }
-  if (settings.chatModel.length > 0) {
-    body.chatModel = settings.chatModel;
-  }
-  if (settings.transcribeModel.length > 0) {
-    body.transcribeModel = settings.transcribeModel;
-  }
-  if (settings.transcriptionApiKey || options.clearTranscription)
-    body.transcriptionApiKey = settings.transcriptionApiKey;
-  body.transcriptionBaseUrl = settings.transcriptionBaseUrl;
-  body.transcriptionApi = settings.transcriptionApi;
-  body.provider = settings.provider;
 
   try {
     const response = await doFetch(settingsEndpoint(), {
@@ -1025,12 +1045,10 @@ export async function testAiConnection(
 /**
  * Clears only the transcription credentials on the proxy.
  *
- * `POST /v1/settings` replaces the whole runtime credential set and requires a
- * chat `apiKey`, so the full current settings are sent with an empty
- * `transcriptionApiKey` and the transcription base URL reset to the default of
- * the kept `transcriptionApi`. The chat provider and key, the transcription
- * API and the model are carried through unchanged, so clearing the key never
- * resets the API choice. On success the stored copy also drops the
+ * `POST /v1/settings` merges the update, so this sends only the transcription
+ * fields: an empty `transcriptionApiKey` with the transcription base URL reset
+ * to the default of the kept `transcriptionApi`. The proxy preserves the chat
+ * key, provider and models. On success the stored copy also drops the
  * transcription key.
  */
 export async function clearTranscriptionApi(
@@ -1047,14 +1065,10 @@ export async function clearTranscriptionApi(
   }
 
   const body = {
-    ...(existing.apiKey ? { apiKey: existing.apiKey } : {}),
-    baseUrl: existing.baseUrl,
-    chatModel: existing.chatModel,
-    transcribeModel: existing.transcribeModel,
     transcriptionApiKey: "",
     transcriptionBaseUrl: defaultTranscriptionBaseUrl(existing.transcriptionApi),
     transcriptionApi: existing.transcriptionApi,
-    provider: existing.provider,
+    transcribeModel: existing.transcribeModel,
   };
 
   try {

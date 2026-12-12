@@ -822,14 +822,10 @@ describe("recordit AI settings", () => {
       "x-settings-token": "TEST2345",
     });
     expect(JSON.parse(init?.body ?? "{}")).toEqual({
-      apiKey: "sk-chat",
-      baseUrl: "https://api.example.test/v1",
-      chatModel: "chat-model-x",
-      transcribeModel: "qwen3-asr-flash",
       transcriptionApiKey: "",
       transcriptionBaseUrl: QWEN_ASR_BASE_URL,
       transcriptionApi: "qwen-asr",
-      provider: "generic",
+      transcribeModel: "qwen3-asr-flash",
     });
 
     const stored = JSON.parse(storage.getItem(STORAGE_KEY) ?? "{}");
@@ -1101,6 +1097,92 @@ describe("recordit AI settings", () => {
         transcriptionBaseUrl: QWEN_BASE_URL,
         transcribeModel: "qwen3-asr-flash",
       });
+    });
+
+    it("POSTs only the transcription fields for a transcription-card save", async () => {
+      installStorage(
+        createStorage(
+          JSON.stringify({
+            apiKey: "sk-chat",
+            baseUrl: "https://api.example.test/v1",
+            chatModel: "chat-model-x",
+            transcribeModel: "qwen3-asr-flash",
+            transcriptionApiKey: "sk-qwen",
+            transcriptionBaseUrl: "https://asr.example.test/v1",
+            transcriptionApi: "qwen-asr",
+            provider: "generic",
+            remember: true,
+          }),
+        ),
+      );
+      process.env.EXPO_PUBLIC_API_BASE_URL = "https://proxy.test/";
+      const fetchMock = jest.fn(
+        async (_input: string, _init?: FetchCallInit) =>
+          jsonResponse({ configured: true, source: "runtime" }),
+      );
+      (globalThis as { fetch?: unknown }).fetch = fetchMock;
+      const ai = freshAi();
+      ai.setSettingsToken("TEST2345");
+
+      const result = await ai.syncAiSettingsToProxy({
+        source: "transcription",
+      });
+
+      expect(result.kind).toBe("synced");
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe("https://proxy.test/v1/settings");
+      expect(init?.method).toBe("POST");
+      const body = JSON.parse(init?.body ?? "{}");
+      expect(body).toEqual({
+        transcriptionApiKey: "sk-qwen",
+        transcriptionBaseUrl: "https://asr.example.test/v1",
+        transcriptionApi: "qwen-asr",
+        transcribeModel: "qwen3-asr-flash",
+      });
+      expect(body).not.toHaveProperty("apiKey");
+      expect(body).not.toHaveProperty("baseUrl");
+      expect(body).not.toHaveProperty("chatModel");
+      expect(body).not.toHaveProperty("provider");
+    });
+
+    it("sends only transcription fields when clearing the transcription key", async () => {
+      installStorage(
+        createStorage(
+          JSON.stringify({
+            apiKey: "sk-chat",
+            baseUrl: "https://api.example.test/v1",
+            chatModel: "chat-model-x",
+            transcribeModel: "qwen3-asr-flash",
+            transcriptionApiKey: "sk-qwen",
+            transcriptionBaseUrl: "https://asr.example.test/v1",
+            transcriptionApi: "qwen-asr",
+            provider: "generic",
+            remember: true,
+          }),
+        ),
+      );
+      process.env.EXPO_PUBLIC_API_BASE_URL = "https://proxy.test/";
+      const fetchMock = jest.fn(
+        async (_input: string, _init?: FetchCallInit) =>
+          jsonResponse({ configured: true, source: "runtime" }),
+      );
+      (globalThis as { fetch?: unknown }).fetch = fetchMock;
+      const ai = freshAi();
+      ai.setSettingsToken("TEST2345");
+
+      await ai.clearTranscriptionApi(ai.loadAiSettings());
+
+      const body = JSON.parse(fetchMock.mock.calls[0][1]?.body ?? "{}");
+      expect(body).toEqual({
+        transcriptionApiKey: "",
+        transcriptionBaseUrl: QWEN_ASR_BASE_URL,
+        transcriptionApi: "qwen-asr",
+        transcribeModel: "qwen3-asr-flash",
+      });
+      expect(body).not.toHaveProperty("apiKey");
+      expect(body).not.toHaveProperty("baseUrl");
+      expect(body).not.toHaveProperty("chatModel");
+      expect(body).not.toHaveProperty("provider");
     });
 
     it("reads the top-level transcription API from the proxy status", async () => {

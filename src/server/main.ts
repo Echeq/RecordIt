@@ -341,18 +341,9 @@ async function route(
         return;
       }
       try {
-        const current = deps.credentials.get();
-        deps.credentials.set(
-          typeof read.value === "object" &&
-            read.value !== null &&
-            !Array.isArray(read.value)
-            ? {
-                apiKey: current.apiKey,
-                transcriptionApiKey: current.transcriptionApiKey,
-                ...read.value,
-              }
-            : read.value,
-        );
+        // `credentials.set()` owns validation, including rejecting a body that
+        // is not a plain object, so the parsed value passes through untouched.
+        deps.credentials.set(read.value);
       } catch (error) {
         if (error instanceof ApiError) {
           sendJson(res, error.status, error.toBody());

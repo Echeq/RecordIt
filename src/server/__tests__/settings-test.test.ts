@@ -815,7 +815,7 @@ describe("POST /v1/transcribe with raw PCM", () => {
 });
 
 describe("transcriptionApi round trip through /v1/settings", () => {
-  it("stores qwen-asr, returns it in every settings status and defaults to openai", async () => {
+  it("stores qwen-asr and returns it in every settings status", async () => {
     const { server, base } = await startServer(configuredConfig());
     const authorized = { "x-settings-token": TOKEN };
     const post = (body: Record<string, unknown>): Promise<HttpResult> =>
@@ -856,10 +856,10 @@ describe("transcriptionApi round trip through /v1/settings", () => {
         "qwen-asr",
       );
 
-      // Omitting the field keeps openai.
+      // Omitting the field keeps the current API instead of resetting it.
       const omitted = await post({ apiKey: CHAT_KEY });
       expect(omitted.status).toBe(200);
-      expect(transcriptionApiOf(omitted)).toBe("openai");
+      expect(transcriptionApiOf(omitted)).toBe("qwen-asr");
 
       // DELETE restores the environment default.
       const cleared = await call(base, "/v1/settings", "DELETE", authorized);

@@ -266,14 +266,61 @@ describe("transcription API setting", () => {
     expect(JSON.stringify(view)).not.toContain("sk-chat");
   });
 
-  it("keeps openai when an update omits the field", () => {
+  it("keeps the current transcription API when an update omits the field", () => {
     const credentials = credentialStore();
     credentials.set({ apiKey: "sk-chat", transcriptionApi: "qwen-asr" });
 
     credentials.set({ apiKey: "sk-chat" });
 
-    expect(credentials.get().transcriptionApi).toBe("openai");
-    expect(credentials.publicView().transcriptionApi).toBe("openai");
+    expect(credentials.get().transcriptionApi).toBe("qwen-asr");
+    expect(credentials.publicView().transcriptionApi).toBe("qwen-asr");
+  });
+
+  it("accepts a transcription-only update and preserves the chat credentials", () => {
+    const credentials = credentialStore();
+    credentials.set({
+      apiKey: "sk-chat",
+      baseUrl: "https://api.ppio.com/openai/v1",
+      chatModel: "zai-org/glm-5.3-flash",
+      provider: "generic",
+    });
+
+    credentials.set({
+      transcriptionApiKey: "sk-asr",
+      transcriptionBaseUrl: "https://dashscope.aliyuncs.com/api/v1",
+      transcriptionApi: "qwen-asr",
+      transcribeModel: "qwen3-asr-flash",
+    });
+
+    const current = credentials.get();
+    expect(current.apiKey).toBe("sk-chat");
+    expect(current.baseUrl).toBe("https://api.ppio.com/openai/v1");
+    expect(current.chatModel).toBe("zai-org/glm-5.3-flash");
+    expect(current.provider).toBe("generic");
+    expect(current.transcriptionApiKey).toBe("sk-asr");
+    expect(current.transcriptionBaseUrl).toBe(
+      "https://dashscope.aliyuncs.com/api/v1",
+    );
+    expect(current.transcriptionApi).toBe("qwen-asr");
+    expect(current.transcribeModel).toBe("qwen3-asr-flash");
+    expect(current.source).toBe("runtime");
+
+    const view = credentials.publicView();
+    expect(view.transcription.configured).toBe(true);
+    expect(view.transcriptionApi).toBe("qwen-asr");
+    expect(JSON.stringify(view)).not.toContain("sk-chat");
+    expect(JSON.stringify(view)).not.toContain("sk-asr");
+  });
+
+  it("preserves the chat key when a clear-style update empties the transcription key", () => {
+    const credentials = credentialStore();
+    credentials.set({ apiKey: "sk-chat", transcriptionApiKey: "sk-asr" });
+
+    credentials.set({ transcriptionApiKey: "" });
+
+    expect(credentials.get().apiKey).toBe("sk-chat");
+    expect(credentials.get().transcriptionApiKey).toBe("");
+    expect(credentials.publicView().transcription.configured).toBe(false);
   });
 
   it("rejects an unknown value with 400 invalid_credentials and keeps the store", () => {
