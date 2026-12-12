@@ -10,9 +10,10 @@ return 410 and identify the v3 endpoints. Offline Basic remains an explicit,
 separate extractive mode. Saved v2-format data stays readable.
 
 Enter through **Tools → RecordIt**. The hub offers Record now, Saved, Import
-transcript and Settings. RecordIt no longer duplicates its entry in Me.
-The interface supports English and Chinese; study-pack output language is
-selected independently for each course.
+transcript, Settings and Credits. RecordIt no longer duplicates its entry in Me;
+the Me tab only shows the shared team credits. The interface supports English
+and Chinese; study-pack output language is selected independently for each
+course.
 
 ## Teaching content
 
@@ -59,6 +60,13 @@ quotas and rate limits.
 - Shared health/extraction/merge/overall budgets; bounded upstream fetches.
 - Actual elapsed time, chunk progress, cancel and explicit manual retry.
 - No silent Cloud-to-Basic fallback and no automatic retry of timed-out paid calls.
+- One corrective retry when `courseSummary.sections` comes back empty. If the
+  repair retry is still empty, the request fails with *The AI returned a study
+  pack with no sections. Your transcript is saved; retry, or choose On-device
+  Basic.* and no empty pack is saved.
+- Stop never hangs: the server ASR adapter spends up to 12 s draining its
+  upload queue, the session hook allows 15 s for transcription stop, and a pack
+  read that finds no transcript segments yet is retried once after 1.2 s.
 - Safe normalization of omitted checklist fields and repeated local content IDs.
 - Strict source IDs, schema, language, uncertainty and complete-step validation.
 - Failure preserves the transcript and any previous completed pack.
