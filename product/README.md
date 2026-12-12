@@ -50,7 +50,7 @@ No other user segments, personas, or usage numbers are claimed.
 
 ## Screenshots
 
-Screenshots of the main screens, taken from the web build. They predate the Import transcript, Credits and Me additions (the hub now also lists those entries).
+Screenshots of the main screens, taken from the web build.
 
 | | |
 | --- | --- |
@@ -58,6 +58,7 @@ Screenshots of the main screens, taken from the web build. They predate the Impo
 | ![Language pair](screenshots/03-record-pair.png) | ![Settings](screenshots/04-settings.png) |
 | ![Demo and diagnostics](screenshots/05-demo.png) | ![Study pack](screenshots/06-study-pack.png) |
 | ![Saved sessions](screenshots/07-saved.png) | |
+| ![Credits](screenshots/08-credits.png) | ![Me](screenshots/09-me.png) |
 
 ## Product
 
