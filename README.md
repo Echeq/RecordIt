@@ -114,8 +114,10 @@ Clearing the browser's site data for the app removes the saved sessions. Delete 
   supported. Schedule and Notes are placeholder screens.
 - **Not shipped:** Hustoday code integration, cross-session memory and
   accounts.
-- **Tested** only on Brave (Chromium) desktop on Linux. Every other browser is
-  untested, so do not claim support. Details: [Browsers](docs/browsers.md).
+- **Tested** on desktop Brave (Chromium), Google Chrome and Chromium on Windows,
+  and Brave (Chromium) on Linux. Edge, Firefox, Safari, mobile browsers and every
+  other browser are untested, so do not claim support. Details:
+  [Browsers](docs/browsers.md).
 - **Acceptance:** automated tests cover mock providers, schema, persistence and
   exports. Real PPIO generation has been exercised manually; teaching quality,
   long-course latency, browser downloads and native-device behavior need manual

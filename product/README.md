@@ -280,8 +280,8 @@ Additional rules:
 
 | Gate | Platform | Pass condition | Current state |
 | --- | --- | --- | --- |
-| Web demo | Brave (Chromium) on Linux desktop, localhost | Local Whisper, microphone, loading/start/pause/stop, Cloud proxy stub all work | Tested |
-| Web breadth | Chrome, Edge, Firefox, Safari, mobile browsers | Same flow as the web demo | **Not tested** — do not claim support |
+| Web demo | Brave (Chromium), Google Chrome and Chromium on Windows desktop; Brave (Chromium) on Linux desktop, localhost | Local Whisper, microphone, loading/start/pause/stop, Cloud proxy stub all work | Tested |
+| Web breadth | Edge, Firefox, Safari, mobile browsers | Same flow as the web demo | **Not tested** — do not claim support |
 | Native Android | Android development build | Install, capture, ASR, pause/resume/stop | Supported, not demo-gated in this doc |
 | Native iOS | iOS development build | Install, capture, ASR, pause/resume/stop | Supported, not demo-gated in this doc |
 
@@ -352,9 +352,10 @@ promote another browser, is in [`docs/browsers.md`](../docs/browsers.md).
   demo has only exercised stub mode, which labels rows **Mock**. No valid
   provider key has been used to validate live translation, so real-provider
   behavior remains unverified.
-- **Browser support breadth.** Only Brave (Chromium) on Linux desktop has been
-  tested. Chrome, Edge, Firefox, Safari and mobile browsers are untested; do not
-  claim support until the checklist in `docs/browsers.md` passes.
+- **Browser support breadth.** Brave (Chromium), Google Chrome and Chromium on
+  Windows desktop, and Brave (Chromium) on Linux desktop, have been tested. Edge,
+  Firefox, Safari and mobile browsers are untested; do not claim support until
+  the checklist in `docs/browsers.md` passes.
 - **Phone local performance.** In-browser Whisper is slow and memory-hungry on
   phones, especially iPhone/Safari. Phone demos should use Cloud AI rather than
   Local mode.
